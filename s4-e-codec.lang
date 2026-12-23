@@ -1,0 +1,72 @@
+-- The arm A renderer and arm E reader used for the marks session.
+-- These definitions only process source text. They never run a model.
+def SourceText : Type 0 := Text
+def FnPath : Type 0 := Text
+def ValueText : Type 0 := Text
+def LineNo : Type 0 := Int
+def RepairText : Type 0 := Text
+def CallSite : Type 0 := Prod FnPath SourceText
+def Returns : Type 0 := Prod CallSite ValueText
+def Pairing : Type 0 := Prod FnPath FnPath
+def Body : Type 0 := Sum Returns (Sum CallSite (Sum FnPath (Sum Pairing Pairing)))
+def Claim : Type 0 := Prod LineNo Body
+def CitedLaw : Type 0 := Prod LineNo RepairText
+def texts : List Text -> List Text := fun (xs : List Text) => xs
+def claims : List Claim -> List Claim := fun (xs : List Claim) => xs
+def citedLaws : List CitedLaw -> List CitedLaw := fun (xs : List CitedLaw) => xs
+def readClaims : List (Option Claim) -> List (Option Claim) := fun (xs : List (Option Claim)) => xs
+def noClaimRead : Option Claim := none
+
+def claimReturns : LineNo -> CallSite -> ValueText -> Claim := fun (n : LineNo) (c : CallSite) (v : ValueText) => pair n (inl (pair c v))
+def claimFails : LineNo -> CallSite -> Claim := fun (n : LineNo) (c : CallSite) => pair n (inr (inl c))
+def claimNeverPanics : LineNo -> FnPath -> Claim := fun (n : LineNo) (f : FnPath) => pair n (inr (inr (inl f)))
+def claimSameAs : LineNo -> FnPath -> FnPath -> Claim := fun (n : LineNo) (f g : FnPath) => pair n (inr (inr (inr (inl (pair f g)))))
+def claimRoundTrip : LineNo -> FnPath -> FnPath -> Claim := fun (n : LineNo) (f g : FnPath) => pair n (inr (inr (inr (inr (pair f g)))))
+-- Arm A byte literals and body renderer.
+
+def noInts : List Int := nil
+def hexDigit : Text -> Int := fun (c : Text) => option 0 (fun (n : Nat) => natToInt n) (textFind c "0123456789abcdef")
+def HexScan : Type 0 := Prod (Option Int) (List Int)
+def noInt : Option Int := none
+def hexStep : HexScan -> Text -> HexScan := fun (s : HexScan) (c : Text) => option (pair (some (hexDigit c)) (second s)) (fun (hi : Int) => pair noInt (listAppend (second s) (cons (intAdd (intMul hi 16) (hexDigit c)) noInts))) (first s)
+def byteValues : SourceText -> List Int := fun (s : SourceText) => second (fold (fun (c : Text) (k : HexScan -> HexScan) (st : HexScan) => k (hexStep st c)) (fun (st : HexScan) => st) (textSplit "" (hexEncode (textToBytes s))) (pair noInt noInts))
+def bytesLit : SourceText -> RepairText := fun (s : SourceText) => "bytes {fold (fun (n : Int) (rest : Text) => "(cons {intToText n} {rest})") "nil" (byteValues s)}"
+def lit : SourceText -> RepairText := fun (t : SourceText) => textConcat "(" (textConcat (bytesLit t) ")")
+def siteLit : CallSite -> RepairText := fun (c : CallSite) => textJoin "" (texts ["(pair ", lit (first c), " ", lit (second c), ")"])
+def pairLit : Pairing -> RepairText := fun (p : Pairing) => textJoin " " (texts [lit (first p), lit (second p)])
+def renderBody : Body -> RepairText := fun (b : Body) => either (fun (r : Returns) => textJoin " " (texts ["Returns", siteLit (first r), lit (second r)])) (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (c : CallSite) => textConcat "Fails " (siteLit c)) (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (f : FnPath) => textConcat "NeverPanics " (lit f)) (fun (b3 : Sum Pairing Pairing) => either (fun (p : Pairing) => textConcat "Coincide " (pairLit p)) (fun (p : Pairing) => textConcat "RoundTrip " (pairLit p)) b3) b2) b1) b
+-- Arm E reads back only an exact sequence of tokens.
+def fieldAt : Text -> Text -> Nat -> Text := fun (sep t : Text) (i : Nat) => option "" (fun (x : Text) => x) (listGet (textSplit sep t) i)
+def intOf : Text -> Option Int := fun (t : Text) => resultCase JsonErr Json (Option Int) (fun (_ : JsonErr) => noInt) (fun (j : Json) => jsonAsInt j) (jsonParse t)
+
+def Token : Type 0 := Text
+def isWord : Token -> Bool := fun (t : Token) => boolNot (textEq t "")
+def tokensOf : RepairText -> List Token := fun (t : RepairText) => filter isWord (textSplit " " (textReplace "\n" " " (textReplace "\t" " " (textReplace ")" " " (textReplace "(" " " t)))))
+def ByteCode : Type 0 := Int
+def byteCodes : List ByteCode -> List ByteCode := fun (xs : List ByteCode) => xs
+def noCodes : List ByteCode := nil
+def noStrings : List (List ByteCode) := nil
+def CodeScan : Type 0 := Prod (List ByteCode) (List (List ByteCode))
+def codeScan : List ByteCode -> List (List ByteCode) -> CodeScan := fun (open : List ByteCode) (done : List (List ByteCode)) => pair open done
+def codeStep : Token -> CodeScan -> CodeScan := fun (t : Token) (s : CodeScan) => boolIf (textEq t "bytes") (codeScan noCodes (cons (first s) (second s))) (option s (fun (n : Int) => codeScan (cons n (first s)) (second s)) (intOf t))
+def byteStrings : List Token -> List (List ByteCode) := fun (ts : List Token) => second (fold codeStep (codeScan noCodes noStrings) ts)
+def sixteens : List ByteCode := byteCodes [16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240]
+def highDigit : ByteCode -> Int := fun (n : ByteCode) => fold (fun (m rest : Int) => boolIf (intLt n m) rest (intAdd rest 1)) 0 sixteens
+def digitAt : Int -> Text := fun (n : Int) => option "" (fun (x : Text) => x) (bind (intToNat n) (fun (i : Nat) => listGet (textSplit "" "0123456789abcdef") i))
+def hexByte : ByteCode -> Text := fun (n : ByteCode) => "{digitAt (highDigit n)}{digitAt (intSub n (intMul (highDigit n) 16))}"
+-- Codes that are not a text give the empty text. Then the comparison in sameTokens refuses the law.
+def sourceOf : List ByteCode -> SourceText := fun (xs : List ByteCode) => option "" (fun (t : Text) => t) (bind (hexDecode (textJoin "" (map hexByte xs))) (fun (b : Bytes) => bytesToText b))
+def readAs : Claim -> Option Claim := fun (c : Claim) => some c
+def oneText : List SourceText -> (SourceText -> Option Claim) -> Option Claim := fun (xs : List SourceText) (k : SourceText -> Option Claim) => bind (listGet xs 0) k
+def twoTexts : List SourceText -> (SourceText -> SourceText -> Option Claim) -> Option Claim := fun (xs : List SourceText) (k : SourceText -> SourceText -> Option Claim) => bind (listGet xs 0) (fun (a : SourceText) => bind (listGet xs 1) (fun (b : SourceText) => k a b))
+def claimFrom : LineNo -> Token -> List SourceText -> Option Claim := fun (n : LineNo) (kind : Token) (xs : List SourceText) => boolIf (textEq kind "Returns") (twoTexts xs (fun (f a : SourceText) => bind (listGet xs 2) (fun (v : SourceText) => readAs (claimReturns n (pair f a) v)))) (boolIf (textEq kind "Fails") (twoTexts xs (fun (f a : SourceText) => readAs (claimFails n (pair f a)))) (boolIf (textEq kind "NeverPanics") (oneText xs (fun (f : SourceText) => readAs (claimNeverPanics n f))) (boolIf (textEq kind "Coincide") (twoTexts xs (fun (f g : SourceText) => readAs (claimSameAs n f g))) (boolIf (textEq kind "RoundTrip") (twoTexts xs (fun (f g : SourceText) => readAs (claimRoundTrip n f g))) noClaimRead))))
+def sameTokens : List Token -> Claim -> Option Claim := fun (ts : List Token) (c : Claim) => boolIf (textEq (textJoin " " ts) (textJoin " " (tokensOf (renderBody (second c))))) (readAs c) noClaimRead
+def readBody : LineNo -> List Token -> Option Claim := fun (n : LineNo) (ts : List Token) => bind (claimFrom n (option "" (fun (t : Token) => t) (listGet ts 0)) (map sourceOf (byteStrings ts))) (fun (c : Claim) => sameTokens ts c)
+def claimOfLaw : CitedLaw -> Option Claim := fun (l : CitedLaw) => boolIf (intEq (natToInt (listLen (textSplit ":=" (second l)))) 2) (readBody (first l) (tokensOf (fieldAt ":=" (second l) 1))) noClaimRead
+-- Frozen examples for all five forms.
+def fiveKinds : List Claim := claims [claimReturns 3 (pair "a::f" "\"x\", 1") "Ok(2)", claimFails 4 (pair "g" ""), claimNeverPanics 5 "h", claimSameAs 6 "f" "g", claimRoundTrip 7 "f" "g"]
+def lawReadBack : Path (List (Option Claim)) (map (fun (c : Claim) => claimOfLaw (pair (first c) "def issueLaw0 : Codebase -> Type 0 := {renderBody (second c)}")) fiveKinds) (map (fun (c : Claim) => some c) fiveKinds) := refl
+-- A line break is not a difference. A helper name, a missing operand, an unknown form and a code over 255 are not readable.
+def lawUnreadable : Path (List (Option Claim)) (map claimOfLaw (citedLaws [pair 1 "def l : Codebase -> Type 0 :=\n  NeverPanics (bytes (cons 102\n nil))", pair 1 "def l : Codebase -> Type 0 := Fails (pair p (bytes nil))", pair 1 "def l : Codebase -> Type 0 := Fails (bytes nil)", pair 1 "def l : Codebase -> Type 0 := Strict (bytes nil)", pair 1 "def l : Codebase -> Type 0 := NeverPanics (bytes (cons 300 nil))"])) (readClaims [some (claimNeverPanics 1 "f"), noClaimRead, noClaimRead, noClaimRead, noClaimRead]) := refl
+
+def lawBytesLit : Path (List RepairText) (map bytesLit (texts ["ab", ""])) (texts ["bytes (cons 97 (cons 98 nil))", "bytes nil"]) := refl

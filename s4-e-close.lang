@@ -1,0 +1,26 @@
+-- Work from this checkout's root. Leave the Git lock entirely to Git.
+import "s4-e-session.lang" (WorkPath, paths, allCopies, Command, command, withPath, withErrand, mustRun, failed, told, finish, requireRed, onInt)
+
+def sessionFiles : List WorkPath := paths ["README.md", "S4-C-PROMPT.md", "S2-PROMPT.md", "S4-PROMPT.md", "s4-e-diag.lang", "s4-e-causes.lang", "s4-e-close.lang", "s4-e-session.lang", "s4-e-codec.lang", "s4-e-checks.lang", "s4-e-verify.lang", "evidence/s2/arm-e/MARKS.md", "evidence/s2/arm-e/DECODED.md", "evidence/s2/arm-e/CAUSES.md", "evidence/s2/red/e-diag-spelled.lang", "evidence/s2/red-e-diag.json", "evidence/s2/red/e-causes-closed.lang", "evidence/s2/red-e-causes.json", "evidence/s2/red/e-close-staged.lang", "evidence/s2/red-e-close.json"]
+def stageFiles : List WorkPath := listAppend sessionFiles allCopies
+def leaks : Text -> List WorkPath -> List WorkPath := fun (dir : Text) (ps : List WorkPath) => filter (fun (p : WorkPath) => boolNot (textEq (textReplace "/{dir}/" "" "/{p}/") "/{p}/")) ps
+def forbidden : List WorkPath -> Prod (List WorkPath) (List WorkPath) := fun (ps : List WorkPath) => pair (leaks "out" ps) (leaks "expected" ps)
+def lawStaged : Path (Prod (List WorkPath) (List WorkPath)) (forbidden stageFiles) (pair (paths []) (paths [])) := refl
+def lawExactFiles : Path (Prod Nat (List WorkPath)) (pair (listLen stageFiles) (filter (textEq "evidence/s2/arm-e/causes") stageFiles)) (pair 60 (paths [])) := refl
+
+def canStage : FsKind -> Bool := fun (kind : FsKind) => fold true false false false kind
+def atRoot : Text -> Bool := fun (prefix : Text) => textEq prefix "\n"
+def lawLocalFiles : Path (List Bool) (map canStage (cons fsKindFile (cons fsKindDir (cons fsKindLink (cons fsKindOther nil))))) (cons true (cons false (cons false (cons false nil)))) := refl
+def lawAtRoot : Path (Prod Bool Bool) (pair (atRoot "\n") (atRoot "issue-laws-work/\n")) (pair true false) := refl
+
+def regular : WorkPath -> Script ExitCode -> Script ExitCode := fun (p : WorkPath) (next : Script ExitCode) => withPath p (fun (fp : FsPath) => scriptBind (Result FsErr FsStat) ExitCode (fsStat fp false) (fun (r : Result FsErr FsStat) => resultCase FsErr FsStat (Script ExitCode) (fun (_ : FsErr) => failed "Cannot stat {p}") (fun (st : FsStat) => boolIf (canStage (fsStatKind st)) next (failed "Expected regular file at {p}")) r))
+def shown : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => mustRun c (fun (out : Text) => told (textTrim out) next)
+def addFiles : Script ExitCode := mustRun (listAppend (command ["/usr/bin/git", "--literal-pathspecs", "add", "--"]) stageFiles) (fun (_ : Text) => shown (listAppend (command ["/usr/bin/git", "--literal-pathspecs", "diff", "--cached", "--stat", "--"]) stageFiles) finish)
+def stage : Entry := entryOf 1000000000 0 (mustRun (command ["/usr/bin/git", "rev-parse", "--show-prefix"]) (fun (prefix : Text) => boolIf (atRoot prefix) (fold regular addFiles stageFiles) (failed "Run stage from the issue-laws repository root"))) onInt
+
+-- The full experiment workspace has private inputs which a fresh clone lacks.
+-- List only development runs and show the frozen hash when the file exists.
+def localEvidence : Script ExitCode := shown (command ["/usr/bin/git", "ls-files", "--cached", "--others", "--", "evidence/s2/issues/*georust-wkt-169*", "evidence/s2/issues/*bytesize-212*", "out/s4-e/georust-wkt-169", "out/s4-e/bytesize-212", "out/s4-a", "out/s4-a-run2"]) (mustRun (command ["/usr/bin/git", "ls-files", "--cached", "--others", "--", "expected/s2-expected.json"]) (fun (out : Text) => boolIf (textEq out "") (told "No local expectations" finish) (shown (command ["/usr/bin/shasum", "-a", "256", "expected/s2-expected.json"]) finish)))
+def inspect : WorkPath -> Script ExitCode -> Script ExitCode := fun (p : WorkPath) (next : Script ExitCode) => withErrand (fun (cc : WorkPath) => shown (command [cc, "check", p]) next)
+def checkControls : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => requireRed "evidence/s2/red/e-close-staged.lang" "lawStaged" (requireRed "evidence/s2/red/e-diag-spelled.lang" "lawSpelled" (requireRed "evidence/s2/red/e-causes-closed.lang" "lawClosed" next))
+def look : Entry := entryOf 1000000000 0 (fold inspect (checkControls localEvidence) (paths ["s4-e-diag.lang", "s4-e-causes.lang", "s4-e-close.lang"])) onInt

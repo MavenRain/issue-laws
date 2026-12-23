@@ -1,0 +1,5 @@
+-- Negative control. The identity function never appends missing closers.
+import "../../../s4-e-codec.lang" (RepairText, texts)
+
+def closedAtEnd : RepairText -> RepairText := fun (t : RepairText) => t
+def lawClosed : Path (List RepairText) (map closedAtEnd (texts ["((a)", "(a)", "a)", "((("])) (texts ["((a))", "(a)", "a)", "((()))"]) := refl

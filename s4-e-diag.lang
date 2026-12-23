@@ -1,0 +1,22 @@
+-- Decode the strings in the refused definitions without enforcing parentheses.
+import "s4-e-codec.lang" (Token, RepairText, SourceText, texts, fieldAt, tokensOf, byteStrings, sourceOf)
+import "s4-e-session.lang" (arm, LawPath, LawCase, ReportLine, RowStep, gatePath, withInput, withGate, collect, table, save, told, finish, requireRed, onInt)
+
+-- The kind of a law and the byte strings that it spells, in order.
+def SpelledLaw : Type 0 := Prod Token (List SourceText)
+def bodyOf : RepairText -> RepairText := fun (t : RepairText) => fieldAt ":=" (fieldAt "def issueLaw" t 1) 1
+def kindOf : List Token -> Token := fun (ts : List Token) => option "" (fun (t : Token) => t) (listGet ts 0)
+def spelled : RepairText -> SpelledLaw := fun (t : RepairText) => pair (kindOf (tokensOf (bodyOf t))) (map sourceOf (byteStrings (tokensOf (bodyOf t))))
+def lawSpelled : Path SpelledLaw (spelled "def x : Nat := 0\ndef issueLaw0 : Codebase -> Type 0 := Fails (pair (bytes (cons 102 (cons 49 (nil)))) (bytes (cons 34 (cons 56 (cons 34 nil))") (pair "Fails" (texts ["f1", "\"8\""])) := refl
+
+-- Escape delimiters inside the preview while counting the full decoded string.
+def preview : SourceText -> Text := fun (s : SourceText) => textReplace "|" "\\|" (textReplace "`" "\\x60" (textReplace "\r" "\\r" (textReplace "\n" "\\n" (textReplace "\\" "\\\\" (textSlice s 0 60)))))
+def lawPreviewLimit : Path (Prod SourceText SourceText) (pair (preview "01234567890123456789012345678901234567890123456789012345678") (preview "012345678901234567890123456789012345678901234567890123456789!")) (pair "01234567890123456789012345678901234567890123456789012345678" "012345678901234567890123456789012345678901234567890123456789") := refl
+def shown : SourceText -> Text := fun (s : SourceText) => "`{preview s}` ({intToText (natToInt (textLen s))})"
+def lineOf : LawPath -> SpelledLaw -> ReportLine := fun (p : LawPath) (l : SpelledLaw) => "| {p} | {first l} | {textJoin ", " (map shown (second l))} |"
+def lawDecodedRow : Path ReportLine (lineOf "x/law-1.lang" (pair "Returns" (texts ["f", "a|b", "x`\ny"]))) "| x/law-1.lang | Returns | `f` (1), `a\\|b` (3), `x\\x60\\ny` (4) |" := refl
+
+def decodedRow : RowStep := fun (c : LawCase) (k : ReportLine -> Script ExitCode) => withInput (gatePath (first c)) (fun (t : RepairText) => k (lineOf (first c) (spelled t)))
+def decodedTable : List ReportLine -> Text := table "| law file | kind | byte strings in order (number of characters) |\n|---|---|---|"
+def decodeAll : Script ExitCode := collect decodedRow (fun (rows : List ReportLine) => save "{arm}/DECODED.md" (decodedTable rows) (told (textJoin "\n" rows) finish))
+def diag : Entry := entryOf 1000000000 0 (requireRed "evidence/s2/red/e-diag-spelled.lang" "lawSpelled" (withGate decodeAll)) onInt

@@ -1,0 +1,55 @@
+-- Arm E parenthesis diagnostics. Only the copies under causes/ are changed.
+import "s4-e-codec.lang" (Token, Claim, RepairText, texts, fieldAt, claimOfLaw, renderBody)
+import "s4-e-diag.lang" (SpelledLaw, spelled)
+import "s4-e-checks.lang" (CheckResult, Diagnostic, passed, rejected, repairResult)
+import "s4-e-session.lang" (arm, WorkPath, LawPath, LawCase, ReportLine, RowStep, sessionCases, gatePath, copyPath, withInput, withGate, runCommand, mustRun, command, save, temporary, failed, told, finish, stop, requireRed, withRepair, withErrand, collect, table, onInt)
+
+-- The number of byte strings that each kind needs. 0: not one of the five kinds.
+def StringCount : Type 0 := Int
+def neededBy : Token -> StringCount := fun (k : Token) => boolIf (textEq k "Returns") 3 (boolIf (textEq k "NeverPanics") 1 (boolIf (boolOr (textEq k "Fails") (boolOr (textEq k "Coincide") (textEq k "RoundTrip"))) 2 0))
+def lawNeeded : Path (List StringCount) (map neededBy (texts ["Returns", "Fails", "NeverPanics", "Coincide", "RoundTrip", "Other"])) (cons 3 (cons 2 (cons 1 (cons 2 (cons 2 (cons 0 nil)))))) := refl
+def MissingClosers : Type 0 := Int
+def missingClosers : RepairText -> MissingClosers := fun (t : RepairText) => intSub (natToInt (listLen (textSplit "(" t))) (natToInt (listLen (textSplit ")" t)))
+def lawMissing : Path (List MissingClosers) (map missingClosers (texts ["(a)", "((a)", "a))", ""])) (cons 0 (cons 1 (cons (intSub 0 2) (cons 0 nil)))) := refl
+
+-- Add the closing parentheses that are missing, all at the end. A text that has enough of them does not change.
+def closers : Int -> Text := fun (n : Int) => option "" (fun (k : Nat) => fold (fun (t : Text) => textConcat t ")") "" k) (intToNat n)
+def closedAtEnd : RepairText -> RepairText := fun (t : RepairText) => textConcat (textTrim t) (closers (missingClosers t))
+def lawClosed : Path (List RepairText) (map closedAtEnd (texts ["((a)", "(a)", "a)", "((("])) (texts ["((a))", "(a)", "a)", "((()))"]) := refl
+
+def noProgram : Option RepairText := none
+def someProgram : RepairText -> Option RepairText := fun (t : RepairText) => some t
+def renderedAgain : RepairText -> Option RepairText := fun (t : RepairText) => option noProgram (fun (c : Claim) => someProgram "{fieldAt "def issueLaw" t 0}def issueLaw0 : Codebase -> Type 0 := {renderBody (second c)}\n") (claimOfLaw (pair 0 (textTrim "def issueLaw{fieldAt "def issueLaw" t 1}")))
+
+def Verdict : Type 0 := Text
+def verdictOf : CheckResult -> Verdict := fun (r : CheckResult) => either (fun (_ : Unit) => "legal") (fun (d : Diagnostic) => "NOT legal, {first d}") r
+def lawVerdicts : Path (Prod Verdict Verdict) (pair (verdictOf passed) (verdictOf (rejected "TYPE_ARITY" "issueLaw0"))) (pair "legal" "NOT legal, TYPE_ARITY") := refl
+
+-- Resolve the public one PATH entry only to known gate files in this checkout.
+def matchesLaw : WorkPath -> WorkPath -> LawCase -> Bool := fun (root p : WorkPath) (c : LawCase) => boolOr (textEq p (gatePath (first c))) (textEq p "{root}/{gatePath (first c)}")
+def selectLaw : WorkPath -> WorkPath -> Option LawCase := fun (root p : WorkPath) => listGet (filter (matchesLaw root p) sessionCases) 0
+def noCase : Option LawCase := none
+def lawSelection : Path (Prod (Option LawCase) (Prod (Option LawCase) (Option LawCase))) (pair (selectLaw "/w" "evidence/s2/arm-e/gate/georust-geo-1605/law-0.lang") (pair (selectLaw "/w" "/w/evidence/s2/arm-e/gate/synthetic/law-2.lang") (selectLaw "/w" "/other/evidence/s2/arm-e/gate/synthetic/law-2.lang"))) (pair (some (pair "georust-geo-1605/law-0.lang" (pair 1 true))) (pair (some (pair "synthetic/law-2.lang" (pair 2 true))) noCase)) := refl
+
+def rowReady : LawPath -> ReportLine -> Bool := fun (p : LawPath) (row : ReportLine) => boolAnd (textStartsWith "| {p} | " row) (boolAnd (textEndsWith " |" row) (boolAnd (intEq (natToInt (listLen (textLines row))) 1) (intEq (natToInt (listLen (textSplit "|" row))) 8)))
+def lawRowReady : Path (Prod Bool (Prod Bool Bool)) (pair (rowReady "x" "| x | Fails | 2 of 2 | 1 | NOT legal, TYPE_ARITY | legal |") (pair (rowReady "x" "") (rowReady "x" "| y | Fails | 2 of 2 | 1 | legal | legal |"))) (pair true (pair false false)) := refl
+def lawMalformedRows : Path (List Bool) (map (rowReady "x") (texts ["| x | Fails |", "| x | Fails | 2 of 2 | 1 | legal | legal | trailer", "| x | Fails |\n2 of 2 | 1 | legal | legal |", "| x | Fails | 2 of 2 | 1 | legal | legal | extra |"])) (cons false (cons false (cons false (cons false nil)))) := refl
+
+def checked : WorkPath -> RepairText -> (Verdict -> Script ExitCode) -> Script ExitCode := fun (p : WorkPath) (t : RepairText) (k : Verdict -> Script ExitCode) => save p t (withRepair (fun (cc : WorkPath) => runCommand (command [cc, "check", "--json", p]) (fun (status : Nat) (out err : Text) => option (failed "Invalid checker response for {p} (exit {intToText (natToInt status)})\n{err}{out}") (fun (r : CheckResult) => k (verdictOf r)) (repairResult status out))))
+def checkedIf : WorkPath -> Option RepairText -> (Verdict -> Script ExitCode) -> Script ExitCode := fun (p : WorkPath) (o : Option RepairText) (k : Verdict -> Script ExitCode) => option (k "not readable") (fun (t : RepairText) => checked p t k) o
+def lineOf : LawPath -> SpelledLaw -> MissingClosers -> Verdict -> Verdict -> ReportLine := fun (p : LawPath) (l : SpelledLaw) (n : MissingClosers) (closed again : Verdict) => "| {p} | {first l} | {intToText (natToInt (listLen (second l)))} of {intToText (neededBy (first l))} | {intToText n} | {closed} | {again} |"
+
+-- Check both copies in a temporary directory before replacing either file.
+def publish : LawPath -> RepairText -> Option RepairText -> Script ExitCode -> Script ExitCode := fun (p : LawPath) (closed : RepairText) (again : Option RepairText) (next : Script ExitCode) => save (copyPath p "closed") closed (option next (fun (t : RepairText) => save (copyPath p "rendered") t next) again)
+def testCopies : LawPath -> RepairText -> RepairText -> Option RepairText -> Script ExitCode := fun (p : LawPath) (original closed : RepairText) (again : Option RepairText) => temporary (fun (dir : WorkPath) => checked "{dir}/closed.lang" closed (fun (a : Verdict) => checkedIf "{dir}/rendered.lang" again (fun (b : Verdict) => publish p closed again (told (lineOf p (spelled original) (missingClosers original) a b) finish))))
+def testOne : LawCase -> Script ExitCode := fun (c : LawCase) => withInput (gatePath (first c)) (fun (t : RepairText) => testCopies (first c) t "{closedAtEnd t}\n" (renderedAgain t))
+
+def badPath : Script ExitCode := stop "usage: one evidence/s2/arm-e/gate/ISSUE/law-N.lang" (exitCodeOf 2)
+def oneIn : WorkPath -> Script ExitCode := fun (root : WorkPath) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option badPath testOne (bind (bind (listGet args 0) bytesToText) (selectLaw root)))
+def one : Entry := entryOf 1000000000 0 (scriptBind (Result FsErr FsPath) ExitCode cwd (fun (r : Result FsErr FsPath) => resultCase FsErr FsPath (Script ExitCode) (fun (_ : FsErr) => failed "Cannot read working directory") (fun (p : FsPath) => option badPath oneIn (bytesToText (fsPathBytes p))) r)) onInt
+
+-- A separate child for each law keeps the checker within the evaluator arena.
+def runOne : RowStep := fun (c : LawCase) (k : ReportLine -> Script ExitCode) => withErrand (fun (cc : WorkPath) => mustRun (command [cc, "run", "s4-e-causes.lang", "one", gatePath (first c)]) (fun (out : Text) => boolIf (rowReady (first c) (textTrim out)) (k (textTrim out)) (failed "Invalid child row for {first c}")))
+def causeTable : List ReportLine -> Text := table "| law file | kind | byte strings | closing parentheses missing | parentheses added at the end | same strings rendered again |\n|---|---|---|---|---|---|"
+def testAll : Script ExitCode := mustRun (command ["/bin/mkdir", "-p", "{arm}/causes"]) (fun (_ : Text) => collect runOne (fun (rows : List ReportLine) => save "{arm}/CAUSES.md" (causeTable rows) (told (textJoin "\n" rows) finish)))
+def causes : Entry := entryOf 1000000000 0 (requireRed "evidence/s2/red/e-causes-closed.lang" "lawClosed" (withGate testAll)) onInt

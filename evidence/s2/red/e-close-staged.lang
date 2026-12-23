@@ -1,0 +1,6 @@
+-- Negative control. The extra model output must fail the staging law.
+import "../../../s4-e-session.lang" (WorkPath, paths)
+import "../../../s4-e-close.lang" (stageFiles, forbidden)
+
+def contaminated : List WorkPath := cons "out/x" stageFiles
+def lawStaged : Path (Prod (List WorkPath) (List WorkPath)) (forbidden contaminated) (pair (paths []) (paths [])) := refl

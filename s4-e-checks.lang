@@ -1,0 +1,33 @@
+-- Keep command failures separate from checker verdicts.
+def DiagnosticCode : Type 0 := Text
+def DefinitionName : Type 0 := Text
+def Diagnostic : Type 0 := Prod DiagnosticCode DefinitionName
+def CheckResult : Type 0 := Sum Unit Diagnostic
+def passed : CheckResult := inl unit
+def rejected : DiagnosticCode -> DefinitionName -> CheckResult := fun (c : DiagnosticCode) (d : DefinitionName) => inr (pair c d)
+def invalid : Option CheckResult := none
+def txt : Json -> Text -> Option Text := fun (j : Json) (key : Text) => bind (jsonField j key) jsonAsText
+def readDiagnostic : Json -> Option CheckResult := fun (j : Json) => bind (txt j "code") (fun (c : DiagnosticCode) => bind (txt j "def") (fun (d : DefinitionName) => some (rejected c d)))
+def outcome : Nat -> Bool -> List Json -> Option CheckResult := fun (status : Nat) (ok : Bool) (ds : List Json) => boolIf ok (boolIf (boolAnd (intEq (natToInt status) 0) (intEq (natToInt (listLen ds)) 0)) (some passed) invalid) (boolIf (boolAnd (intEq (natToInt status) 1) (intEq (natToInt (listLen ds)) 1)) (bind (listGet ds 0) readDiagnostic) invalid)
+def readResult : Text -> Nat -> Json -> Option CheckResult := fun (schema : Text) (status : Nat) (j : Json) => bind (txt j "schema") (fun (name : Text) => boolIf (textEq name schema) (bind (bind (jsonField j "ok") jsonAsBool) (fun (ok : Bool) => bind (bind (jsonField j "diagnostics") jsonAsArray) (outcome status ok))) invalid)
+def checkResult : Text -> Nat -> Text -> Option CheckResult := fun (schema : Text) (status : Nat) (out : Text) => resultCase JsonErr Json (Option CheckResult) (fun (_ : JsonErr) => invalid) (readResult schema status) (jsonParse out)
+
+-- These are the four source rejections in the recorded closure experiment.
+-- Reject any other code for investigation, including I/O and resource failures.
+def sourceRefusal : DiagnosticCode -> Bool := fun (code : DiagnosticCode) => boolOr (boolOr (textEq code "TYPE_ARITY") (textEq code "TYPE_MISMATCH")) (boolOr (textEq code "TYPE_NOT_FUNCTION") (textEq code "PARSE_DEPTH"))
+def testResult : CheckResult -> Option CheckResult := fun (r : CheckResult) => either (fun (_ : Unit) => some passed) (fun (d : Diagnostic) => boolIf (boolAnd (sourceRefusal (first d)) (textStartsWith "issueLaw" (second d))) (some r) invalid) r
+def repairResult : Nat -> Text -> Option CheckResult := fun (status : Nat) (out : Text) => bind (checkResult "repair-check-v1" status out) testResult
+def expectedRed : DefinitionName -> Nat -> Text -> Bool := fun (lawName : DefinitionName) (status : Nat) (out : Text) => option false (fun (r : CheckResult) => either (fun (_ : Unit) => false) (fun (d : Diagnostic) => boolAnd (textEq (first d) "PATH_END") (textEq (second d) lawName)) r) (checkResult "errand-check-v1" status out)
+
+def acceptedJson : Text := "\{\"schema\":\"repair-check-v1\",\"ok\":true,\"diagnostics\":[]}"
+def refusalJson : Text := "\{\"schema\":\"repair-check-v1\",\"ok\":false,\"diagnostics\":[\{\"code\":\"TYPE_ARITY\",\"def\":\"issueLaw0\"}]}"
+def redJson : Text := "\{\"schema\":\"errand-check-v1\",\"ok\":false,\"diagnostics\":[\{\"code\":\"PATH_END\",\"def\":\"lawClosed\"}]}"
+def responses : List (Option CheckResult) -> List (Option CheckResult) := fun (xs : List (Option CheckResult)) => xs
+def lawChecker : Path (List (Option CheckResult)) (responses [repairResult 0 acceptedJson, repairResult 1 refusalJson, repairResult 2 refusalJson, repairResult 1 "", repairResult 0 "", repairResult 1 acceptedJson, repairResult 0 refusalJson, repairResult 1 redJson, repairResult 1 (textReplace "TYPE_ARITY" "IO" refusalJson), repairResult 1 (textReplace "TYPE_ARITY" "OOM" refusalJson), repairResult 1 (textReplace "true" "false" acceptedJson), repairResult 0 (textReplace "[]" "[1]" acceptedJson)]) (responses [some passed, some (rejected "TYPE_ARITY" "issueLaw0"), invalid, invalid, invalid, invalid, invalid, invalid, invalid, invalid, invalid, invalid]) := refl
+
+def decisions : List Bool -> List Bool := fun (xs : List Bool) => xs
+def lawExpectedRed : Path (List Bool) (decisions [expectedRed "lawClosed" 1 redJson, expectedRed "lawNeeded" 1 redJson, expectedRed "lawClosed" 0 redJson, expectedRed "lawClosed" 1 (textReplace "PATH_END" "IMPORT" redJson), expectedRed "lawClosed" 1 refusalJson, expectedRed "lawClosed" 1 "", expectedRed "lawClosed" 1 (textReplace "]" ",false]" redJson)]) (decisions [true, false, false, false, false, false, false]) := refl
+
+-- The four expected source diagnostics and the result of a successful stub check.
+def lawSourceCodes : Path (List Bool) (map sourceRefusal (cons "TYPE_ARITY" (cons "TYPE_MISMATCH" (cons "TYPE_NOT_FUNCTION" (cons "PARSE_DEPTH" (cons "IO" nil)))))) (decisions [true, true, true, true, false]) := refl
+def lawUnexpectedGreen : Path Bool (expectedRed "lawClosed" 0 (textReplace "repair-check-v1" "errand-check-v1" acceptedJson)) false := refl

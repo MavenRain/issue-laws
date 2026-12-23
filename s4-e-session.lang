@@ -1,0 +1,70 @@
+-- Shared inputs and checked I/O for the eight development issues in arm E.
+-- Run the entries from the root of the issue-laws checkout.
+import "s4-e-checks.lang" (DefinitionName, expectedRed)
+def arm : Text := "evidence/s2/arm-e"
+def LawPath : Type 0 := Text
+def WorkPath : Type 0 := Text
+def ReportLine : Type 0 := Text
+def Command : Type 0 := List Text
+def command : List Text -> Command := fun (xs : List Text) => xs
+def paths : List WorkPath -> List WorkPath := fun (xs : List WorkPath) => xs
+
+-- Relative gate path, number of appended closers, and presence of a rendered copy.
+def LawCase : Type 0 := Prod LawPath (Prod Nat Bool)
+def cases : List LawCase -> List LawCase := fun (xs : List LawCase) => xs
+def lawCase : Text -> Nat -> Nat -> Bool -> LawCase := fun (issue : Text) (i added : Nat) (rendered : Bool) => pair "{issue}/law-{intToText (natToInt i)}.lang" (pair added rendered)
+-- Keep the recorded row order independent of filesystem enumeration.
+def sessionCases : List LawCase := cases [lawCase "georust-geo-1605" 0 1 true, lawCase "georust-geo-1605" 1 1 true, lawCase "paupino-rust-decimal-829" 2 2 false, lawCase "paupino-rust-decimal-829" 3 2 false, lawCase "paupino-rust-decimal-829" 4 2 false, lawCase "paupino-rust-decimal-829" 0 0 false, lawCase "paupino-rust-decimal-829" 1 0 false, lawCase "ron-rs-ron-599" 0 3 true, lawCase "tafia-quick-xml-1074" 0 1 true, lawCase "georust-wkt-169" 2 1 true, lawCase "georust-wkt-169" 3 2 true, lawCase "georust-wkt-169" 4 2 true, lawCase "georust-wkt-169" 0 2 true, lawCase "georust-wkt-169" 1 2 true, lawCase "image-rs-image-2693" 0 399 false, lawCase "synthetic" 2 2 true, lawCase "synthetic" 0 1 true, lawCase "synthetic" 1 2 true, lawCase "bytesize-212" 2 2 true, lawCase "bytesize-212" 3 2 true, lawCase "bytesize-212" 4 1 true, lawCase "bytesize-212" 0 2 true, lawCase "bytesize-212" 1 2 true]
+def gatePath : LawPath -> WorkPath := fun (p : LawPath) => "{arm}/gate/{p}"
+def copyPath : LawPath -> Text -> WorkPath := fun (p : LawPath) (test : Text) => "{arm}/causes/{textReplace ".lang" "" (textReplace "/" "-" p)}-{test}.lang"
+def caseCopies : LawCase -> List WorkPath := fun (c : LawCase) => cons (copyPath (first c) "closed") (boolIf (second (second c)) (paths [copyPath (first c) "rendered"]) (paths []))
+def allCopies : List WorkPath := fold (fun (c : LawCase) (ps : List WorkPath) => listAppend (caseCopies c) ps) (paths []) sessionCases
+def lawCopies : Path (Prod (List WorkPath) (List WorkPath)) (pair (caseCopies (lawCase "synthetic" 2 2 true)) (caseCopies (lawCase "image-rs-image-2693" 0 399 false))) (pair (paths ["evidence/s2/arm-e/causes/synthetic-law-2-closed.lang", "evidence/s2/arm-e/causes/synthetic-law-2-rendered.lang"]) (paths ["evidence/s2/arm-e/causes/image-rs-image-2693-law-0-closed.lang"])) := refl
+def lawSession : Path (Prod Nat Nat) (pair (listLen sessionCases) (listLen allCopies)) (pair 23 40) := refl
+
+def statuses : List Nat -> List Nat := fun (xs : List Nat) => xs
+def requiredStatus : Nat -> ExitCode := fun (n : Nat) => exitCodeClamp n
+def lawStatus : Path (List ExitCode) (map requiredStatus (statuses [0, 1, 2, 128])) (cons (exitCodeOf 0) (cons (exitCodeOf 1) (cons (exitCodeOf 2) (cons (exitCodeOf 128) nil)))) := refl
+
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def ended : ExitCode -> Script ExitCode := fun (c : ExitCode) => scriptPure ExitCode c
+def finish : Script ExitCode := ended (exitCodeOf 0)
+def withWrite : Script (Result StdioErr Unit) -> Script ExitCode -> Script ExitCode := fun (op : Script (Result StdioErr Unit)) (next : Script ExitCode) => scriptBind (Result StdioErr Unit) ExitCode op (fun (r : Result StdioErr Unit) => resultCase StdioErr Unit (Script ExitCode) (fun (_ : StdioErr) => ended (exitCodeOf 1)) (fun (_ : Unit) => next) r)
+def told : Text -> Script ExitCode -> Script ExitCode := fun (s : Text) (next : Script ExitCode) => withWrite (writeStdout (textToBytes "{s}\n")) next
+def stop : Text -> ExitCode -> Script ExitCode := fun (s : Text) (c : ExitCode) => withWrite (writeStderr (textToBytes "{s}\n")) (ended c)
+def failed : Text -> Script ExitCode := fun (s : Text) => stop s (exitCodeOf 1)
+def asText : Bytes -> (Text -> Script ExitCode) -> Script ExitCode := fun (b : Bytes) (k : Text -> Script ExitCode) => option (failed "Invalid UTF-8") k (bytesToText b)
+def withPath : WorkPath -> (FsPath -> Script ExitCode) -> Script ExitCode := fun (p : WorkPath) (k : FsPath -> Script ExitCode) => option (failed "Invalid path {p}") k (fsPath (textToBytes p))
+def readText : WorkPath -> (Text -> Script ExitCode) -> Script ExitCode := fun (p : WorkPath) (k : Text -> Script ExitCode) => withPath p (fun (fp : FsPath) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead fp 65536) (fun (r : Capped FsErr Bytes) => fold (fun (b : Bytes) => asText b k) (failed "Over 64 KiB at {p}") (fun (_ : FsErr) => failed "Cannot read {p}") r))
+def fileOp : Text -> Script (Result FsErr Unit) -> Script ExitCode -> Script ExitCode := fun (label : Text) (op : Script (Result FsErr Unit)) (next : Script ExitCode) => scriptBind (Result FsErr Unit) ExitCode op (fun (r : Result FsErr Unit) => resultCase FsErr Unit (Script ExitCode) (fun (_ : FsErr) => failed label) (fun (_ : Unit) => next) r)
+def save : WorkPath -> Text -> Script ExitCode -> Script ExitCode := fun (p : WorkPath) (t : Text) (next : Script ExitCode) => withPath p (fun (fp : FsPath) => fileOp "Cannot replace {p}" (fsReplace fp (textToBytes t)) next)
+def temporary : (WorkPath -> Script ExitCode) -> Script ExitCode := fun (k : WorkPath -> Script ExitCode) => scriptBind (Result FsErr FsPath) ExitCode fsTempdir (fun (r : Result FsErr FsPath) => resultCase FsErr FsPath (Script ExitCode) (fun (_ : FsErr) => failed "Cannot create temporary directory") (fun (fp : FsPath) => asText (fsPathBytes fp) k) r)
+
+def RunNext : Type 0 := Nat -> Text -> Text -> Script ExitCode
+def runSpec : Command -> Option CmdSpec -> RunNext -> Script ExitCode := fun (c : Command) (spec : Option CmdSpec) (k : RunNext) => option (failed "Invalid command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => asText out (fun (s : Text) => asText err (k code s))) (fun (_ : Nat) (_ _ : Bytes) => failed "Signal during {textJoin " " c}") (fun (_ : FsErr) => failed "Cannot start {textJoin " " c}") (fun (_ _ : Bytes) => failed "Timeout running {textJoin " " c}") (failed "Output limit for {textJoin " " c}") r)) spec
+def commandSpec : Command -> Option CmdSpec := fun (c : Command) => cmdSpec (map textToBytes c) (durationOf 60000000000) 65536 16384
+def runCommand : Command -> RunNext -> Script ExitCode := fun (c : Command) => runSpec c (commandSpec c)
+def mustRun : Command -> (Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Text -> Script ExitCode) => runCommand c (fun (status : Nat) (out err : Text) => boolIf (intEq (natToInt status) 0) (k out) (stop "Exit {intToText (natToInt status)} from {textJoin " " c}\n{err}{out}" (requiredStatus status)))
+def withTool : Bytes -> WorkPath -> (WorkPath -> Script ExitCode) -> Script ExitCode := fun (key : Bytes) (fallback : WorkPath) (k : WorkPath -> Script ExitCode) => scriptBind (Option Bytes) ExitCode (env key) (fun (b : Option Bytes) => asText (option (textToBytes fallback) (fun (v : Bytes) => v) b) k)
+def withErrand : (WorkPath -> Script ExitCode) -> Script ExitCode := withTool b"ERRAND_LANGC" "../errand-lang/build/langc"
+def withRepair : (WorkPath -> Script ExitCode) -> Script ExitCode := withTool b"REPAIR_LANGC" "../repair-lang/build/langc"
+def requireRed : WorkPath -> DefinitionName -> Script ExitCode -> Script ExitCode := fun (p : WorkPath) (name : DefinitionName) (next : Script ExitCode) => withErrand (fun (cc : WorkPath) => runCommand (command [cc, "check", "--json", p]) (fun (status : Nat) (out err : Text) => boolIf (expectedRed name status out) next (failed "Expected PATH_END at {name} in {p}\n{err}{out}")))
+
+-- Reading the named inputs replaces filesystem enumeration. A missing input
+-- stops the continuation before it can publish partial rows.
+def validInput : Text -> Bool := fun (t : Text) => intEq (natToInt (listLen (textSplit "def issueLaw" t))) 2
+def lawInput : Path (Prod Bool (Prod Bool Bool)) (pair (validInput "def issueLaw0 : Codebase -> Type 0 := Fails (bytes") (pair (validInput "") (validInput "def other := 1"))) (pair true (pair false false)) := refl
+def withInput : WorkPath -> (Text -> Script ExitCode) -> Script ExitCode := fun (p : WorkPath) (k : Text -> Script ExitCode) => readText p (fun (t : Text) => boolIf (validInput t) (k t) (failed "Expected one issueLaw definition in {p}"))
+def RowStep : Type 0 := LawCase -> (ReportLine -> Script ExitCode) -> Script ExitCode
+def RowsDone : Type 0 := List ReportLine -> Script ExitCode
+def noRows : List ReportLine := nil
+def collect : RowStep -> RowsDone -> Script ExitCode := fun (step : RowStep) (done : RowsDone) => fold (fun (c : LawCase) (k : RowsDone) (rows : List ReportLine) => step c (fun (r : ReportLine) => k (listAppend rows (cons r noRows)))) done sessionCases noRows
+def table : Text -> List ReportLine -> Text := fun (header : Text) (rows : List ReportLine) => "{header}\n{textJoin "\n" rows}\n"
+
+-- The archived gate order is fixed by sessionCases. Check the complete set
+-- before changing either report or any of the diagnostic copies.
+def gateHash : List Text -> Sha256Digest := fun (ts : List Text) => sha256 (textToBytes (textJoin "" ts))
+def lawGateHash : Path Sha256Digest (gateHash (cons "first\n" (cons "second\n" nil))) (sha256 b"first\nsecond\n") := refl
+def originalHash : Text := "638c88739682f3089e6e3f07d174d8db240399a661d83b4dd696cb76dd4e4f1a"
+def noInputs : List Text := nil
+def withGate : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => fold (fun (c : LawCase) (k : List Text -> Script ExitCode) (ts : List Text) => withInput (gatePath (first c)) (fun (t : Text) => k (listAppend ts (cons t noInputs)))) (fun (ts : List Text) => boolIf (textEq (hexEncode (sha256ToBytes (gateHash ts))) originalHash) next (failed "The 23 gate inputs differ from the archived run")) sessionCases noInputs

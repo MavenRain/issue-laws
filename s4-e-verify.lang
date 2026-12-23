@@ -1,0 +1,33 @@
+-- Reproduce both reports from the published diagnostic copies in a temporary tree.
+import "s4-e-codec.lang" (RepairText, fieldAt)
+import "s4-e-checks.lang" (Diagnostic, CheckResult, checkResult, rejected, passed, decisions)
+import "s4-e-session.lang" (WorkPath, LawPath, LawCase, arm, sessionCases, copyPath, gatePath, paths, allCopies, readText, withPath, save, failed, told, command, mustRun, withErrand, withRepair, temporary, finish, onInt, Command, runSpec, commandSpec, runCommand)
+import "s4-e-causes.lang" (closers, noProgram)
+import "s4-e-close.lang" (sessionFiles, checkControls)
+
+def restore : Nat -> RepairText -> Option RepairText := fun (n : Nat) (t : RepairText) => boolIf (textEndsWith "{closers (natToInt n)}\n" t) (bind (intToNat (intSub (intSub (natToInt (textLen t)) 1) (natToInt n))) (fun (len : Nat) => some "{textSlice t 0 len}\n")) noProgram
+def restored : List (Option RepairText) -> List (Option RepairText) := fun (xs : List (Option RepairText)) => xs
+def lawRestore : Path (List (Option RepairText)) (restored [restore 0 "z)\n", restore 2 "a)))\n", restore 2 "x)\n", restore 3 ")\n", restore 1 "x)"]) (restored [some "z)\n", some "a)\n", noProgram, noProgram, noProgram]) := refl
+
+def toolPath : WorkPath -> WorkPath -> WorkPath := fun (root p : WorkPath) => boolIf (textStartsWith "/" p) p "{root}/{p}"
+def lawToolPath : Path (Prod WorkPath WorkPath) (pair (toolPath "/w" "../compiler/langc") (toolPath "/w" "/bin/langc")) (pair "/w/../compiler/langc" "/bin/langc") := refl
+
+def recordedCode : Text -> Bool := fun (code : Text) => boolOr (textEq code "PARSE_EXPECT") (boolOr (textEq code "TYPE_MISMATCH") (textEq code "PARSE_DEPTH"))
+def refusedLaw : LawPath -> CheckResult -> Bool := fun (p : LawPath) (result : CheckResult) => either (fun (_ : Unit) => false) (fun (d : Diagnostic) => boolAnd (recordedCode (first d)) (textEq (second d) "issueLaw{fieldAt ".lang" (fieldAt "/law-" p 1) 0}")) result
+def matchesProbe : CheckResult -> Bool := refusedLaw "synthetic/law-2.lang"
+def lawRefusal : Path (List Bool) (decisions [matchesProbe (rejected "PARSE_EXPECT" "issueLaw2"), matchesProbe (rejected "TYPE_MISMATCH" "issueLaw2"), matchesProbe (rejected "PARSE_DEPTH" "issueLaw2"), matchesProbe passed, matchesProbe (rejected "IO" "issueLaw2"), matchesProbe (rejected "PARSE_EXPECT" "issueLaw1")]) (decisions [true, true, true, false, false, false]) := refl
+
+-- Never read private model runs or write to the checkout during verification.
+def restoredPath : WorkPath -> LawCase -> WorkPath := fun (dir : WorkPath) (c : LawCase) => "{dir}/{gatePath (first c)}"
+def restoreOne : WorkPath -> LawCase -> Script ExitCode -> Script ExitCode := fun (dir : WorkPath) (c : LawCase) (next : Script ExitCode) => readText (copyPath (first c) "closed") (fun (t : RepairText) => option (failed "Invalid closure copy for {first c}") (fun (input : RepairText) => save (restoredPath dir c) input next) (restore (first (second c)) t))
+def checkOriginal : WorkPath -> LawCase -> Script ExitCode -> Script ExitCode := fun (dir : WorkPath) (c : LawCase) (next : Script ExitCode) => withRepair (fun (cc : WorkPath) => runCommand (command [cc, "check", "--json", restoredPath dir c]) (fun (status : Nat) (out err : Text) => boolIf (option false (refusedLaw (first c)) (checkResult "repair-check-v1" status out)) next (failed "Unexpected result for {first c}\n{err}{out}")))
+def compareOne : WorkPath -> WorkPath -> Script ExitCode -> Script ExitCode := fun (dir p : WorkPath) (next : Script ExitCode) => readText p (fun (expected : Text) => readText "{dir}/{p}" (fun (actual : Text) => boolIf (textEq expected actual) next (failed "Replay differs at {p}")))
+
+def replaySpec : FsPath -> WorkPath -> WorkPath -> Command -> Option CmdSpec := fun (dir : FsPath) (ec rc : WorkPath) (c : Command) => bind (bind (bind (commandSpec c) (fun (sp : CmdSpec) => cmdWithCwd dir sp)) (fun (sp : CmdSpec) => cmdWithEnv b"ERRAND_LANGC" (textToBytes ec) sp)) (fun (sp : CmdSpec) => cmdWithEnv b"REPAIR_LANGC" (textToBytes rc) sp)
+def replayEntry : WorkPath -> WorkPath -> WorkPath -> WorkPath -> Text -> Script ExitCode -> Script ExitCode := fun (dir ec rc file : WorkPath) (name : Text) (next : Script ExitCode) => withPath dir (fun (fp : FsPath) => runSpec (command [ec, "run", file, name]) (replaySpec fp ec rc (command [ec, "run", file, name])) (fun (status : Nat) (out err : Text) => boolIf (intEq (natToInt status) 0) next (failed "Replay failed at {file} {name}\n{err}{out}")))
+def compareReplay : WorkPath -> Script ExitCode := fun (dir : WorkPath) => fold (compareOne dir) (told "Verified 23 original rejections, 40 diagnostic copies, both reports and all three negative controls." finish) (listAppend (paths ["{arm}/CAUSES.md", "{arm}/DECODED.md"]) allCopies)
+def replay : WorkPath -> WorkPath -> WorkPath -> Script ExitCode := fun (dir ec rc : WorkPath) => fold (restoreOne dir) (replayEntry dir ec rc "s4-e-diag.lang" "diag" (fold (checkOriginal dir) (replayEntry dir ec rc "s4-e-causes.lang" "causes" (compareReplay dir)) sessionCases)) sessionCases
+def gateDir : WorkPath -> LawCase -> WorkPath := fun (dir : WorkPath) (c : LawCase) => "{dir}/{arm}/gate/{fieldAt "/" (first c) 0}"
+def prepare : WorkPath -> WorkPath -> WorkPath -> Script ExitCode := fun (root dir ec : WorkPath) => mustRun (listAppend (command ["/bin/mkdir", "-p", "{dir}/evidence/s2/red"]) (map (gateDir dir) sessionCases)) (fun (_ : Text) => mustRun (listAppend (listAppend (command ["/bin/cp"]) (filter (fun (p : WorkPath) => textStartsWith "s4-e-" p) sessionFiles)) (paths [dir])) (fun (_ : Text) => mustRun (command ["/bin/cp", "evidence/s2/red/e-diag-spelled.lang", "evidence/s2/red/e-causes-closed.lang", "{dir}/evidence/s2/red/"]) (fun (_ : Text) => withRepair (fun (rc : WorkPath) => replay dir (toolPath root ec) (toolPath root rc)))))
+def verifyFrom : WorkPath -> Script ExitCode := fun (root : WorkPath) => temporary (fun (dir : WorkPath) => withErrand (prepare root dir))
+def verify : Entry := entryOf 1000000000 0 (checkControls (scriptBind (Result FsErr FsPath) ExitCode cwd (fun (r : Result FsErr FsPath) => resultCase FsErr FsPath (Script ExitCode) (fun (_ : FsErr) => failed "Cannot read working directory") (fun (fp : FsPath) => option (failed "Invalid working directory") verifyFrom (bytesToText (fsPathBytes fp))) r))) onInt
