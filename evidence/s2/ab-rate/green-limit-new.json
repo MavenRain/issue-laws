@@ -1,0 +1,1 @@
+{"schema":"errand-check-v1","ok":true,"counts":{"parsed":553,"typed":553,"laws":0,"domain":{"defs":93,"laws":0}},"entries":[{"kind":"entry","name":"test","budget":64000000,"cleanup":0,"statecap":null,"peak":636208258}],"diagnostics":[]}

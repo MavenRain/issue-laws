@@ -1,0 +1,20 @@
+-- issue-laws S2 step 4, A2: replay one saved arm A output. No model run. Entry: one NAME URL (started by s4-a2-gate.lang).
+-- CONTROL: the filter of arm A on the same path must give the saved prompt.txt and report.txt again, byte for byte. Then the new filter runs.
+import "s2-select.lang" (command, save, makeDir, failed, onInt)
+import "s3-fetch.lang" (work, withLong)
+import "s4-laws.lang" (mustPass)
+import "s4-guard.lang" (DevIssue)
+import "issue-laws.lang" (IssueText, RepairText, ModelText, Candidates, Claim, OutDir, readText, preludePath, sanitize, candidatesOfClean, promptOf, decided, filterClaims, argText)
+import "s4-a2.lang" (filterFixed, decodedOf)
+
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def controlRoot : OutDir := "{work}/out/s4-a2-control"
+def fixedRoot : OutDir := "{work}/out/s4-a2"
+-- The run directory of arm A that has a model output: the first run, or else the second run.
+def withRun : DevIssue -> (OutDir -> Script ExitCode) -> Script ExitCode := fun (i : DevIssue) (k : OutDir -> Script ExitCode) => withLong (command ["/bin/test", "-e", "{work}/out/s4-a/{first i}/model.json"]) (fun (code : Nat) (_ _ : Text) => k (boolIf (isZero code) "{work}/out/s4-a/{first i}" "{work}/out/s4-a-run2/{first i}"))
+def same : OutDir -> DevIssue -> Text -> Script ExitCode -> Script ExitCode := fun (run : OutDir) (i : DevIssue) (name : Text) (next : Script ExitCode) => mustPass (command ["/usr/bin/cmp", "{controlRoot}/{first i}/{name}", "{run}/{name}"]) next
+def both : OutDir -> DevIssue -> RepairText -> IssueText -> Candidates -> List Claim -> Script ExitCode := fun (run : OutDir) (i : DevIssue) (vocab : RepairText) (s : IssueText) (c : Candidates) (xs : List Claim) => save "{controlRoot}/{first i}/prompt.txt" (promptOf c s) (scriptBind ExitCode ExitCode (decided "{controlRoot}/{first i}" (second i) vocab s c xs (filterClaims xs)) (fun (_ : ExitCode) => same run i "prompt.txt" (same run i "report.txt" (decided "{fixedRoot}/{first i}" (second i) vocab s c xs (filterFixed xs)))))
+def withCands : OutDir -> DevIssue -> RepairText -> IssueText -> ModelText -> Candidates -> Script ExitCode := fun (run : OutDir) (i : DevIssue) (vocab : RepairText) (s : IssueText) (out : ModelText) (c : Candidates) => both run i vocab s c (decodedOf c out)
+def withIssue : OutDir -> DevIssue -> RepairText -> ModelText -> IssueText -> Script ExitCode := fun (run : OutDir) (i : DevIssue) (vocab : RepairText) (out : ModelText) (s : IssueText) => withCands run i vocab s out (candidatesOfClean s)
+def replayed : DevIssue -> Script ExitCode := fun (i : DevIssue) => makeDir "{controlRoot}/{first i}" (makeDir "{fixedRoot}/{first i}" (withRun i (fun (run : OutDir) => readText "{run}/model.json" 200000 (fun (out : ModelText) => readText preludePath 20000 (fun (vocab : RepairText) => readText "{work}/evidence/s2/issues/{first i}.txt" 200000 (fun (raw : IssueText) => withIssue run i vocab out (sanitize raw)))))))
+def one : Entry := entryOf 16000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: one NAME URL") (fun (n : Text) => option (failed "usage: one NAME URL") (fun (u : Text) => replayed (pair n u)) (argText args 1)) (argText args 0))) onInt

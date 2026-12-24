@@ -1,0 +1,2 @@
+same laws as A3, not built again
+georust-geo-1605	ab3_0	fail	pass	useful	checks 1	line 18 returns:"line_string.simplify_vw_idx","0.0","[0, 1, 2]" (kept by A2)

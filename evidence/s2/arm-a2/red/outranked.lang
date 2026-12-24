@@ -1,0 +1,34 @@
+-- issue-laws S2 step 4, A2: arm A with one change, the contradiction filter. Pure. `issue-laws.lang` stays the program of the reported arm A.
+-- REQUIREMENT: each emitted law is about the FIXED code. `returns` and `fails` on one call cannot both be true there, so at most one can stay.
+-- RULE: on one call, `returns` stays and `fails` is removed. It is reported, not emitted. Reasons that do not come from the outputs:
+--   1. The prompt of arm A says that a current wrong output is not a claim. That covers the value of `returns`. No rule covers a call that fails now.
+--   2. A `returns` whose value is None or Err(..) says more than `fails`, so nothing is lost.
+-- Two `returns` with different values on one call have no such reason. All claims on that call are removed, as before.
+-- KNOWN LIMIT: if an issue says that a wrong input is accepted now, and the model selects the current value and also `fails`, A2 keeps the wrong law.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (Returns, CallSite, FnPath, Pairing, ValueText, Body, Claim, Filtered, Candidates, ModelText, claims, noClaims, claimReturns, claimFails, claimNeverPanics, sameCall, otherKey, anyTrue, informative, uniqueClaims, filterClaims, decodeClaims, cleanOutput, demoCands, pd, emptyArg)
+
+def AfterReturns : Type 0 := Sum CallSite (Sum FnPath (Sum Pairing Pairing))
+def returnsOf : CallSite -> ValueText -> Body := fun (c : CallSite) (v : ValueText) => second (claimReturns 0 c v)
+def failsOf : CallSite -> Body := fun (c : CallSite) => second (claimFails 0 c)
+def isReturns : Body -> Bool := fun (b : Body) => either (fun (_ : Returns) => true) (fun (_ : AfterReturns) => false) b
+def isFails : Body -> Bool := fun (b : Body) => either (fun (_ : Returns) => false) (fun (r : AfterReturns) => either (fun (_ : CallSite) => true) (fun (_ : Sum FnPath (Sum Pairing Pairing)) => false) r) b
+
+-- The first claim cannot remove the second one: `fails` cannot remove `returns`.
+def outranked : Body -> Body -> Bool := fun (_ _ : Body) => false
+def disputes : Claim -> Claim -> Bool := fun (d c : Claim) => boolAnd (boolAnd (sameCall c d) (otherKey c d)) (boolNot (outranked (second d) (second c)))
+def contested : List Claim -> Claim -> Bool := fun (xs : List Claim) (c : Claim) => anyTrue (map (fun (d : Claim) => disputes d c) xs)
+def splitFixed : List Claim -> Filtered := fun (xs : List Claim) => pair (filter (fun (c : Claim) => boolNot (contested xs c)) xs) (filter (contested xs) xs)
+def filterFixed : List Claim -> Filtered := fun (xs : List Claim) => splitFixed (uniqueClaims (filter informative xs))
+-- The claims of a saved model output, before a filter.
+def decodedOf : Candidates -> ModelText -> List Claim := fun (c : Candidates) (s : ModelText) => option noClaims (decodeClaims c) (cleanOutput s)
+
+-- LAWS
+def claimLists : List (List Claim) -> List (List Claim) := fun (xs : List (List Claim)) => xs
+def lawOutranked : (c d : CallSite) -> (v w : ValueText) -> Path (List Bool) [outranked (failsOf c) (returnsOf d v), outranked (returnsOf d v) (failsOf c), outranked (returnsOf c v) (returnsOf d w), outranked (failsOf c) (failsOf d)] [true, false, false, false] := fun (c d : CallSite) (v w : ValueText) => refl
+-- The order of the claims does not matter, a None value stays also, and a claim that is not about the call stays.
+def lawReturnsStays : Path (List Filtered) (map filterFixed (claimLists [claims [claimReturns 4 emptyArg "1", claimFails 3 emptyArg, claimNeverPanics 3 pd], claims [claimFails 3 emptyArg, claimReturns 4 emptyArg "1"], claims [claimFails 3 emptyArg, claimReturns 4 emptyArg "None"]])) [pair (claims [claimReturns 4 emptyArg "1", claimNeverPanics 3 pd]) (claims [claimFails 3 emptyArg]), pair (claims [claimReturns 4 emptyArg "1"]) (claims [claimFails 3 emptyArg]), pair (claims [claimReturns 4 emptyArg "None"]) (claims [claimFails 3 emptyArg])] := refl
+def lawTwoValues : Path Filtered (filterFixed (claims [claimReturns 4 emptyArg "1", claimReturns 5 emptyArg "2", claimFails 3 emptyArg])) (pair noClaims (claims [claimReturns 4 emptyArg "1", claimReturns 5 emptyArg "2", claimFails 3 emptyArg])) := refl
+-- Without `returns` and `fails` on one call, the filter of arm A and this one are the same: two values, a value that is the call, two calls, a repeated claim.
+def apart : List (List Claim) := claimLists [claims [claimReturns 4 emptyArg "1", claimReturns 5 emptyArg "2"], claims [claimFails 3 emptyArg, claimReturns 4 emptyArg "parse_duration(\"\")"], claims [claimFails 3 (pair pd "1"), claimReturns 4 emptyArg "1"], claims [claimFails 3 emptyArg, claimFails 5 emptyArg], noClaims]
+def lawElsewhere : Path (List Filtered) (map filterFixed apart) (map filterClaims apart) := refl
+def lawReplay : Path Filtered (filterFixed (decodedOf demoCands "\{\"claims\":[\{\"line\":4,\"kind\":\"returns\",\"call\":\"parse_duration(\\\"1.5s\\\")\",\"value\":\"1.5s\"},\{\"line\":4,\"kind\":\"fails\",\"call\":\"parse_duration(\\\"1.5s\\\")\"}]} [end of text]")) (pair (claims [claimReturns 4 (pair pd "\"1.5s\"") "\"1.5s\""]) (claims [claimFails 4 (pair pd "\"1.5s\"")])) := refl

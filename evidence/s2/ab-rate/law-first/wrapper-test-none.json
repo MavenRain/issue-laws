@@ -1,0 +1,3 @@
+exit 1
+{"schema":"errand-check-v1","ok":false,"counts":{"parsed":1225,"typed":1196,"laws":0,"domain":{"defs":93,"laws":0}},"entries":[],"diagnostics":[{"code":"REFUSE_NAME","def":"exactly","line":27,"col":1,"message":"/Users/oobi/Documents/issue-laws-work/evidence/s2/ab-rate/law-first/wrapper-test-none.lang:27:1: exactly is a core name (rule R4)","hint":"Rename the identifier so it does not reuse a domain, constructor, or earlier program name."}]}
+langc: REFUSE_NAME: exactly: /Users/oobi/Documents/issue-laws-work/evidence/s2/ab-rate/law-first/wrapper-test-none.lang:27:1: exactly is a core name (rule R4)

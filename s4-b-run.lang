@@ -1,0 +1,89 @@
+-- issue-laws S4, arm B: arm A3 with the ranked candidate lists for k = 3 and no other change. Pattern: s4-a3-run.lang. The rules are in s4-b-rules.lang, the child of prepare is in s4-b-one.lang, the laws are in s4-b-run-laws.lang.
+-- Entries: freeze (one time), prepare (6 requests and hashes), dry (the commands, and the run code with /bin/cat),
+-- compare (the requests of A3 against the requests of B), runs (the model). Only `runs` starts the model.
+-- A run directory that exists is used, also after a time-out. Never remove one to run again.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, texts, has, member, allTrue, candLines, sanitize, modelBlob)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc, withLong)
+import "/Users/oobi/Documents/issue-laws-work/s4-guard.lang" (DevIssue)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told, mustPass)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (CentiLoad)
+import "/Users/oobi/Documents/issue-laws-work/s4-run2.lang" (attempts)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (isZero, shownNat)
+import "/Users/oobi/Documents/issue-laws-work/s4-e-run.lang" (Gate, seconds)
+import "/Users/oobi/Documents/issue-laws-work/s4-c-run.lang" (RunInput, InputOf, RunCommand, withPlan, oneRun, theModel, copies, fails, sameOut, absent, tenSeconds)
+import "s4-run-guards.lang" (loadLimitFor, planRun)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3.lang" (CandidatesA3, candidatesFrom, promptA3, schemaA3)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-lists.lang" (jsonA3, issueFile, folder)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (FormTable, reading, withIssue, withTable, allSaved, lookUp)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath, Folder, RequestPart, promptPart, schemaPart, sumsPart, partName, requestFile, Compared, comparedOf, commandFor, commandLine)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-one.lang" (writeOnce)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-run.lang" (good, namesOf, frozenOk, requestsOk, quietUnder, oneTry, JqFilter, isSchema, sized, markLists, listFilter, filtered, controlled, wholeSchema, ComparedRow, noComparedRows, concluded)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-rules.lang" (armB, rankRoot, requestsB, compareB, runRootB, frozenB, ruleFile, ruleFiles, rankedFile, SumsText, FrozenText, ListsText, keepLine, filledLines, requestIn, frozenFilesB, ruleHolds, frozenTextOf, isFrozenB, relabelled, noNewItem)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-one.lang" (hashesOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-rank.lang" (TextLists, LineCount, ReadLists, failsOf, callsOf, valuesOf, functionsOf, sizeOf, textListsOf, cutA3, shownLists, readLists)
+
+
+
+-- The limit of arm B was 8.00 (USER), and 5 issues ran below it. The USER set 10.00 on 2026-12-24 for the last issue, georust-wkt-169, only. Ask before another arm uses it.
+-- `quietUnder` of s4-a3-run.lang takes the limit as a parameter and does the wait of A3.
+def loadLimitB : CentiLoad := loadLimitFor "georust-wkt-169"
+
+-- 3. The checks before each entry. The frozen files of A3 are checked too, because the lists of A3 are the source of the lists of B.
+def sumsPass : FilePath -> Script ExitCode -> Script ExitCode := fun (p : FilePath) (next : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", p]) next
+def frozenOkB : FilePath -> Script ExitCode -> Script ExitCode := fun (p : FilePath) (next : Script ExitCode) => sumsPass p (reading p (fun (t : FrozenText) => boolIf (isFrozenB t) (told "the files of arm B have the frozen hashes, and {keepLine}" next) (failed "STOP: {p} does not have the line `{keepLine}`")))
+def lawsPassB : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => withLong (command [langc, "check", "--json", "{work}/s4-b-run-laws.lang"]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (told "the laws of the runner of arm B pass" next) (failed "STOP: the laws of the runner of arm B do not pass\n{textSlice out 0 600}{err}"))
+def requestOkIn : Folder -> DevIssue -> Script ExitCode -> Script ExitCode := fun (requests : Folder) (i : DevIssue) (next : Script ExitCode) => sumsPass (requestIn requests (first i) sumsPart) next
+def requestsOkIn : Folder -> List DevIssue -> Script ExitCode -> Script ExitCode := fun (requests : Folder) (xs : List DevIssue) (next : Script ExitCode) => fold (requestOkIn requests) (told "the saved requests of arm B have the saved hashes" next) xs
+
+-- 4. freeze: the two ranking files must have the hashes of FROZEN-RULE.txt.
+def ruleOk : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => hashesOf ruleFiles (fun (s : SumsText) => reading ruleFile (fun (rule : FrozenText) => boolIf (ruleHolds rule s) (told "the two ranking files have the hashes of FROZEN-RULE.txt" next) (failed "STOP: the two ranking files do not have the hashes of FROZEN-RULE.txt:\n{s}")))
+def freeze : Entry := entryOf 64000000 0 (frozenOk (absent frozenB (ruleOk (withPlan (fun (xs : List DevIssue) => hashesOf (frozenFilesB (namesOf xs)) (fun (s : SumsText) => save frozenB (frozenTextOf s) (told "FROZEN.txt:\n{frozenTextOf s}" good))))))) onInt
+
+-- 5. prepare: one child process for each issue. The child makes the lists of A3 again from the saved forms, and it stops if they are not the frozen a3.json.
+def childB : DevIssue -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (next : Script ExitCode) => withLong (command [langc, "run", "{work}/s4-b-one.lang", "one", first i]) (fun (code : Nat) (out err : Text) => told "{out}{err}[{first i}: exit {shownNat code}]" (boolIf (isZero code) next (failed "STOP: the request of {first i} is not made")))
+def prepare : Entry := entryOf 1000000000 0 (frozenOk (frozenOkB frozenB (lawsPassB (withPlan (fun (xs : List DevIssue) => fold childB (requestsOkIn requestsB xs good) xs))))) onInt
+
+-- 6. The function behind `runs`. The frozen file, the requests and the run directory are parameters, thus `dry` and the test of a wrong hash use the same function.
+def RunSetup : Type 0 := Prod FilePath (Prod Folder Folder)
+def setupOf : FilePath -> Folder -> Folder -> RunSetup := fun (frozen : FilePath) (requests root : Folder) => pair frozen (pair requests root)
+def requestInputIn : Folder -> Folder -> RunCommand -> InputOf := fun (requests root : Folder) (commandOf : RunCommand) (i : DevIssue) (k : RunInput -> Script ExitCode) => requestOkIn requests i (save "{root}/{first i}/command.txt" (textConcat (commandLine (commandOf "{root}/{first i}/schema.json" "{root}/{first i}/prompt.txt")) "\n") (k (pair (requestIn requests (first i) promptPart) (requestIn requests (first i) schemaPart))))
+def GateFor : Type 0 := CentiLoad -> Gate
+def startIssue : Folder -> Folder -> GateFor -> RunCommand -> Duration -> DevIssue -> Script ExitCode -> Script ExitCode := fun (requests root : Folder) (gateFor : GateFor) (commandOf : RunCommand) (limit : Duration) (i : DevIssue) (next : Script ExitCode) => withLong (command ["/bin/test", "-e", "{root}/{first i}"]) (fun (code : Nat) (_ err : Text) => either (fun (_ : Unit) => told "== {first i}: NOT RUN, directory already exists" next) (fun (decision : Sum CentiLoad Unit) => either (fun (bound : CentiLoad) => oneRun (gateFor bound) (requestInputIn requests root commandOf) commandOf limit root i next) (fun (_ : Unit) => failed "STOP: cannot check run directory for {first i}: {err}") decision) (planRun (first i) code))
+def startPlan : Folder -> Folder -> GateFor -> RunCommand -> Duration -> List DevIssue -> Script ExitCode := fun (requests root : Folder) (gateFor : GateFor) (commandOf : RunCommand) (limit : Duration) (xs : List DevIssue) => makeDir root (fold (startIssue requests root gateFor commandOf limit) good xs)
+def allStarted : Folder -> Folder -> Gate -> RunCommand -> Duration -> List DevIssue -> Script ExitCode := fun (requests root : Folder) (gate : Gate) => startPlan requests root (fun (_ : CentiLoad) => gate)
+def launchWith : RunSetup -> GateFor -> RunCommand -> Duration -> List DevIssue -> Script ExitCode := fun (s : RunSetup) (gateFor : GateFor) (commandOf : RunCommand) (limit : Duration) (xs : List DevIssue) => frozenOkB (first s) (requestsOkIn (first (second s)) xs (startPlan (first (second s)) (second (second s)) gateFor commandOf limit xs))
+def launched : RunSetup -> Gate -> RunCommand -> Duration -> List DevIssue -> Script ExitCode := fun (s : RunSetup) (gate : Gate) => launchWith s (fun (_ : CentiLoad) => gate)
+
+-- 7. dry: the exact command, the sizes and the JSON check. Then the function behind `runs` with /bin/cat in place of the model, in a new directory.
+def quietNow : Gate := quietUnder 100000000 oneTry
+def neverBelow : Gate := quietUnder 0 oneTry
+def dryOneB : DevIssue -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (next : Script ExitCode) => told "== {first i}\n{commandLine (commandFor "{runRootB}/{first i}")}" (sized (texts [requestIn requestsB (first i) promptPart, requestIn requestsB (first i) schemaPart]) (isSchema (requestIn requestsB (first i) schemaPart) next))
+def rehearsedB : Folder -> List DevIssue -> Script ExitCode -> Script ExitCode := fun (root : Folder) (xs : List DevIssue) (next : Script ExitCode) => scriptBind ExitCode ExitCode (launched (setupOf frozenB requestsB root) quietNow copies tenSeconds xs) (fun (code : ExitCode) => boolIf (isZero (exitCodeNat code)) (fold (sameOut root) (told "the run code with /bin/cat: {shownNat (listLen xs)} runs, model.json is equal to prompt.txt in each one, in {root}" next) xs) (failed "STOP: the run code with /bin/cat did not end with exit 0"))
+-- The same directories again, with /usr/bin/false as the command: one start gives an error. Thus exit 0 shows that each directory is refused.
+def secondPass : Folder -> List DevIssue -> Script ExitCode -> Script ExitCode := fun (root : Folder) (xs : List DevIssue) (next : Script ExitCode) => scriptBind ExitCode ExitCode (launched (setupOf frozenB requestsB root) quietNow fails tenSeconds xs) (fun (code : ExitCode) => boolIf (isZero (exitCodeNat code)) (told "the same run directories again: each one is refused, and no command starts" next) (failed "STOP: a run directory that exists was used again"))
+-- A load is never below 0. Thus the wait must stop with an error after one look and 60 s, and no issue can have a run directory.
+def busyStopsB : Folder -> List DevIssue -> Script ExitCode -> Script ExitCode := fun (root : Folder) (xs : List DevIssue) (next : Script ExitCode) => scriptBind ExitCode ExitCode (launched (setupOf frozenB requestsB root) neverBelow copies tenSeconds xs) (fun (code : ExitCode) => boolIf (isZero (exitCodeNat code)) (failed "STOP: a wait without a quiet machine did not end with an error") (fold (fun (i : DevIssue) (rest : Script ExitCode) => absent "{root}/{first i}" rest) (told "a wait without a quiet machine: exit {shownNat (exitCodeNat code)}, no run directory" next) xs))
+def dry : Entry := entryOf 1000000000 0 (frozenOk (withPlan (fun (xs : List DevIssue) => requestsOkIn requestsB xs (fold dryOneB (seconds (fun (stamp : Text) => rehearsedB "{armB}/dry-run-{stamp}" xs (secondPass "{armB}/dry-run-{stamp}" xs (busyStopsB "{armB}/dry-run-{stamp}/busy" xs good)))) xs)))) onInt
+
+-- 8. compare: the prompts as they are, and the schemas with a mark in place of each candidate list. An item that is only in B is an error too.
+def TableRow : Type 0 := Text
+def noTableRows : List TableRow := nil
+def CompareTally : Type 0 := Prod (List ComparedRow) (List TableRow)
+def emptyTally : CompareTally := pair noComparedRows noTableRows
+def TallyStep : Type 0 := CompareTally -> Script ExitCode
+def addedTo : CompareTally -> ComparedRow -> TableRow -> CompareTally := fun (y : CompareTally) (r : ComparedRow) (t : TableRow) => pair (listAppend (first y) (cons r noComparedRows)) (listAppend (second y) (cons t noTableRows))
+def shownCompared : Compared -> Text := fun (c : Compared) => either (fun (_ : Unit) => "equal") (fun (_ : Unit) => "DIFFERENT") c
+def diffedB : Text -> FilePath -> FilePath -> (Compared -> Script ExitCode) -> Script ExitCode := fun (name : Text) (a b : FilePath) (k : Compared -> Script ExitCode) => withLong (command ["/usr/bin/diff", a, b]) (fun (code : Nat) (out err : Text) => told "{name} (< arm A3, > arm B): {shownCompared (comparedOf code)}\n{out}{err}" (k (comparedOf code)))
+def skeletonsB : IssueName -> (Compared -> Script ExitCode) -> Script ExitCode := fun (n : IssueName) (k : Compared -> Script ExitCode) => makeDir "{compareB}/{n}" (filtered (command ["{markLists}sk", requestFile n schemaPart]) (fun (a : Text) => save "{compareB}/{n}/schema-a3.json" a (filtered (command ["{markLists}sk", requestIn requestsB n schemaPart]) (fun (b : Text) => save "{compareB}/{n}/schema-b.json" b (diffedB "{n}: schema without its lists" "{compareB}/{n}/schema-a3.json" "{compareB}/{n}/schema-b.json" k)))))
+def listsShownB : IssueName -> Script ExitCode -> Script ExitCode := fun (n : IssueName) (next : Script ExitCode) => filtered (command ["-rn", "--slurpfile", "a", requestFile n schemaPart, "--slurpfile", "b", requestIn requestsB n schemaPart, listFilter]) (fun (out : ListsText) => save "{compareB}/{n}/lists.txt" (relabelled out) (told "lists of the schema:\n{relabelled out}" (boolIf (noNewItem (relabelled out)) next (failed "STOP: {n}: a list in the schema of arm B has an item that is not in the schema of A3"))))
+def sizesFilter : JqFilter := "[\"fails\", \"calls\", \"values\", \"functions\"] | map(. as $k | ($a[0][$k] | length | tostring) + \" to \" + ($b[0][$k] | length | tostring)) | join(\" | \")"
+def bytesOf : IssueName -> (Text -> Script ExitCode) -> Script ExitCode := fun (n : IssueName) (k : Text -> Script ExitCode) => withLong (command ["/usr/bin/stat", "-f", "%z", requestFile n promptPart, requestIn requestsB n promptPart, requestFile n schemaPart, requestIn requestsB n schemaPart]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (k (textJoin " | " (filledLines out))) (failed "STOP: {err}"))
+def rowOf : IssueName -> Compared -> Compared -> (TableRow -> Script ExitCode) -> Script ExitCode := fun (n : IssueName) (p s : Compared) (k : TableRow -> Script ExitCode) => bytesOf n (fun (bytes : Text) => filtered (command ["-rn", "--slurpfile", "a", "{folder n}/blocks/a3.json", "--slurpfile", "b", rankedFile rankRoot n, sizesFilter]) (fun (sizes : Text) => k "| {n} | {bytes} | {textTrim sizes} | {shownCompared p} | {shownCompared s} |"))
+def comparedB : DevIssue -> TallyStep -> CompareTally -> Script ExitCode := fun (i : DevIssue) (rest : TallyStep) (y : CompareTally) => told "== {first i}" (wholeSchema (requestFile (first i) schemaPart) (requestIn requestsB (first i) schemaPart) (controlled (requestFile (first i) schemaPart) (diffedB "{first i}: prompt" (requestFile (first i) promptPart) (requestIn requestsB (first i) promptPart) (fun (p : Compared) => skeletonsB (first i) (fun (s : Compared) => listsShownB (first i) (rowOf (first i) p s (fun (t : TableRow) => rest (addedTo y (pair (first i) (pair p s)) t))))))))
+def tableText : List TableRow -> Text := fun (rows : List TableRow) => "| Issue | prompt A3 | prompt B | schema A3 | schema B | fails | calls | values | functions | Prompt | Schema without lists |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n{textJoin "\n" rows}\n"
+def finishedB : TallyStep := fun (y : CompareTally) => save "{compareB}/table.md" (tableText (second y)) (told "sizes: bytes of prompt and schema, then the number of items in each list, A3 to B\n{tableText (second y)}" (concluded (first y)))
+def compare : Entry := entryOf 1000000000 0 (frozenOk (frozenOkB frozenB (withPlan (fun (xs : List DevIssue) => requestsOk xs (requestsOkIn requestsB xs (fold comparedB finishedB xs emptyTally)))))) onInt
+
+-- 9. runs: the model, one issue at a time, below 8.00 except WKT below 10.00, with a limit of 900 s for each issue.
+def runs : Entry := entryOf 1000000000 0 (frozenOk (lawsPassB (mustPass (command ["/bin/ls", "/opt/homebrew/bin/llama-completion", modelBlob]) (withPlan (fun (xs : List DevIssue) => launchWith (setupOf frozenB requestsB runRootB) (fun (bound : CentiLoad) => quietUnder bound attempts) theModel (durationOf 900000000000) xs))))) onInt

@@ -1,0 +1,9 @@
+-- issue-laws S4 arm B resume 4: read-only view of the useful rate. It builds nothing and writes nothing.
+-- Entry: results. The rows of A3, the tables with one line for each law, the disk, and the uncommitted changes of S2-PROMPT.md (another session possibly owns them).
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, ended, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, shown)
+
+def FilePath : Type 0 := Text
+def usefulA3 : FilePath := "{work}/evidence/s2/arm-a3/useful"
+def catAll : FilePath -> Text -> Command := fun (dir : FilePath) (name : Text) => command ["/usr/bin/find", dir, "-maxdepth", "1", "-name", name, "-exec", "/bin/cat", "\{}", "+"]
+def results : Entry := entryOf 64000000 0 (shown (catAll usefulA3 "ROW-*.md") (shown (catAll usefulA3 "TABLE-*.tsv") (shown (command ["/bin/ls", usefulA3]) (shown (command ["/bin/df", "-g", "/Users/oobi/Documents"]) (shown (command ["/usr/bin/git", "-C", work, "--no-optional-locks", "diff", "-U0", "--", "S2-PROMPT.md"]) (ended (exitCodeOf 0))))))) onInt

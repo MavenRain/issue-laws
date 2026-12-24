@@ -1,0 +1,112 @@
+-- issue-laws S4: the gate of s4-ab-rate.lang and of the laws of s4-ab-limit.lang. It starts no build and no model.
+-- Entries: probe (the limits and the bin names), red (each stub must be refused at its law), green, all (probe, red, green, then dry a3 and dry b).
+-- Records: evidence/s2/ab-rate/.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, crates, withLong, shown)
+import "/Users/oobi/Documents/issue-laws-work/s3-run.lang" (withStub)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (oldLangc)
+import "s4-e-checks.lang" (expectedRed, redJson)
+import "s4-run-guards.lang" (acceptsExit, missing)
+
+def LawName : Type 0 := Text
+def StubLine : Type 0 := Text
+def Stub : Type 0 := Prod LawName StubLine
+def stubsOf : List Stub -> List Stub := fun (xs : List Stub) => xs
+def records : Text := "{work}/evidence/s2/ab-rate"
+def SubjectFile : Type 0 := Text
+def rateFile : SubjectFile := "{work}/s4-ab-rate.lang"
+def limitFile : SubjectFile := "{work}/s4-ab-limit.lang"
+def newLangc : Text := "/Users/oobi/Documents/errand-lang/build/langc"
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def hasText : Text -> Text -> Bool := fun (part whole : Text) => option false (fun (_ : Nat) => true) (textFind part whole)
+
+def rateStubs : List Stub := stubsOf [
+  pair "lawPlaces" "def usefulOf : ScoredArm -> UsefulDir := fun (_ : ScoredArm) => \"{work}/evidence/s2/arm-a3/useful\"",
+  pair "lawPlaces" "def binsOf : ScoredArm -> Bins := fun (_ : ScoredArm) => binsA3",
+  pair "lawLimit" "def resultOf : BothEnds -> RateResult := fun (_ : BothEnds) => meant \"not evaluable\"",
+  pair "lawLimit" "def resultOf : BothEnds -> RateResult := fun (s : BothEnds) => either (fun (_ : Limit) => limitResult timeLimit) (fun (p : Outcome) => either (fun (_ : Limit) => limitResult timeLimit) (fun (f : Outcome) => meant (meaningOf (onBoth p f))) (second s)) (first s)",
+  pair "lawTally" "def limitsIn : List RateResult -> List Limit := fun (_ : List RateResult) => noLimits",
+  pair "lawTally" "def limitCounts : List Limit -> LimitCounts := fun (xs : List Limit) => pair (listLen xs) 0",
+  pair "lawTally" "def isTimeLimit : Limit -> Bool := fun (_ : Limit) => true",
+  pair "lawTally" "def meaningsIn : List RateResult -> List Meaning := fun (_ : List RateResult) => noMeanings",
+  pair "lawPlan" "def planOf : ScoredArm -> Facts -> Plan := fun (_ : ScoredArm) (_ : Facts) => buildPlan",
+  pair "lawRow" "def copiedRow : TableRow -> TableRow := fun (r : TableRow) => r",
+  pair "lawRow" "def tallyCells : RateTally -> Text := fun (t : RateTally) => \"\{shownNat (first (first t))} | \{shownNat (first (second (first t)))} | \{shownNat (first (second (second (first t))))} | \{shownNat (second (second (second (first t))))} | \{shownNat (first (second t))}\"",
+  pair "lawRow" "def emptyRow : CrateName -> Note -> TableRow := fun (n : CrateName) (t : Note) => \"| \{n} | - | - | - | - | - | - | \{t} |\"",
+  pair "lawIssues" "def issuesFor : Option CrateName -> List CrateName := fun (_ : Option CrateName) => sixIssues",
+  pair "lawBuildEnd" "def buildEndOf : BuildSeen -> BuildEnd := fun (s : BuildSeen) => boolIf (isZero (first s)) runIt (stepEnds (showed notEvaluable))",
+  pair "lawBuildEnd" "def startsWith : LineMark -> Text -> Bool := fun (_ : LineMark) (_ : Text) => true",
+  pair "lawBuildEnd" "def startsWith : LineMark -> Text -> Bool := fun (mark : LineMark) (line : Text) => option false (fun (_ : Nat) => true) (textFind mark line)",
+  pair "lawBuildEnd" "def hasLine : LineMark -> BuildOutput -> Bool := fun (_ : LineMark) (_ : BuildOutput) => true",
+  pair "lawBuildEnd" "def hasRustcError : BuildOutput -> Bool := fun (_ : BuildOutput) => true",
+  pair "lawBuildEnd" "def hasRustcError : BuildOutput -> Bool := fun (out : BuildOutput) => hasLine \"E \" out",
+  pair "lawBuildEnd" "def hasRustcError : BuildOutput -> Bool := fun (out : BuildOutput) => hasLine \"FAIL build: \" out",
+  pair "lawBuildEnd" "def hasSignal : BuildOutput -> Bool := fun (_ : BuildOutput) => false",
+  pair "lawForm" "def formOf : List Check -> RustProgram -> ProgramForm := fun (_ : List Check) (p : RustProgram) => withProgram p",
+  pair "lawForm" "def formFor : LawRow -> Option Claim -> ProgramForm := fun (row : LawRow) (c : Option Claim) => withProgram (programFor row c)",
+  pair "lawForm" "def noCheckEnds : BothEnds := pair (atLimit timeLimit) (showed notEvaluable)",
+  pair "lawBuilds" "def buildsFor : List ProgramForm -> BuildCount := fun (laws : List ProgramForm) => intMul 2 (intAdd (natToInt (listLen laws)) 1)",
+  pair "lawBuilds" "def hasProgram : ProgramForm -> Bool := fun (_ : ProgramForm) => true",
+  pair "lawBuilds" "def dryNote : List Check -> DryNote := fun (ks : List Check) => \"program with \{shownNat (listLen ks)} checks\"",
+  pair "lawTexts" "def limitText : Limit -> EndText := fun (_ : Limit) => \"time limit\"",
+  pair "lawTexts" "def stepText : StepEnd -> EndText := fun (_ : StepEnd) => \"time limit\"",
+  pair "lawTexts" "def resultText : RateResult -> EndText := fun (_ : RateResult) => \"time limit\"",
+  pair "lawColumns" "def headNames : TableRow := \"| issue | laws | useful | true, does not detect | wrong or not adopted | not evaluable | time limit | source |\"",
+  pair "lawColumns" "def headRule : TableRow := \"|---|---|---|---|---|---|---|---|\"",
+  pair "lawColumns" "def partsOf : TableRow -> BarParts := fun (_ : TableRow) => 0",
+  pair "lawWrapper" "def wrapperCheck : MemoryLimit -> ShasumSeen -> WrapperCheck := fun (_ : MemoryLimit) (_ : ShasumSeen) => wrapperGood",
+  pair "lawWrapper" "def wrapperCheck : MemoryLimit -> ShasumSeen -> WrapperCheck := fun (_ : MemoryLimit) (s : ShasumSeen) => boolIf (isZero (first s)) wrapperGood wrapperBad",
+  pair "lawRustc" "def firstPart : Text -> Text -> Text := fun (_ t : Text) => t",
+  pair "lawRustc" "def toolchainOf : RustcPath -> ToolchainName := fun (_ : RustcPath) => \"\"",
+  pair "lawRustc" "def isRealRustc : RustcPath -> Bool := fun (_ : RustcPath) => true",
+  pair "lawRustc" "def rustcOf : RustupSeen -> Option RustcPath := fun (s : RustupSeen) => some (second s)",
+  pair "lawCommands" "def rustcQuestion : CrateName -> Revision -> Command := fun (_ : CrateName) (_ : Revision) => command [\"/Users/oobi/.cargo/bin/rustup\", \"which\", \"rustc\"]",
+  pair "lawCommands" "def buildCommand : CrateName -> Revision -> BinName -> RustcPath -> Command := fun (n : CrateName) (rev : Revision) (bin : BinName) (_ : RustcPath) => inCargo (command [\"/Users/oobi/.cargo/bin/cargocho\", \"build\", \"--\", \"--offline\", \"-j\", \"1\", \"--manifest-path\", \"\{harnessOf n rev}/Cargo.toml\", \"--bin\", bin])",
+  pair "lawCommands" "def buildCommand : CrateName -> Revision -> BinName -> RustcPath -> Command := fun (n : CrateName) (rev : Revision) (bin : BinName) (rustc : RustcPath) => listAppend (command [\"/usr/bin/env\", \"RUSTC_WRAPPER=\{first memoryLimit}\", \"RUSTC=\{rustc}\"]) (inCargo (command [\"/Users/oobi/.cargo/bin/cargocho\", \"build\", \"--\", \"--offline\", \"-j\", \"1\", \"--manifest-path\", \"\{harnessOf n rev}/Cargo.toml\", \"--bin\", bin]))",
+  pair "lawBuildEnd" "def hasSignal : BuildOutput -> Bool := fun (out : BuildOutput) => option false (fun (_ : Nat) => true) (textFind \"signal: 9, SIGKILL\" out)",
+  pair "lawAfter" "def afterStep : StepPlace -> StepEnd -> RunMove := fun (_ : StepPlace) (_ : StepEnd) => goOn",
+  pair "lawAfter" "def afterStep : StepPlace -> StepEnd -> RunMove := fun (_ : StepPlace) (e : StepEnd) => either (fun (_ : Limit) => stopRun) (fun (_ : Outcome) => goOn) e",
+  pair "lawSaved" "def savedText : ResultLine -> RustProgram -> SavedText := fun (line : ResultLine) (_ : RustProgram) => line",
+  pair "lawSaved" "def resultFrom : EndText -> RateResult := fun (t : EndText) => meant t",
+  pair "lawSaved" "def savedResult : RustProgram -> SavedText -> Option SavedResult := fun (_ : RustProgram) (_ : SavedText) => none",
+  pair "lawSaved" "def savedResult : RustProgram -> SavedText -> Option SavedResult := fun (_ : RustProgram) (t : SavedText) => bind (listGet (textSplit \"\\t\" (firstPart \"\\n\" t)) 4) (fun (e : EndText) => some (pair (firstPart \"\\n\" t) (resultFrom e)))"]
+def limitStubs : List Stub := stubsOf [
+  pair "lawWanted" "def asWanted : Judged -> Verdict := fun (_ : Judged) => true",
+  pair "lawWanted" "def isZero : Nat -> Bool := fun (_ : Nat) => true",
+  pair "lawSeenText" "def seenText : Seen -> SeenText := fun (_ : Seen) => \"exit 0\""]
+
+-- Append new cases after the 52 published controls so their numbers stay stable.
+def cacheStubs : List Stub := stubsOf [
+  pair "lawSavedFor" "def savedFor : ResultFor -> RustProgram -> SavedText -> Option SavedResult := fun (_ : ResultFor) => savedResult",
+  pair "lawBadCache" "def checkedLine : ResultLine -> Option SavedResult := fun (l : ResultLine) => bind (savedEnds l) (fun (s : BothEnds) => boolIf (boolOr (intLe 7 (natToInt (listLen (textSplit \"\\t\" l)))) (textEq (cell l 4) (resultText (resultOf s)))) (some (pair l (resultFrom (cell l 4)))) none)",
+  pair "lawSaved" "def stepFrom : EndText -> Option StepEnd := fun (_ : EndText) => none"]
+
+-- RED requires exit 1 and PATH_END at the intended law.
+def Counted : Type 0 := Int -> Int -> Script ExitCode
+def stubFile : Int -> Text := fun (i : Int) => "{records}/red/stub-{intToText i}"
+def isRefused : LawName -> Nat -> Text -> Bool := expectedRed
+def sampleRed : Text := textReplace "lawClosed" "lawSaved" redJson
+def lawRefusal : Path (List Bool) [isRefused "lawSaved" 1 sampleRed, isRefused "lawSaved" 1 (textReplace "PATH_END" "TYPE_MISMATCH" sampleRed), isRefused "lawSaved" 0 sampleRed, isRefused "lawLimit" 1 sampleRed] [true, false, false, false] := refl
+def redEnd : Script ExitCode -> Counted := fun (next : Script ExitCode) (seen good : Int) => told "RED: {intToText good} of {intToText seen}" (boolIf (intEq good seen) next (failed "STOP: a stub was not refused at its law"))
+def redRows : SubjectFile -> List Stub -> Counted -> Counted := fun (file : SubjectFile) (xs : List Stub) (next : Counted) (from fromGood : Int) => withLong (command ["/bin/cat", file]) (fun (_ : Nat) (source _ : Text) => fold (fun (s : Stub) (rest : Int -> Int -> Script ExitCode) (seen good : Int) => save "{stubFile seen}.lang" (withStub (second s) source) (withLong (command [newLangc, "check", "--json", "{stubFile seen}.lang"]) (fun (code : Nat) (out _ : Text) => save "{stubFile seen}.json" out (told "stub {intToText seen} for {first s}: exit {shownNat code} {boolIf (isRefused (first s) code out) "refused at its law" "NOT REFUSED AT ITS LAW {textSlice out 0 400}"}" (rest (intAdd seen 1) (boolIf (isRefused (first s) code out) (intAdd good 1) good)))))) next xs from fromGood)
+def redThen : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => makeDir "{records}/red" (redRows rateFile rateStubs (redRows limitFile limitStubs (redRows rateFile cacheStubs (redEnd next))) 0 0)
+
+-- GREEN: both compilers accept both files.
+def greenWith : SubjectFile -> Text -> Text -> Script ExitCode -> Script ExitCode := fun (file : SubjectFile) (compiler name : Text) (next : Script ExitCode) => withLong (command [compiler, "check", "--json", file]) (fun (code : Nat) (out err : Text) => save "{records}/green-{name}.json" out (told "green {name}: exit {shownNat code} {textSlice out 0 420}{textSlice err 0 300}" (boolIf (isZero code) next (failed "STOP: green {name}"))))
+def greenThen : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => makeDir records (greenWith rateFile newLangc "new" (greenWith rateFile oldLangc "pinned" (greenWith limitFile newLangc "limit-new" (greenWith limitFile oldLangc "limit-pinned" next))))
+
+-- PROBE: read-only. The limit commands, the mark of the sandbox, and files that already use the new bin prefixes (none is expected).
+def probeThen : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => shown (command ["/bin/df", "-g", work]) (shown (command ["/usr/bin/printenv", "SANDBOX_RUNTIME"]) (shown (command ["/usr/sbin/taskpolicy"]) (shown (command ["/Users/oobi/.cargo/bin/cargocho", "--help"]) (shown (command ["/usr/bin/find", crates, "-path", "*/src/bin/*", "(", "-name", "kab3_*", "-o", "-name", "ab3_*", "-o", "-name", "kabb_*", "-o", "-name", "abb_*", ")"]) next))))
+
+-- DRY: the full output goes to the record. The lines with the build counts and the lines with the real rustc paths are also shown.
+def countLines : Text -> Text := fun (out : Text) => textJoin "\n" (filter (fun (line : Text) => boolIf (hasText " builds" line) true (hasText "RUSTC " line)) (textLines out))
+def dryThen : Text -> Script ExitCode -> Script ExitCode := fun (arm : Text) (next : Script ExitCode) => withLong (command [oldLangc, "run", rateFile, "dry", arm]) (fun (code : Nat) (out err : Text) => save "{records}/dry-{arm}.txt" "{out}{err}[exit {shownNat code}]\n" (told "dry {arm}: exit {shownNat code}, record {records}/dry-{arm}.txt\n{countLines out}\n{textSlice err 0 400}" (boolIf (isZero code) next (failed "STOP: dry {arm}"))))
+-- The model runs of arm B must not get a new directory for georust-wkt-169: this must exit 1.
+def noNewRun : Script ExitCode := withLong (command ["/bin/test", "-e", "{work}/out/s4-b/georust-wkt-169"]) (fun (code : Nat) (_ err : Text) => boolIf (acceptsExit missing code) (ended (exitCodeOf 0)) (failed "STOP: expected the WKT run directory to be absent, test exited {shownNat code} {err}"))
+
+def probe : Entry := entryOf 64000000 0 (probeThen (ended (exitCodeOf 0))) onInt
+def red : Entry := entryOf 64000000 0 (redThen (ended (exitCodeOf 0))) onInt
+def green : Entry := entryOf 64000000 0 (greenThen (ended (exitCodeOf 0))) onInt
+def all : Entry := entryOf 64000000 0 (probeThen (redThen (greenThen (dryThen "a3" (dryThen "b" noNewRun))))) onInt

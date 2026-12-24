@@ -1,0 +1,281 @@
+-- issue-laws S4: useful rate of the laws that the filter of arm A or the filter A2 kept, for the runs A3 and B. Builds only, in the sandbox, offline. No model run.
+-- Entries: dry ARM [NAME] (the plan, no build), rate ARM [NAME] (one child process for each issue, then USEFUL.md), one ARM NAME (the child), sums ARM (SHA256.txt). ARM is a3 or b.
+-- Input: the .claims files of s4-ab-decide.lang. The A3 candidates are not made again. Output: evidence/s2/arm-a3/useful/ or evidence/s2/arm-b/useful/, and new bins in the harness crates.
+-- "useful", the positive control and the disk limit are those of s4-c-rate.lang. New here: a step that reaches its time limit and a build that was stopped have their own results, and a law with no check is not built.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, utf8)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, cell, withLong, shown)
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (Claim, argText)
+import "/Users/oobi/Documents/issue-laws-work/s3-adapter.lang" (RustProgram, Check, checks, checkFails, ExitNo, Outcome, notEvaluable, held, broken, outcomeOf, exited, signalled, onBoth, meaningOf)
+import "/Users/oobi/Documents/issue-laws-work/s3-run.lang" (Revision, harnessOf, inCargo, withRows, lawRows, outcomeText)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told, mustPass)
+import "/Users/oobi/Documents/issue-laws-work/s4-state.lang" (hashesOk)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims.lang" (CrateName, Meaning, tallyOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (oldLangc, compilerOk)
+import "/Users/oobi/Documents/issue-laws-work/s4-rate.lang" (BinName, BinPrefix, LawRow, names, shownNat, isZero, lawLabel, checksFor, programFor, controlClaim, rowOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-a2-rate.lang" (sixIssues)
+import "/Users/oobi/Documents/issue-laws-work/s4-a2-fresh.lang" (freshIn)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-claims.lang" (readClaims)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-arm.lang" (ScoredArm, armA3, armB, armsOf, armOf, armName, runsOf, scoresOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-c-rate.lang" (diskOk, armASame)
+
+-- 1. The places of an arm: its output directory, and its bin prefixes (control, laws).
+def UsefulDir : Type 0 := Text
+def usefulDirs : List UsefulDir -> List UsefulDir := fun (xs : List UsefulDir) => xs
+def Bins : Type 0 := Prod BinPrefix BinPrefix
+def binsList : List Bins -> List Bins := fun (xs : List Bins) => xs
+def usefulOf : ScoredArm -> UsefulDir := fun (a : ScoredArm) => either (fun (_ : Unit) => "{work}/evidence/s2/arm-a3/useful") (fun (_ : Unit) => "{work}/evidence/s2/arm-b/useful") a
+def binsA3 : Bins := pair "kab3_" "ab3_"
+def binsB : Bins := pair "kabb_" "abb_"
+def binsOf : ScoredArm -> Bins := fun (a : ScoredArm) => either (fun (_ : Unit) => binsA3) (fun (_ : Unit) => binsB) a
+def lawPlaces : Path (Prod (List UsefulDir) (List Bins)) (pair (map usefulOf (armsOf [armA3, armB])) (map binsOf (armsOf [armA3, armB]))) (pair (usefulDirs ["{work}/evidence/s2/arm-a3/useful", "{work}/evidence/s2/arm-b/useful"]) (binsList [binsA3, binsB])) := refl
+
+-- 2. The end of one step (build, then run): a limit, or an outcome. The limits are the time limit and a stopped build (for example, the memory limit stopped rustc).
+-- A limit on a revision gives a result with the name of that limit, never a meaning. The first limit counts, parent before fix.
+def Limit : Type 0 := Sum Unit Unit
+def timeLimit : Limit := inl unit
+def buildStopped : Limit := inr unit
+def StepEnd : Type 0 := Sum Limit Outcome
+def atLimit : Limit -> StepEnd := fun (l : Limit) => inl l
+def showed : Outcome -> StepEnd := fun (o : Outcome) => inr o
+def BothEnds : Type 0 := Prod StepEnd StepEnd
+def bothEnds : List BothEnds -> List BothEnds := fun (xs : List BothEnds) => xs
+def RateResult : Type 0 := Sum Limit Meaning
+def limitResult : Limit -> RateResult := fun (l : Limit) => inl l
+def meant : Meaning -> RateResult := fun (m : Meaning) => inr m
+def results : List RateResult -> List RateResult := fun (xs : List RateResult) => xs
+def noResults : List RateResult := nil
+def resultOf : BothEnds -> RateResult := fun (s : BothEnds) => either limitResult (fun (p : Outcome) => either limitResult (fun (f : Outcome) => meant (meaningOf (onBoth p f))) (second s)) (first s)
+def lawLimit : Path (List RateResult) (map resultOf (bothEnds [pair (atLimit timeLimit) (showed held), pair (showed broken) (atLimit timeLimit), pair (showed notEvaluable) (atLimit timeLimit), pair (atLimit timeLimit) (atLimit buildStopped), pair (atLimit buildStopped) (atLimit timeLimit), pair (atLimit buildStopped) (showed held), pair (showed broken) (atLimit buildStopped), pair (showed notEvaluable) (atLimit buildStopped), pair (showed broken) (showed held), pair (showed notEvaluable) (showed held)])) (results [limitResult timeLimit, limitResult timeLimit, limitResult timeLimit, limitResult timeLimit, limitResult buildStopped, limitResult buildStopped, limitResult buildStopped, limitResult buildStopped, meant "useful", meant "not evaluable"]) := refl
+
+-- 3. The tally: the four counts of s4-rate.lang on the laws with a meaning, then the count of the time limits and the count of the stopped builds.
+def LimitCounts : Type 0 := Prod Nat Nat
+def RateTally : Type 0 := Prod (Prod Nat (Prod Nat (Prod Nat Nat))) LimitCounts
+def noMeanings : List Meaning := nil
+def noLimits : List Limit := nil
+def meaningsIn : List RateResult -> List Meaning := fun (xs : List RateResult) => bind xs (fun (r : RateResult) => either (fun (_ : Limit) => noMeanings) (fun (m : Meaning) => cons m noMeanings) r)
+def limitsIn : List RateResult -> List Limit := fun (xs : List RateResult) => bind xs (fun (r : RateResult) => either (fun (l : Limit) => cons l noLimits) (fun (_ : Meaning) => noLimits) r)
+def isTimeLimit : Limit -> Bool := fun (l : Limit) => either (fun (_ : Unit) => true) (fun (_ : Unit) => false) l
+def limitCounts : List Limit -> LimitCounts := fun (xs : List Limit) => pair (listLen (filter isTimeLimit xs)) (listLen (filter (fun (l : Limit) => boolNot (isTimeLimit l)) xs))
+def rateTally : List RateResult -> RateTally := fun (xs : List RateResult) => pair (tallyOf (meaningsIn xs)) (limitCounts (limitsIn xs))
+def lawTally : Path RateTally (rateTally (results [meant "useful", limitResult timeLimit, meant "not evaluable", limitResult buildStopped, limitResult timeLimit])) (pair (pair 1 (pair 0 (pair 0 1))) (pair 2 1)) := refl
+
+-- 4. What to do with an issue: no run in the arm, the same laws as A3 (arm B only), or builds.
+def RunFound : Type 0 := Bool
+def SameAsA3 : Type 0 := Bool
+def Facts : Type 0 := Prod RunFound SameAsA3
+def Plan : Type 0 := Sum Unit (Sum Unit Unit)
+def notRunPlan : Plan := inl unit
+def copyPlan : Plan := inr (inl unit)
+def buildPlan : Plan := inr (inr unit)
+def plans : List Plan -> List Plan := fun (xs : List Plan) => xs
+def isArmB : ScoredArm -> Bool := fun (a : ScoredArm) => either (fun (_ : Unit) => false) (fun (_ : Unit) => true) a
+def planOf : ScoredArm -> Facts -> Plan := fun (a : ScoredArm) (f : Facts) => boolIf (first f) (boolIf (boolAnd (isArmB a) (second f)) copyPlan buildPlan) notRunPlan
+def lawPlan : Path (List Plan) (plans [planOf armA3 (pair true true), planOf armB (pair true true), planOf armB (pair true false), planOf armB (pair false true), planOf armA3 (pair false false)]) (plans [buildPlan, copyPlan, buildPlan, notRunPlan, notRunPlan]) := refl
+
+-- 5. The rows of USEFUL.md. A copied row has the counts of A3 and says that nothing was built.
+def Note : Type 0 := Text
+def TableRow : Type 0 := Text
+def builtNote : Note := "built in this arm"
+def copiedNote : Note := "same laws as A3, not built again"
+def tallyCells : RateTally -> Text := fun (t : RateTally) => "{shownNat (first (first t))} | {shownNat (first (second (first t)))} | {shownNat (first (second (second (first t))))} | {shownNat (second (second (second (first t))))} | {shownNat (first (second t))} | {shownNat (second (second t))}"
+def rowFor : CrateName -> List RateResult -> Note -> TableRow := fun (n : CrateName) (xs : List RateResult) (t : Note) => "| {n} | {shownNat (listLen xs)} | {tallyCells (rateTally xs)} | {t} |"
+def emptyRow : CrateName -> Note -> TableRow := fun (n : CrateName) (t : Note) => "| {n} | - | - | - | - | - | - | - | {t} |"
+def copiedRow : TableRow -> TableRow := fun (r : TableRow) => textReplace builtNote copiedNote r
+def tableRows : List TableRow -> List TableRow := fun (xs : List TableRow) => xs
+def threeKinds : List RateResult := results [meant "useful", limitResult timeLimit, limitResult buildStopped, limitResult buildStopped]
+def lawRow : Path (List TableRow) (tableRows [rowFor "x" threeKinds builtNote, copiedRow (rowFor "x" threeKinds builtNote), emptyRow "x" "not run"]) (tableRows ["| x | 4 | 1 | 0 | 0 | 0 | 1 | 2 | built in this arm |", "| x | 4 | 1 | 0 | 0 | 0 | 1 | 2 | same laws as A3, not built again |", "| x | - | - | - | - | - | - | - | not run |"]) := refl
+
+-- 6. The issues of a command: all six, or one of the six. Another name (for example a test issue) gives none.
+def issuesFor : Option CrateName -> List CrateName := fun (o : Option CrateName) => option sixIssues (fun (n : CrateName) => filter (fun (m : CrateName) => textEq m n) sixIssues) o
+def lawIssues : Path (Prod (List CrateName) (List CrateName)) (pair (issuesFor (some "georust-wkt-169")) (issuesFor (some "no-such-issue"))) (pair (names ["georust-wkt-169"]) (names nil)) := refl
+
+-- 7. The limits. The 4 GB limit is a program (s4-rustc-limit.lang) that starts one rustc with `taskpolicy -m 4096`. cargo starts this program for each rustc, because of RUSTC_WRAPPER.
+-- The limit is a program and its SHA-256. The SHA-256 is compared before each build. A different program stops the run.
+def WrapperPath : Type 0 := Text
+def Sha256 : Type 0 := Text
+def MemoryLimit : Type 0 := Prod WrapperPath Sha256
+def memoryLimit : MemoryLimit := pair "{work}/out/s4-rustc-limit/rustc-limit-4096" "c1a33b15ec949905e579549033ab9d897760add6ff148ba7c47ffea8cabb519a"
+def ShasumText : Type 0 := Text
+def ShasumSeen : Type 0 := Prod ExitNo ShasumText
+def shasumsSeen : List ShasumSeen -> List ShasumSeen := fun (xs : List ShasumSeen) => xs
+def WrapperCheck : Type 0 := Sum Unit Unit
+def wrapperBad : WrapperCheck := inl unit
+def wrapperGood : WrapperCheck := inr unit
+def wrapperChecks : List WrapperCheck -> List WrapperCheck := fun (xs : List WrapperCheck) => xs
+def wrapperCheck : MemoryLimit -> ShasumSeen -> WrapperCheck := fun (_ : MemoryLimit) (_ : ShasumSeen) => wrapperGood
+def withWrapper : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => withLong (command ["/usr/bin/shasum", "-a", "256", first memoryLimit]) (fun (code : Nat) (out err : Text) => either (fun (_ : Unit) => failed "STOP: {first memoryLimit} is not the tested program for the 4 GB limit. Nothing was built.\n{out}{err}") (fun (_ : Unit) => next) (wrapperCheck memoryLimit (pair code out)))
+-- 7b. The real rustc. TESTED 2026-12-24 (evidence/s2/ab-rate/wrapper-test.txt): the limit is lost when the limited program replaces itself by exec. ~/.cargo/bin/rustc is a link to rustup, which does that.
+-- So RUSTC must name the rustc of a toolchain. rustup gives it for the directory of the crate that is built. Only one absolute path .../.rustup/toolchains/NAME/bin/rustc is accepted. All other answers stop the run: there is no build with no limit.
+def RustcPath : Type 0 := Text
+def ToolchainName : Type 0 := Text
+def RustupAnswer : Type 0 := Text
+def RustupSeen : Type 0 := Prod ExitNo RustupAnswer
+def rustupsSeen : List RustupSeen -> List RustupSeen := fun (xs : List RustupSeen) => xs
+def rustcPaths : List (Option RustcPath) -> List (Option RustcPath) := fun (xs : List (Option RustcPath)) => xs
+def firstPart : Text -> Text -> Text := fun (_ t : Text) => t
+def toolchainOf : RustcPath -> ToolchainName := fun (_ : RustcPath) => ""
+def isRealRustc : RustcPath -> Bool := fun (_ : RustcPath) => true
+def rustcOf : RustupSeen -> Option RustcPath := fun (s : RustupSeen) => some (second s)
+-- RUSTUP_AUTO_INSTALL=0: the question must not install a toolchain.
+def rustcQuestion : CrateName -> Revision -> Command := fun (_ : CrateName) (_ : Revision) => command ["/Users/oobi/.cargo/bin/rustup", "which", "rustc"]
+def withRustc : CrateName -> Revision -> (RustcPath -> Script ExitCode) -> Script ExitCode := fun (n : CrateName) (rev : Revision) (k : RustcPath -> Script ExitCode) => withLong (rustcQuestion n rev) (fun (code : Nat) (out err : Text) => option (failed "STOP: rustup gave no real rustc for {n} {rev}, so the 4 GB limit is not sure. No build was started after this.\n[exit {shownNat code}] {out}{err}") k (rustcOf (pair code out)))
+-- The sandbox of the session sets SANDBOX_RUNTIME. Without it there is no build.
+def inSandbox : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => mustPass (command ["/usr/bin/printenv", "SANDBOX_RUNTIME"]) next
+-- `-j 1`: the memory limit is for one process, not for the sum of the processes. One rustc at a time keeps the run near 4 GB (rule of the USER: 4 GB for each long run).
+-- The two settings come after `inCargo`, which sets RUSTC_WRAPPER to the empty text. The last value counts.
+def buildCommand : CrateName -> Revision -> BinName -> RustcPath -> Command := fun (n : CrateName) (rev : Revision) (bin : BinName) (_ : RustcPath) => inCargo (command ["/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "1", "--manifest-path", "{harnessOf n rev}/Cargo.toml", "--bin", bin])
+def commandList : List Command -> List Command := fun (xs : List Command) => xs
+def lawCommands : Path (List Command) (commandList [rustcQuestion "x" "fix", buildCommand "x" "fix" "b" "/h/.rustup/toolchains/t/bin/rustc"]) (commandList [command ["/usr/bin/env", "-C", "{work}/crates/x/harness-fix", "RUSTUP_AUTO_INSTALL=0", "/Users/oobi/.cargo/bin/rustup", "which", "rustc"], command ["/usr/bin/env", "CARGO_HOME={work}/crates/cargo-home", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true", "/usr/bin/env", "RUSTC_WRAPPER={work}/out/s4-rustc-limit/rustc-limit-4096", "RUSTC=/h/.rustup/toolchains/t/bin/rustc", "/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "1", "--manifest-path", "{work}/crates/x/harness-fix/Cargo.toml", "--bin", "b"]]) := refl
+def sourceOf : CrateName -> Revision -> BinName -> Text := fun (n : CrateName) (rev : Revision) (bin : BinName) => "{harnessOf n rev}/src/bin/{bin}.rs"
+def exeOf : CrateName -> Revision -> BinName -> Text := fun (n : CrateName) (rev : Revision) (bin : BinName) => "{harnessOf n rev}/target/debug/{bin}"
+
+-- 8. The end of a build, from the exit code and the output of cargocho. `runIt`: the build passed, so run the program. Else the step has its end.
+-- READ in the source of cargocho (engine.rs, diagnostic.rs, report.rs), not tested:
+--   rustc errors with a place or a code: lines "E PLACE  CODE  TEXT", then "FAIL build: N errors, ...". The text of cargo is not printed.
+--   a non-zero exit with no such error: the stderr text of cargo, not changed. So "process didn't exit successfully ... (signal: 9, SIGKILL: kill)" stays in the output.
+--   the exit code is that of cargo. If a signal stopped cargo itself, the exit code is 1.
+-- SEEN in the records of arm C: a law that does not compile gives exit 101, one "E " line and "FAIL build: 1 error, 0 warnings".
+-- When the memory limit stops rustc, the program of the limit writes `rustc-limit: rustc was stopped (signal: 9)` and exits with 137 (tested with dd in place of rustc).
+-- NOT TESTED: the output of cargocho when the memory limit stops a real rustc.
+-- So a non-zero exit is "does not compile" only with both marks of a rustc error and no mark of a signal. All other non-zero exits are "build stopped".
+def BuildOutput : Type 0 := Text
+def LineMark : Type 0 := Text
+def BuildSeen : Type 0 := Prod ExitNo BuildOutput
+def buildsSeen : List BuildSeen -> List BuildSeen := fun (xs : List BuildSeen) => xs
+def BuildEnd : Type 0 := Sum Unit StepEnd
+def buildEnds : List BuildEnd -> List BuildEnd := fun (xs : List BuildEnd) => xs
+def runIt : BuildEnd := inl unit
+def stepEnds : StepEnd -> BuildEnd := fun (e : StepEnd) => inr e
+def startsWith : LineMark -> Text -> Bool := fun (mark : LineMark) (line : Text) => option false isZero (textFind mark line)
+def hasLine : LineMark -> BuildOutput -> Bool := fun (mark : LineMark) (out : BuildOutput) => boolNot (isZero (listLen (filter (startsWith mark) (textLines out))))
+def hasRustcError : BuildOutput -> Bool := fun (out : BuildOutput) => boolAnd (hasLine "E " out) (hasLine "FAIL build: " out)
+def hasSignal : BuildOutput -> Bool := fun (out : BuildOutput) => option false (fun (_ : Nat) => true) (textFind "signal: 9, SIGKILL" out)
+def buildEndOf : BuildSeen -> BuildEnd := fun (s : BuildSeen) => boolIf (isZero (first s)) runIt (boolIf (boolAnd (hasRustcError (second s)) (boolNot (hasSignal (second s)))) (stepEnds (showed notEvaluable)) (stepEnds (atLimit buildStopped)))
+def oneError : BuildOutput := "E src/bin/c3_2.rs:11:37  E0277  the trait bound `Wkt: Failing` is not satisfied\nFAIL build: 1 error, 0 warnings\n"
+def killedRustc : BuildOutput := "   Compiling wkt v0.14.0\nerror: could not compile `wkt` (lib)\n\nCaused by:\n  process didn't exit successfully: `rustc --crate-name wkt` (signal: 9, SIGKILL: kill)\n"
+def limitedRustc : BuildOutput := "rustc-limit: rustc was stopped (signal: 9)\n"
+
+-- 8b. The form of a law: with no check there is no program, so there is no source file and no build, and the result is "not evaluable".
+-- Without this rule the harness gets `finish(&[])`, which is not a pass (exit 2). The result is the same, but it costs builds.
+def ProgramForm : Type 0 := Sum Unit RustProgram
+def noCheck : ProgramForm := inl unit
+def withProgram : RustProgram -> ProgramForm := fun (p : RustProgram) => inr p
+def forms : List ProgramForm -> List ProgramForm := fun (xs : List ProgramForm) => xs
+def formOf : List Check -> RustProgram -> ProgramForm := fun (ks : List Check) (p : RustProgram) => boolIf (isZero (listLen ks)) noCheck (withProgram p)
+def formFor : LawRow -> Option Claim -> ProgramForm := fun (row : LawRow) (c : Option Claim) => formOf (checksFor row c) (programFor row c)
+def noCheckText : Text := "no check: no header entry gives a check for this law"
+def noCheckEnds : BothEnds := pair (showed notEvaluable) (showed notEvaluable)
+def lawForm : Path (Prod (List ProgramForm) RateResult) (pair (forms [formOf (checks nil) "p", formOf (checks [checkFails "f()"]) "p", formFor "" none]) (resultOf noCheckEnds)) (pair (forms [noCheck, withProgram "p", noCheck]) (meant "not evaluable")) := refl
+-- The builds of an issue: parent and fix, for each law with a program and for the control. `dry` prints the count and the note.
+def BuildCount : Type 0 := Int
+def buildCounts : List BuildCount -> List BuildCount := fun (xs : List BuildCount) => xs
+def DryNote : Type 0 := Text
+def dryNotes : List DryNote -> List DryNote := fun (xs : List DryNote) => xs
+def hasProgram : ProgramForm -> Bool := fun (f : ProgramForm) => either (fun (_ : Unit) => false) (fun (_ : RustProgram) => true) f
+def buildsFor : List ProgramForm -> BuildCount := fun (laws : List ProgramForm) => intMul 2 (intAdd (natToInt (listLen (filter hasProgram laws))) 1)
+def dryNote : List Check -> DryNote := fun (ks : List Check) => boolIf (isZero (listLen ks)) "NO BUILD, {noCheckText}" "program with {shownNat (listLen ks)} checks"
+def lawBuilds : Path (Prod (List BuildCount) (List DryNote)) (pair (buildCounts [buildsFor (forms [noCheck, withProgram "p", withProgram "p", noCheck]), buildsFor (forms [noCheck]), buildsFor (forms nil)]) (map dryNote [checks nil, checks [checkFails "f()"]])) (pair (buildCounts [6, 2, 2]) (dryNotes ["NO BUILD, no check: no header entry gives a check for this law", "program with 1 checks"])) := refl
+
+-- 8c. One step. Limits: 600 s for a build, 10 s for a run (as s3-run.lang). If a signal stops cargocho itself, or its output is full, that is a fault: the entry stops, and no result is saved.
+def StepSeen : Type 0 := StepEnd -> Text -> Script ExitCode
+-- What comes after a step. A build at its time limit stops the run: the program of the limit is stopped, but its rustc goes on (tested, step (g) of wrapper-test.txt), and the sandbox hides it. The next build could then be a second rustc of up to 4 GB.
+-- A stopped build, and a time limit of the program itself, do not stop the run.
+def StepPlace : Type 0 := Sum Unit Unit
+def inBuild : StepPlace := inl unit
+def inProgram : StepPlace := inr unit
+def PlacedSeen : Type 0 := StepPlace -> StepSeen
+def RunMove : Type 0 := Sum Unit Unit
+def goOn : RunMove := inl unit
+def stopRun : RunMove := inr unit
+def runMoves : List RunMove -> List RunMove := fun (xs : List RunMove) => xs
+def afterStep : StepPlace -> StepEnd -> RunMove := fun (_ : StepPlace) (_ : StepEnd) => goOn
+def rustcActive : Text := "STOP: a build reached its time limit of 600 s. The result \"time limit\" of this law is saved. The rustc of this build is possibly still active, and the sandbox hides it. Look for a rustc process outside the sandbox before the next start. The next start uses the saved results."
+def timedRun : Text -> StepSeen -> Script ExitCode := fun (exe : Text) (k : StepSeen) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => k (showed (outcomeOf (exited code (utf8 out)))) "exit {shownNat code}\n{utf8 out}{textSlice (utf8 err) 0 400}") (fun (n : Nat) (out err : Bytes) => k (showed (outcomeOf (signalled n (utf8 out)))) "signal {shownNat n}\n{utf8 out}{textSlice (utf8 err) 0 400}") (fun (_ : FsErr) => k (showed notEvaluable) "cannot start") (fun (_ _ : Bytes) => k (atLimit timeLimit) "TIME LIMIT: the program, 10 s") (k (showed notEvaluable) "over the output cap") r)) (cmdSpec (map textToBytes (command [exe])) (durationOf 10000000000) 200000 100000)
+def timedBuild : Command -> Text -> PlacedSeen -> Script ExitCode := fun (c : Command) (exe : Text) (k : PlacedSeen) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => either (fun (_ : Unit) => timedRun exe (k inProgram)) (fun (e : StepEnd) => k inBuild e "build exit {shownNat code}\n{utf8 out}{utf8 err}") (buildEndOf (pair code "{utf8 out}{utf8 err}"))) (fun (n : Nat) (_ _ : Bytes) => failed "STOP: the build was killed by signal {shownNat n}: {textJoin " " c}") (fun (_ : FsErr) => failed "STOP: cannot start: {textJoin " " c}") (fun (_ _ : Bytes) => k inBuild (atLimit timeLimit) "TIME LIMIT: the build, 600 s") (failed "STOP: over the output cap: {textJoin " " c}") r)) (cmdSpec (map textToBytes c) (durationOf 600000000000) 400000 100000)
+def evaluateIn : CrateName -> Revision -> BinName -> RustProgram -> PlacedSeen -> Script ExitCode := fun (n : CrateName) (rev : Revision) (bin : BinName) (p : RustProgram) (k : PlacedSeen) => withWrapper (withRustc n rev (fun (rustc : RustcPath) => diskOk (save (sourceOf n rev bin) p (timedBuild (buildCommand n rev bin rustc) (exeOf n rev bin) k))))
+
+-- 9. One law on both revisions. When the parent reaches a limit the result is already that limit, so the fix is not built.
+def EndText : Type 0 := Text
+def endTexts : List EndText -> List EndText := fun (xs : List EndText) => xs
+def limitText : Limit -> EndText := fun (l : Limit) => either (fun (_ : Unit) => "time limit") (fun (_ : Unit) => "build stopped") l
+def stepText : StepEnd -> EndText := fun (s : StepEnd) => either limitText outcomeText s
+def resultText : RateResult -> EndText := fun (r : RateResult) => either limitText (fun (m : Meaning) => m) r
+def lawTexts : Path (Prod (List EndText) (List EndText)) (pair (endTexts [stepText (atLimit timeLimit), stepText (atLimit buildStopped)]) (map resultText (results [limitResult timeLimit, limitResult buildStopped, meant "useful"]))) (pair (endTexts ["time limit", "build stopped"]) (endTexts ["time limit", "build stopped", "useful"])) := refl
+def ResultLine : Type 0 := Text
+def lineFor : LawRow -> BinName -> Option Claim -> Text -> BothEnds -> ResultLine := fun (row : LawRow) (bin : BinName) (c : Option Claim) (label : Text) (s : BothEnds) => "{cell row 0}\t{bin}\t{stepText (first s)}\t{stepText (second s)}\t{resultText (resultOf s)}\tchecks {shownNat (listLen (checksFor row c))}\t{label}"
+def LawSeen : Type 0 := ResultLine -> RateResult -> Script ExitCode
+def lawEnd : ScoredArm -> LawRow -> BinName -> Option Claim -> Text -> LawSeen -> BothEnds -> Text -> Script ExitCode := fun (a : ScoredArm) (row : LawRow) (bin : BinName) (c : Option Claim) (label : Text) (k : LawSeen) (s : BothEnds) (detail : Text) => save "{usefulOf a}/{cell row 0}.{bin}.txt" "{lineFor row bin c label s}\n\n{detail}\n" (told (lineFor row bin c label s) (k (lineFor row bin c label s) (resultOf s)))
+-- 9b. The saved results. After each law with a program, its result line and its program go into one file below saved/. A later start uses the result again only if the program in that file is the same text. Then there is no build.
+-- To build a law again, delete its file below saved/. The file of a control has the program of the control, so do not open it (as the files kab3_ and kabb_ below dry/).
+def SavedText : Type 0 := Text
+def SavedResult : Type 0 := Prod ResultLine RateResult
+def savedResults : List (Option SavedResult) -> List (Option SavedResult) := fun (xs : List (Option SavedResult)) => xs
+def savedFile : ScoredArm -> CrateName -> BinName -> Text := fun (a : ScoredArm) (n : CrateName) (bin : BinName) => "{usefulOf a}/saved/{n}.{bin}.rs.txt"
+def savedText : ResultLine -> RustProgram -> SavedText := fun (line : ResultLine) (_ : RustProgram) => line
+def resultFrom : EndText -> RateResult := fun (t : EndText) => meant t
+def savedResult : RustProgram -> SavedText -> Option SavedResult := fun (_ : RustProgram) (_ : SavedText) => none
+def lineOfEnds : BothEnds -> ResultLine := fun (s : BothEnds) => lineFor "x" "b" none "l" s
+def fourEnds : List BothEnds := bothEnds [pair (atLimit timeLimit) (atLimit timeLimit), pair (showed held) (atLimit buildStopped), noCheckEnds, pair (showed broken) (showed held)]
+def orSaved : ScoredArm -> CrateName -> BinName -> RustProgram -> LawSeen -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) (bin : BinName) (prog : RustProgram) (k : LawSeen) (build : Script ExitCode) => withLong (command ["/bin/cat", savedFile a n bin]) (fun (code : Nat) (out _ : Text) => option build (fun (s : SavedResult) => told "SAVED, not built again: {first s}" (k (first s) (second s))) (savedResult prog (boolIf (isZero code) out "")))
+def seenFor : ScoredArm -> CrateName -> BinName -> RustProgram -> LawSeen -> RunMove -> LawSeen := fun (a : ScoredArm) (n : CrateName) (bin : BinName) (prog : RustProgram) (k : LawSeen) (m : RunMove) (line : ResultLine) (r : RateResult) => save (savedFile a n bin) (savedText line prog) (either (fun (_ : Unit) => k line r) (fun (_ : Unit) => failed rustcActive) m)
+def measuredFor : ScoredArm -> LawRow -> BinName -> Option Claim -> Text -> LawSeen -> Script ExitCode := fun (a : ScoredArm) (row : LawRow) (bin : BinName) (c : Option Claim) (label : Text) (k : LawSeen) => either (fun (_ : Unit) => lawEnd a row bin c label k noCheckEnds noCheckText) (fun (prog : RustProgram) => orSaved a (cell row 0) bin prog k (evaluateIn (cell row 0) "parent" bin prog (fun (w : StepPlace) (p : StepEnd) (pt : Text) => either (fun (l : Limit) => lawEnd a row bin c label (seenFor a (cell row 0) bin prog k (afterStep w p)) (pair p (atLimit l)) "PARENT {pt}\n\nFIX not built, the parent ended with: {limitText l}") (fun (_ : Outcome) => evaluateIn (cell row 0) "fix" bin prog (fun (v : StepPlace) (f : StepEnd) (ft : Text) => lawEnd a row bin c label (seenFor a (cell row 0) bin prog k (afterStep v f)) (pair p f) "PARENT {pt}\n\nFIX {ft}")) p))) (formFor row c)
+
+-- 10. The files of an issue in an arm.
+def rowFile : ScoredArm -> CrateName -> Text := fun (a : ScoredArm) (n : CrateName) => "{usefulOf a}/ROW-{n}.md"
+def tableFile : ScoredArm -> CrateName -> Text := fun (a : ScoredArm) (n : CrateName) => "{usefulOf a}/TABLE-{n}.tsv"
+def claimsFile : ScoredArm -> CrateName -> Text -> Text := fun (a : ScoredArm) (n : CrateName) (filterName : Text) => "{scoresOf a}/{n}.{filterName}.claims"
+def readFile : Text -> (Text -> Script ExitCode) -> Script ExitCode := fun (f : Text) (k : Text -> Script ExitCode) => withLong (command ["/bin/cat", f]) (fun (code : Nat) (out _ : Text) => boolIf (isZero code) (k out) (failed "STOP: cannot read {f}"))
+def withClaims : ScoredArm -> CrateName -> (List Claim -> List Claim -> Script ExitCode) -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) (k : List Claim -> List Claim -> Script ExitCode) => readFile (claimsFile a n "a") (fun (byA : Text) => readFile (claimsFile a n "a2") (fun (byA2 : Text) => k (readClaims byA) (readClaims byA2)))
+def withFacts : ScoredArm -> CrateName -> (Facts -> Script ExitCode) -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) (k : Facts -> Script ExitCode) => withLong (command ["/bin/test", "-f", "{runsOf a}/{n}/model.json"]) (fun (run : Nat) (_ _ : Text) => withLong (command ["/usr/bin/cmp", "-s", claimsFile armA3 n "a", claimsFile a n "a"]) (fun (byA : Nat) (_ _ : Text) => withLong (command ["/usr/bin/cmp", "-s", claimsFile armA3 n "a2", claimsFile a n "a2"]) (fun (byA2 : Nat) (_ _ : Text) => k (pair (isZero run) (boolAnd (isZero byA) (isZero byA2))))))
+def byPlan : Script ExitCode -> Script ExitCode -> Script ExitCode -> Plan -> Script ExitCode := fun (notRun copy build : Script ExitCode) (p : Plan) => either (fun (_ : Unit) => notRun) (fun (q : Sum Unit Unit) => either (fun (_ : Unit) => copy) (fun (_ : Unit) => build) q) p
+
+-- 11. The laws of an issue: those of the filter of arm A, then those that only A2 kept (as s4-c-rate.lang).
+def oneClaim : Claim -> List Claim := fun (c : Claim) => cons c nil
+def isKept : List Claim -> Claim -> Bool := fun (xs : List Claim) (c : Claim) => intEq (natToInt (listLen (freshIn xs (oneClaim c)))) 0
+def keptBy : List Claim -> List Claim -> Claim -> Text := fun (byA byA2 : List Claim) (c : Claim) => boolIf (isKept byA c) (boolIf (isKept byA2 c) "A and A2" "A") "A2"
+def toMeasure : List Claim -> List Claim -> List Claim := fun (byA byA2 : List Claim) => listAppend byA (freshIn byA byA2)
+def RateState : Type 0 := Prod Text (List RateResult)
+def noState : RateState := pair "" noResults
+def plus : RateState -> ResultLine -> RateResult -> RateState := fun (m : RateState) (line : ResultLine) (r : RateResult) => pair "{first m}{line}\n" (cons r (second m))
+def issueDone : ScoredArm -> CrateName -> RateState -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) (m : RateState) => save (tableFile a n) (first m) (save (rowFile a n) "{rowFor n (second m) builtNote}\n" (told (rowFor n (second m) builtNote) (ended (exitCodeOf 0))))
+def lawsFor : ScoredArm -> LawRow -> CrateName -> List Claim -> List Claim -> Script ExitCode := fun (a : ScoredArm) (row : LawRow) (n : CrateName) (byA byA2 : List Claim) => fold (fun (c : Claim) (rest : RateState -> Script ExitCode) (m : RateState) => measuredFor a row "{second (binsOf a)}{shownNat (listLen (second m))}" (some c) "{lawLabel (some c)} (kept by {keptBy byA byA2 c})" (fun (line : ResultLine) (r : RateResult) => rest (plus m line r))) (issueDone a n) (toMeasure byA byA2) noState
+-- The positive control: the first expected law of the issue on the same path. It must be useful, or the entry stops. Its text is not printed.
+def controlFor : ScoredArm -> LawRow -> CrateName -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) (row : LawRow) (n : CrateName) (next : Script ExitCode) => measuredFor a row "{first (binsOf a)}{cell row 1}" (controlClaim row) "positive control" (fun (line : ResultLine) (r : RateResult) => save "{usefulOf a}/TABLE-control-{n}.tsv" "{line}\n" (boolIf (textEq (resultText r) "useful") next (failed "STOP: the control of {n} has the result: {resultText r}. No law of {n} was measured.")))
+def withLaws : (List LawRow -> Script ExitCode) -> Script ExitCode := fun (k : List LawRow -> Script ExitCode) => withRows (lawRows "{work}/headers/s2-dev.json" "{work}/expected/s2-expected.json") k
+def built : ScoredArm -> CrateName -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) => save (rowFile a n) "{emptyRow n "started, not finished"}\n" (withClaims a n (fun (byA byA2 : List Claim) => withLaws (fun (rows : List LawRow) => controlFor a (rowOf rows n) n (lawsFor a (rowOf rows n) n byA byA2))))
+def copied : ScoredArm -> CrateName -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) => readFile (rowFile armA3 n) (fun (r : Text) => option (failed "STOP: {n} has the same laws as A3, but A3 has no finished row. Start `rate a3 {n}` first.") (fun (_ : Nat) => readFile (tableFile armA3 n) (fun (t : Text) => save (tableFile a n) "{copiedNote}\n{t}" (save (rowFile a n) (copiedRow r) (told (copiedRow r) (ended (exitCodeOf 0)))))) (textFind builtNote r))
+def skipped : ScoredArm -> CrateName -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) => save (rowFile a n) "{emptyRow n "not run"}\n" (told "{n}: not run" (ended (exitCodeOf 0)))
+def oneIssue : ScoredArm -> CrateName -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) => withFacts a n (fun (f : Facts) => byPlan (skipped a n) (copied a n) (built a n) (planOf a f))
+
+-- 12. The plan without a build. It saves each program below dry/ and prints the commands. It starts no cargocho, no rustc and no crate program.
+def Rustcs : Type 0 := Prod RustcPath RustcPath
+def revCommands : CrateName -> BinName -> RustcPath -> Revision -> Text := fun (n : CrateName) (bin : BinName) (rustc : RustcPath) (rev : Revision) => "  {rev}: write {sourceOf n rev bin}\n  {rev}: {textJoin " " (buildCommand n rev bin rustc)}\n  {rev}: {exeOf n rev bin}"
+def dryLaw : ScoredArm -> Rustcs -> LawRow -> CrateName -> BinName -> Option Claim -> Text -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) (rs : Rustcs) (row : LawRow) (n : CrateName) (bin : BinName) (c : Option Claim) (label : Text) (next : Script ExitCode) => either (fun (_ : Unit) => save "{usefulOf a}/dry/{n}.{bin}.rs.txt" "// {noCheckText}\n" (told "LAW {n} | {label} | {bin} | {dryNote (checksFor row c)}" next)) (fun (prog : RustProgram) => save "{usefulOf a}/dry/{n}.{bin}.rs.txt" prog (told "LAW {n} | {label} | {bin} | {dryNote (checksFor row c)}\n{revCommands n bin (first rs) "parent"}\n{revCommands n bin (second rs) "fix"}" next)) (formFor row c)
+def dryDone : CrateName -> List ProgramForm -> Script ExitCode := fun (n : CrateName) (laws : List ProgramForm) => told "{n}: {shownNat (listLen laws)} laws ({shownNat (listLen (filter hasProgram laws))} with a check) and 1 control, at most {intToText (buildsFor laws)} builds" (ended (exitCodeOf 0))
+def dryLaws : ScoredArm -> Rustcs -> LawRow -> CrateName -> List Claim -> List Claim -> Script ExitCode := fun (a : ScoredArm) (rs : Rustcs) (row : LawRow) (n : CrateName) (byA byA2 : List Claim) => fold (fun (c : Claim) (rest : Int -> Script ExitCode) (i : Int) => dryLaw a rs row n "{second (binsOf a)}{intToText i}" (some c) "kept by {keptBy byA byA2 c} | {lawLabel (some c)}" (rest (intAdd i 1))) (fun (_ : Int) => dryDone n (map (fun (c : Claim) => formFor row (some c)) (toMeasure byA byA2))) (toMeasure byA byA2) 0
+def dryBuilt : ScoredArm -> CrateName -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) => withWrapper (withRustc n "parent" (fun (rp : RustcPath) => withRustc n "fix" (fun (rf : RustcPath) => told "RUSTC {n} parent {rp}\nRUSTC {n} fix {rf}" (withClaims a n (fun (byA byA2 : List Claim) => withLaws (fun (rows : List LawRow) => dryLaw a (pair rp rf) (rowOf rows n) n "{first (binsOf a)}{cell (rowOf rows n) 1}" (controlClaim (rowOf rows n)) "positive control" (dryLaws a (pair rp rf) (rowOf rows n) n byA byA2)))))))
+def dryIssue : ScoredArm -> CrateName -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) => withFacts a n (fun (f : Facts) => byPlan (told "{n}: not run" (ended (exitCodeOf 0))) (told "{n}: {copiedNote}, 0 builds" (ended (exitCodeOf 0))) (dryBuilt a n) (planOf a f))
+
+-- 13. The parents: one child process for each issue. The limit of a build child is 3 h. A child at its limit leaves the row "started, not finished".
+def childCommand : Text -> ScoredArm -> CrateName -> Command := fun (entry : Text) (a : ScoredArm) (n : CrateName) => command [oldLangc, "run", "{work}/s4-ab-rate.lang", entry, armName a, n]
+def childEnd : CrateName -> Script ExitCode -> Nat -> Text -> Text -> Script ExitCode := fun (n : CrateName) (next : Script ExitCode) (code : Nat) (out err : Text) => told "== child {n} exit {shownNat code}\n{out}{textSlice err 0 400}" (boolIf (isZero code) next (failed "STOP: child {n}"))
+def dryChild : ScoredArm -> CrateName -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) (next : Script ExitCode) => withLong (childCommand "dry" a n) (childEnd n next)
+def buildChild : ScoredArm -> CrateName -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) (n : CrateName) (next : Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => childEnd n next code (utf8 out) (utf8 err)) (fun (s : Nat) (_ _ : Bytes) => failed "STOP: child {n} was killed by signal {shownNat s}") (fun (_ : FsErr) => failed "STOP: child {n} cannot start") (fun (_ _ : Bytes) => failed "STOP: child {n} reached the limit of 3 h. Its row says: started, not finished. A rustc is possibly still active: look for it outside the sandbox before the next start") (failed "STOP: child {n} is over the output cap") r)) (cmdSpec (map textToBytes (childCommand "one" a n)) (durationOf 10800000000000) 400000 100000)
+def headNames : TableRow := "| issue | laws | useful | true, does not detect | wrong or not adopted | not evaluable | time limit | build stopped | source |"
+def headRule : TableRow := "|---|---|---|---|---|---|---|---|---|"
+def tableHead : Text := "{headNames}\n{headRule}\n"
+-- Each row has the 9 columns of the head (9 columns are 11 parts between the bars).
+def BarParts : Type 0 := Nat
+def barParts : List BarParts -> List BarParts := fun (xs : List BarParts) => xs
+def partsOf : TableRow -> BarParts := fun (r : TableRow) => listLen (textSplit "|" r)
+def lawColumns : Path (List BarParts) (map partsOf (tableRows [headNames, headRule, emptyRow "x" "not run", rowFor "x" noResults builtNote])) (barParts [11, 11, 11, 11]) := refl
+def usefulTable : ScoredArm -> Script ExitCode := fun (a : ScoredArm) => fold (fun (n : CrateName) (rest : Text -> Script ExitCode) (acc : Text) => withLong (command ["/bin/cat", rowFile a n]) (fun (code : Nat) (out _ : Text) => rest "{acc}{boolIf (isZero code) out "{emptyRow n "not measured"}\n"}")) (fun (t : Text) => save "{usefulOf a}/USEFUL.md" "# Useful rate, arm {armName a}\n\nMade by s4-ab-rate.lang. A law with the result \"time limit\" or \"build stopped\" has no verdict: it is not a law that does not compile, and not a law that is not useful. \"build stopped\": the build ended without an error of the compiler for the law, for example at the memory limit.\n\n{t}" (told t armASame)) sixIssues tableHead
+def scoresSame : ScoredArm -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) (next : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{scoresOf a}/SHA256.txt"]) next
+
+-- 14. The entries.
+def withArm : Text -> (ScoredArm -> List Bytes -> Script ExitCode) -> Script ExitCode := fun (usage : Text) (k : ScoredArm -> List Bytes -> Script ExitCode) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed usage) (fun (a : ScoredArm) => k a args) (bind (argText args 0) armOf))
+def someIssues : List Bytes -> (List CrateName -> Script ExitCode) -> Script ExitCode := fun (args : List Bytes) (k : List CrateName -> Script ExitCode) => boolIf (intEq (natToInt (listLen (issuesFor (argText args 1)))) 0) (failed "not one of the 6 development issues") (k (issuesFor (argText args 1)))
+def dry : Entry := entryOf 64000000 0 (withArm "usage: dry a3|b [NAME]" (fun (a : ScoredArm) (args : List Bytes) => someIssues args (fun (ns : List CrateName) => makeDir "{usefulOf a}/dry" (option (fold (dryChild a) (ended (exitCodeOf 0)) ns) (fun (_ : CrateName) => fold (fun (n : CrateName) (_ : Script ExitCode) => dryIssue a n) (ended (exitCodeOf 0)) ns) (argText args 1))))) onInt
+def one : Entry := entryOf 64000000 0 (withArm "usage: one a3|b NAME" (fun (a : ScoredArm) (args : List Bytes) => option (failed "usage: one a3|b NAME") (fun (_ : CrateName) => someIssues args (fun (ns : List CrateName) => inSandbox (makeDir "{usefulOf a}/saved" (fold (fun (n : CrateName) (_ : Script ExitCode) => oneIssue a n) (ended (exitCodeOf 0)) ns)))) (argText args 1))) onInt
+def rate : Entry := entryOf 64000000 0 (withArm "usage: rate a3|b [NAME]" (fun (a : ScoredArm) (args : List Bytes) => someIssues args (fun (ns : List CrateName) => inSandbox (hashesOk (compilerOk (scoresSame a (diskOk (makeDir (usefulOf a) (fold (buildChild a) (usefulTable a) ns)))))))) ) onInt
+def sums : Entry := entryOf 64000000 0 (withArm "usage: sums a3|b" (fun (a : ScoredArm) (_ : List Bytes) => withLong (command ["/usr/bin/find", usefulOf a, "-type", "f", "!", "-name", "SHA256.txt"]) (fun (_ : Nat) (files _ : Text) => withLong (listAppend (command ["/usr/bin/shasum", "-a", "256"]) (filter (fun (f : Text) => boolNot (textEq f "")) (textLines files))) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (save "{usefulOf a}/SHA256.txt" out (shown (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{usefulOf a}/SHA256.txt"]) armASame)) (failed err))))) onInt

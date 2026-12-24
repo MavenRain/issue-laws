@@ -1,0 +1,79 @@
+(a) /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-400 /bin/dd if=/dev/zero of=/dev/null bs=200m count=1
+AS WANTED: exit 0, stdout 0 bytes, stderr 99 bytes
+1+0 records in
+1+0 records out
+209715200 bytes transferred in 0.041408 secs (5064605873 bytes/sec)
+
+(b) /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-64 /bin/dd if=/dev/zero of=/dev/null bs=200m count=1
+AS WANTED: exit 137, stdout 0 bytes, stderr 43 bytes
+rustc-limit: rustc was stopped (signal: 9)
+
+(c) /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-64 /usr/bin/env /bin/dd if=/dev/zero of=/dev/null bs=200m count=1
+RECORDED: exit 0, stdout 0 bytes, stderr 99 bytes
+1+0 records in
+1+0 records out
+209715200 bytes transferred in 0.107688 secs (1947433326 bytes/sec)
+
+(d) /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 /Users/oobi/.cargo/bin/rustc --version --verbose
+without the wrapper: exit 0, stdout 208 bytes, stderr 0 bytes
+rustc 1.96.0-nightly (cf7da0b72 2026-03-30)
+binary: rustc
+commit-hash: cf7da0b7277cad05b79f91b60c290aa08a17a6f0
+commit-date: 2026-03-30
+host: aarch64-apple-darwin
+release: 1.96.0-nightly
+LLVM version: 22.1.2
+AS WANTED: exit 0, stdout 208 bytes, stderr 0 bytes
+rustc 1.96.0-nightly (cf7da0b72 2026-03-30)
+binary: rustc
+commit-hash: cf7da0b7277cad05b79f91b60c290aa08a17a6f0
+commit-date: 2026-03-30
+host: aarch64-apple-darwin
+release: 1.96.0-nightly
+LLVM version: 22.1.2
+
+(d link) /bin/ls -l /Users/oobi/.cargo/bin/rustc
+RECORDED: exit 0, stdout 81 bytes, stderr 0 bytes
+lrwxr-xr-x  1 oobi  staff  6 Dec  3  2025 /Users/oobi/.cargo/bin/rustc -> rustup
+
+(d sysroot) /Users/oobi/.cargo/bin/rustc --print sysroot
+RECORDED: exit 0, stdout 60 bytes, stderr 0 bytes
+/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin
+
+(d real) /Users/oobi/.cargo/bin/rustup which rustc
+RECORDED: exit 0, stdout 70 bytes, stderr 0 bytes
+/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+
+(e) /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 /Users/oobi/.cargo/bin/rustc --no-such-option
+without the wrapper: exit 1, stdout 0 bytes, stderr 46 bytes
+error: Unrecognized option: 'no-such-option'
+
+AS WANTED: exit 1, stdout 0 bytes, stderr 46 bytes
+error: Unrecognized option: 'no-such-option'
+
+
+(f) /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/loud
+without the wrapper: exit 3, stdout 3145728 bytes, stderr 3145728 bytes
+(not shown)
+(not shown)
+AS WANTED: exit 3, stdout 3145728 bytes, stderr 3145728 bytes
+(not shown)
+(not shown)
+
+(f over the cap) /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/too-loud
+AS WANTED: exit 123, stdout 0 bytes, stderr 103 bytes
+rustc-limit: STOP: the output of rustc is over the cap of 16777216 bytes, and none of it was passed on
+
+(no arguments) /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096
+AS WANTED: exit 120, stdout 0 bytes, stderr 64 bytes
+rustc-limit: STOP: the first argument must be the rustc program
+
+(memory of the wrapper) /usr/bin/time -l /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 /usr/bin/true
+RECORDED: exit 1, stdout 0 bytes, stderr 106 bytes
+        0.01 real         0.00 user         0.00 sys
+time: sysctl kern.clockrate: Operation not permitted
+
+(killed wrapper) time limit of 1 s, the child writes a file after 4 s
+RECORDED: time limit, stdout 0 bytes, stderr 0 bytes
+the file is there (exit 0 = the child went on): exit 0, stdout 0 bytes, stderr 0 bytes
+

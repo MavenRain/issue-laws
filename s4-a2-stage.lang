@@ -1,0 +1,14 @@
+-- issue-laws S2 step 4, A2: stage the files of this step. No commit, no push. It does not touch a Git lock. Entry: stage.
+import "s2-select.lang" (Command, command, ended, onInt)
+import "s3-fetch.lang" (work)
+import "s4-laws.lang" (mustPass)
+import "s3-run.lang" (startsWith)
+
+def stagePaths : List Text := command ["s4-run-guards.lang", "s4-a2.lang", "s4-a2-run.lang", "s4-a2-gate.lang", "s4-a2-fresh.lang", "s4-a2-rate.lang", "s4-a2-recon.lang", "s4-a2-stage.lang", "S4-C-RESUME1-PROMPT.md", "evidence/s2/arm-a2"]
+def leaking : Text -> List Text := fun (prefix : Text) => filter (startsWith prefix) stagePaths
+-- Run outputs and expected laws stay local, as in s4-e-close.lang.
+def lawNoPrivate : Path (Prod (List Text) (List Text)) (pair (leaking "out/") (leaking "expected/")) (pair (command []) (command [])) := refl
+
+def git : Command -> Command := fun (args : Command) => listAppend (command ["/usr/bin/git", "-C", work, "--literal-pathspecs"]) args
+def onPaths : Command -> Command := fun (args : Command) => git (listAppend args (listAppend (command ["--"]) stagePaths))
+def stage : Entry := entryOf 16000000 0 (mustPass (git (command ["rev-parse", "--show-toplevel"])) (mustPass (onPaths (command ["add"])) (mustPass (onPaths (command ["diff", "--cached", "--stat"])) (mustPass (onPaths (command ["status", "--short"])) (ended (exitCodeOf 0)))))) onInt

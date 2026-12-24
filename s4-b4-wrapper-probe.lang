@@ -1,0 +1,11 @@
+-- issue-laws S4 arm B resume 4: does cargocho pass RUSTC_WRAPPER and RUSTC on to cargo? No build in any case: the bin does not exist, so cargo stops before it compiles.
+-- Entry: probe. Three runs, the same command as `buildCommand` of s4-ab-rate.lang, only the wrapper is different.
+--   absent: the wrapper file does not exist. If the variables arrive, cargo names this path and the real rustc.
+--   64: the limit of 64 MiB. If the limit arrives, `rustc -vV` is stopped.
+--   4096: the wrapper of the real builds. Only "no bin target" is the correct end.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, ended, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, shown)
+
+def WrapperName : Type 0 := Text
+def probeCommand : WrapperName -> Command := fun (w : WrapperName) => command ["/usr/bin/env", "CARGO_HOME={work}/crates/cargo-home", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true", "/usr/bin/env", "RUSTC_WRAPPER={work}/out/s4-rustc-limit/{w}", "RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc", "/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "1", "--manifest-path", "{work}/crates/ron-rs-ron-599/harness-fix/Cargo.toml", "--bin", "no-such-bin-wrapper-probe"]
+def probe : Entry := entryOf 64000000 0 (shown (probeCommand "absent-wrapper-probe") (shown (probeCommand "rustc-limit-64") (shown (probeCommand "rustc-limit-4096") (ended (exitCodeOf 0))))) onInt

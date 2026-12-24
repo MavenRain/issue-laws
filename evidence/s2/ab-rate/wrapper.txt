@@ -1,0 +1,7 @@
+The rustc wrapper, compiled with `langc build` from s4-rustc-limit.lang (entry main4096). SHA-256 and path. The other files are for the test.
+c1a33b15ec949905e579549033ab9d897760add6ff148ba7c47ffea8cabb519a  /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096
+7f111e5e91c598f5d02dbfdcd633eb63f834a8d00047d56058e9e2ffc3c8b6e7  /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-400
+14e4083ab49c4396dd1101597ddfbb3605e3617be0c2145c8b44837b267d3cc3  /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-64
+3f4aa364a6f3142e36eb9da87142eeccd4df426be7226383d0ad3bf9f4461711  /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/loud
+0169cda311ace6c664e2b02e955ddeb175bdc1584f5e5d0d555d7bfb500be289  /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/too-loud
+9078b4fed32219f4e2d6eccce7245ee82893e56d498405bc56191f18947d8a01  /Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/late

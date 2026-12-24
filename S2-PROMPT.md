@@ -150,7 +150,33 @@ STEP 4 PART 3, ARM E, DONE 2026-12-23 (not committed; no test issue run; all 8 r
   1 (image) reached the token limit. The same strings rendered again are legal for 17 of 23.
 - Diagnostic, not a score: with correct text 0 of 23 would clearly match an expected law, 6 are open, 17 would not. 0 of 23 function names are right.
 - Arm A for comparison: recall 2 of 12, precision 2 of 8. n = 1 for each issue, and 6 factors are different. Arm E does not show that the selection is wrong.
-- NEXT = S4-C-PROMPT.md. It starts with a USER decision: correct the filter of arm A first, or arm C now.
+- NEXT = S4-C-PROMPT.md. It starts with a USER decision: correct the filter of arm A first, or arm C now. (Closed: the filter first, see A2.)
+
+STEP 4, A2 (ARM A WITH A CORRECTED FILTER), DONE. Marks: evidence/s2/arm-a2/MARKS.md. No model run: the new filter ran on the saved output of arm A.
+- When `returns` and `fails` have the same call, `returns` stays and `fails` goes. Two different `returns` values still remove all.
+- Same 6 issues: precision 4 of 11, recall 4 of 12, useful 2 of 11, legal 6 of 6 (arm A: 2 of 8, 2 of 12, 0 of 8, 5 of 5). A development number: the rule was made on these issues.
+
+STEP 4, ARM C, DONE 2026-12-24 (staged, not committed; all 6 runs used; no test issue run). evidence/s2/arm-c: MARKS.md, CAUSES.md, useful/USEFUL.md.
+- Filter of arm A: precision 2 of 11, recall 2 of 12, useful 0 of 11, legal 6 of 6. Filter A2: 4 of 14, 4 of 12, 3 of 14, 6 of 6.
+- Arm C found the same number of expected laws as A and A2, and gave 3 more laws that match no expected law. One judgement call (J1) makes the A2 numbers 5 of 14 and 5 of 12.
+- Of the 8 expected laws missed with A2, 5 are not in the candidate lists (rust-decimal E1 to E5), and 3 are selection (geo, quick-xml, wkt E1).
+  The lists of A and C are the same, 6 of 6. For geo, the added text did not show the needed function (cut by the count limit).
+- 9 laws are not evaluable: 4 name a function that is not in the header, 3 have a `.unwrap()` call, 2 have the wrong kind (geo also has no receiver).
+- With 8 issues, a difference is a reason for a test, not a result. These runs have 6 issues, n = 1 each. Arm A ran below load 4.00, arm C below 8.00.
+- NEXT = S4-B-PROMPT.md. It starts with USER decisions. The USER set the load limit of arm B to 8.00 on 2026-12-24.
+
+STEP 4, A3 (ARM A WITH A CORRECTED EXTRACTOR) AND ARM B, 2026-12-24 (not committed; no test issue run). Marks: evidence/s2/arm-a3/MARKS.md, evidence/s2/arm-b/MARKS.md.
+- A3, 6 issues, all below load 4.00. Filter of arm A: precision 4 of 11, recall 4 of 12. Filter A2: 6 of 13, 6 of 12. With the strict reading of one
+  judgement call (K1): 3 of 11, 3 of 12, 5 of 13, 5 of 12. Arm A for comparison: 2 of 8, 2 of 12; A2: 4 of 11, 4 of 12.
+- ron: report separately. Its A3 request also has no never_panics and no round_trip. image: same request and same claims as arm A (control).
+- With A2, 6 laws are not found: 3 are not in the lists (rust-decimal E2 to E4, the cap of 40), 3 are in the lists and not selected (rust-decimal E1, quick-xml, wkt E1).
+- Arm B = A3 + ranking, k = 3, below load 8.00. 5 of 6 issues ran. The answers are byte-equal to A3 in all 5. wkt has NO run: the load guard stopped it four times.
+  The lists became only a little shorter, so this says little about a stronger ranking.
+- With 8 issues, a difference is a reason for a test, not a result. These runs have 6 issues (A3) and 5 (B), n = 1 each.
+- Useful rate, measured 2026-12-24 with 4096 MiB for each rustc and `-j 1`. A3: filter of arm A 4 of 11, filter A2 6 of 13 (K1 as extra: 3 of 11, 5 of 13).
+  Arm A 0 of 8, A2 2 of 11, arm C 0 of 11 and 3 of 14. All 6 positive controls passed. No build had a time limit or was stopped.
+- Arm B, 5 issues without wkt: 2 of 8 and 4 of 10, the results of A3 (same laws, not built again).
+  NEXT = S4-B-RESUME5-PROMPT.md (wkt for arm B, only below load 10.00), then S4-D-PROMPT.md.
 
 STEP 3 WORK LIST, the Rust adapter, with the 6 new development issues only:
 1. Get each repo at the parent and fix SHA (fetch first, then offline; D2 limits). Write the import header for each issue from the

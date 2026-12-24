@@ -1,0 +1,19 @@
+== child ron-rs-ron-599 exit 0
+ron-rs-ron-599: same laws as A3, not built again, 0 builds
+
+== child paupino-rust-decimal-829 exit 0
+paupino-rust-decimal-829: same laws as A3, not built again, 0 builds
+
+== child tafia-quick-xml-1074 exit 0
+tafia-quick-xml-1074: same laws as A3, not built again, 0 builds
+
+== child georust-geo-1605 exit 0
+georust-geo-1605: same laws as A3, not built again, 0 builds
+
+== child image-rs-image-2693 exit 0
+image-rs-image-2693: same laws as A3, not built again, 0 builds
+
+== child georust-wkt-169 exit 0
+georust-wkt-169: not run
+
+[exit 0]

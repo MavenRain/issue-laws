@@ -1,0 +1,2 @@
+exit 0
+{"schema":"errand-check-v1","ok":true,"counts":{"parsed":39,"typed":39,"laws":0,"domain":{"defs":93,"laws":0}},"entries":[{"kind":"entry","name":"main4096","budget":33554432,"cleanup":0,"statecap":null,"peak":605762690},{"kind":"entry","name":"main400","budget":33554432,"cleanup":0,"statecap":null,"peak":605762690},{"kind":"entry","name":"main64","budget":33554432,"cleanup":0,"statecap":null,"peak":605762690}],"diagnostics":[]}

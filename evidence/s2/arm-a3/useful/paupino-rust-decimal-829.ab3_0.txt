@@ -1,0 +1,17 @@
+paupino-rust-decimal-829	ab3_0	not evaluable	not evaluable	not evaluable	checks 1	line 1 fails:"to_f32_is_correctly_rounded","" (kept by A and A2)
+
+PARENT build exit 101
+E src/bin/ab3_0.rs:10:39  E0425  cannot find function `to_f32_is_correctly_rounded` in this scope
+E src/bin/ab3_0.rs:15:39  E0425  cannot find function `to_f32_is_correctly_rounded` in this scope
+E src/bin/ab3_0.rs:20:39  E0425  cannot find function `to_f32_is_correctly_rounded` in this scope
+E src/bin/ab3_0.rs:25:39  E0425  cannot find function `to_f32_is_correctly_rounded` in this scope
+FAIL build: 4 errors, 0 warnings
+
+
+FIX build exit 101
+E src/bin/ab3_0.rs:10:39  E0425  cannot find function `to_f32_is_correctly_rounded` in this scope
+E src/bin/ab3_0.rs:15:39  E0425  cannot find function `to_f32_is_correctly_rounded` in this scope
+E src/bin/ab3_0.rs:20:39  E0425  cannot find function `to_f32_is_correctly_rounded` in this scope
+E src/bin/ab3_0.rs:25:39  E0425  cannot find function `to_f32_is_correctly_rounded` in this scope
+FAIL build: 4 errors, 0 warnings
+

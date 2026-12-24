@@ -1,0 +1,146 @@
+== child ron-rs-ron-599 exit 0
+RUSTC ron-rs-ron-599 parent /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+RUSTC ron-rs-ron-599 fix /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+LAW ron-rs-ron-599 | positive control | kab3_e1_f0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-parent/src/bin/kab3_e1_f0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-parent/Cargo.toml --bin kab3_e1_f0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-parent/target/debug/kab3_e1_f0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-fix/src/bin/kab3_e1_f0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-fix/Cargo.toml --bin kab3_e1_f0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-fix/target/debug/kab3_e1_f0
+LAW ron-rs-ron-599 | kept by A and A2 | line 21 returns:"ron::from_str::<u32>","\"0xAu32\"","Ok(10)" | ab3_0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-parent/src/bin/ab3_0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-parent/Cargo.toml --bin ab3_0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-parent/target/debug/ab3_0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-fix/src/bin/ab3_0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-fix/Cargo.toml --bin ab3_0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/ron-rs-ron-599/harness-fix/target/debug/ab3_0
+ron-rs-ron-599: 1 laws (1 with a check) and 1 control, at most 4 builds
+
+== child paupino-rust-decimal-829 exit 0
+RUSTC paupino-rust-decimal-829 parent /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+RUSTC paupino-rust-decimal-829 fix /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+LAW paupino-rust-decimal-829 | positive control | kab3_e1_f0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/src/bin/kab3_e1_f0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/Cargo.toml --bin kab3_e1_f0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/target/debug/kab3_e1_f0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/src/bin/kab3_e1_f0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/Cargo.toml --bin kab3_e1_f0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/target/debug/kab3_e1_f0
+LAW paupino-rust-decimal-829 | kept by A and A2 | line 1 fails:"to_f32_is_correctly_rounded","" | ab3_0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/src/bin/ab3_0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/Cargo.toml --bin ab3_0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/target/debug/ab3_0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/src/bin/ab3_0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/Cargo.toml --bin ab3_0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/target/debug/ab3_0
+LAW paupino-rust-decimal-829 | kept by A and A2 | line 7 same_as:"to_f32","parse" | ab3_1 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/src/bin/ab3_1.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/Cargo.toml --bin ab3_1
+  parent: /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-parent/target/debug/ab3_1
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/src/bin/ab3_1.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/Cargo.toml --bin ab3_1
+  fix: /Users/oobi/Documents/issue-laws-work/crates/paupino-rust-decimal-829/harness-fix/target/debug/ab3_1
+paupino-rust-decimal-829: 2 laws (2 with a check) and 1 control, at most 6 builds
+
+== child tafia-quick-xml-1074 exit 0
+RUSTC tafia-quick-xml-1074 parent /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+RUSTC tafia-quick-xml-1074 fix /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+LAW tafia-quick-xml-1074 | positive control | kab3_e1_f0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-parent/src/bin/kab3_e1_f0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-parent/Cargo.toml --bin kab3_e1_f0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-parent/target/debug/kab3_e1_f0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-fix/src/bin/kab3_e1_f0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-fix/Cargo.toml --bin kab3_e1_f0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-fix/target/debug/kab3_e1_f0
+LAW tafia-quick-xml-1074 | kept by A and A2 | line 1 never_panics:"Text::from" | ab3_0 | NO BUILD, no check: no header entry gives a check for this law
+LAW tafia-quick-xml-1074 | kept by A and A2 | line 3 fails:"Text::from(\"café\").trimmed","" | ab3_1 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-parent/src/bin/ab3_1.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-parent/Cargo.toml --bin ab3_1
+  parent: /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-parent/target/debug/ab3_1
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-fix/src/bin/ab3_1.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-fix/Cargo.toml --bin ab3_1
+  fix: /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/harness-fix/target/debug/ab3_1
+LAW tafia-quick-xml-1074 | kept by A and A2 | line 18 same_as:"Text::new","Text::from" | ab3_2 | NO BUILD, no check: no header entry gives a check for this law
+LAW tafia-quick-xml-1074 | kept by A and A2 | line 30 same_as:"Text::from","Text::new" | ab3_3 | NO BUILD, no check: no header entry gives a check for this law
+tafia-quick-xml-1074: 4 laws (1 with a check) and 1 control, at most 4 builds
+
+== child georust-geo-1605 exit 0
+RUSTC georust-geo-1605 parent /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+RUSTC georust-geo-1605 fix /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+LAW georust-geo-1605 | positive control | kab3_e1_f0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-parent/src/bin/kab3_e1_f0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-parent/Cargo.toml --bin kab3_e1_f0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-parent/target/debug/kab3_e1_f0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-fix/src/bin/kab3_e1_f0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-fix/Cargo.toml --bin kab3_e1_f0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-fix/target/debug/kab3_e1_f0
+LAW georust-geo-1605 | kept by A2 | line 18 returns:"line_string.simplify_vw_idx","0.0","[0, 1, 2]" | ab3_0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-parent/src/bin/ab3_0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-parent/Cargo.toml --bin ab3_0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-parent/target/debug/ab3_0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-fix/src/bin/ab3_0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-fix/Cargo.toml --bin ab3_0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/georust-geo-1605/harness-fix/target/debug/ab3_0
+georust-geo-1605: 1 laws (1 with a check) and 1 control, at most 4 builds
+
+== child image-rs-image-2693 exit 0
+RUSTC image-rs-image-2693 parent /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+RUSTC image-rs-image-2693 fix /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+LAW image-rs-image-2693 | positive control | kab3_e1_f0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/src/bin/kab3_e1_f0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/Cargo.toml --bin kab3_e1_f0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/target/debug/kab3_e1_f0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/src/bin/kab3_e1_f0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/Cargo.toml --bin kab3_e1_f0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/target/debug/kab3_e1_f0
+LAW image-rs-image-2693 | kept by A and A2 | line 13 never_panics:"ImageFormat::from_mime_type" | ab3_0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/src/bin/ab3_0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/Cargo.toml --bin ab3_0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/target/debug/ab3_0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/src/bin/ab3_0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/Cargo.toml --bin ab3_0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/target/debug/ab3_0
+LAW image-rs-image-2693 | kept by A2 | line 18 returns:"ImageFormat::from_mime_type","\"IMAGE/PNG\"","Some(ImageFormat::Png)" | ab3_1 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/src/bin/ab3_1.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/Cargo.toml --bin ab3_1
+  parent: /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-parent/target/debug/ab3_1
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/src/bin/ab3_1.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/Cargo.toml --bin ab3_1
+  fix: /Users/oobi/Documents/issue-laws-work/crates/image-rs-image-2693/harness-fix/target/debug/ab3_1
+image-rs-image-2693: 2 laws (2 with a check) and 1 control, at most 6 builds
+
+== child georust-wkt-169 exit 0
+RUSTC georust-wkt-169 parent /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+RUSTC georust-wkt-169 fix /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc
+LAW georust-wkt-169 | positive control | kab3_e1_f0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/src/bin/kab3_e1_f0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/Cargo.toml --bin kab3_e1_f0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/target/debug/kab3_e1_f0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/src/bin/kab3_e1_f0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/Cargo.toml --bin kab3_e1_f0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/target/debug/kab3_e1_f0
+LAW georust-wkt-169 | kept by A and A2 | line 8 returns:"w.to_string","","\"POINT(1 2)\"" | ab3_0 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/src/bin/ab3_0.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/Cargo.toml --bin ab3_0
+  parent: /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/target/debug/ab3_0
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/src/bin/ab3_0.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/Cargo.toml --bin ab3_0
+  fix: /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/target/debug/ab3_0
+LAW georust-wkt-169 | kept by A and A2 | line 9 fails:"wkt::Wkt::<f64>::from_str","\"POINT(1 2))\"" | ab3_1 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/src/bin/ab3_1.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/Cargo.toml --bin ab3_1
+  parent: /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/target/debug/ab3_1
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/src/bin/ab3_1.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/Cargo.toml --bin ab3_1
+  fix: /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/target/debug/ab3_1
+LAW georust-wkt-169 | kept by A and A2 | line 10 fails:"wkt::Wkt::<f64>::from_str","\"POINT(1 2) foo\"" | ab3_2 | program with 1 checks
+  parent: write /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/src/bin/ab3_2.rs
+  parent: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/Cargo.toml --bin ab3_2
+  parent: /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-parent/target/debug/ab3_2
+  fix: write /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/src/bin/ab3_2.rs
+  fix: /usr/bin/env CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home RUSTC_WRAPPER= CARGO_NET_OFFLINE=true /usr/bin/env RUSTC_WRAPPER=/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/rustc-limit-4096 RUSTC=/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc /Users/oobi/.cargo/bin/cargocho build -- --offline -j 1 --manifest-path /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/Cargo.toml --bin ab3_2
+  fix: /Users/oobi/Documents/issue-laws-work/crates/georust-wkt-169/harness-fix/target/debug/ab3_2
+georust-wkt-169: 3 laws (3 with a check) and 1 control, at most 8 builds
+
+[exit 0]

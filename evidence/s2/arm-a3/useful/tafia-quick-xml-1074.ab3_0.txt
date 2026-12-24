@@ -1,0 +1,3 @@
+tafia-quick-xml-1074	ab3_0	not evaluable	not evaluable	not evaluable	checks 0	line 1 never_panics:"Text::from" (kept by A and A2)
+
+no check: no header entry gives a check for this law

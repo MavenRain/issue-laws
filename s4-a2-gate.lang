@@ -1,0 +1,29 @@
+-- issue-laws S2 step 4, A2: RED, GREEN, stubs, then the replay of the 6 saved outputs. No model run. It does not import s4-a2.lang.
+-- Entries: red (one time, before the implementation), all (GREEN, each stub refused, then one child process for each issue, then the hashes).
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "s4-run-guards.lang" (success, acceptsExit)
+import "s4-e-checks.lang" (expectedRed)
+import "s3-fetch.lang" (work, withLong)
+import "s3-run.lang" (withStub)
+import "s4-guard.lang" (DevIssue, planOf)
+import "s4-laws.lang" (told)
+import "s4-arm-a.lang" (selectionRows)
+import "s4-state.lang" (hashesOk)
+import "s4-claims-gate.lang" (oldLangc, compilerOk, checked, stubName)
+
+def arm : Text := "{work}/evidence/s2/arm-a2"
+def source : Text := "{work}/s4-a2.lang"
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def Stub : Type 0 := Prod Text Text
+def ruleStubs : List Stub := [pair "lawOutranked" "def outranked : Body -> Body -> Bool := fun (_ _ : Body) => false", pair "lawReplay" "def decodedOf : Candidates -> ModelText -> List Claim := fun (_ : Candidates) (_ : ModelText) => noClaims"]
+def refusedStub : Text -> Stub -> Script ExitCode -> Script ExitCode := fun (body : Text) (s : Stub) (next : Script ExitCode) => save "{arm}/red/{stubName (second s)}.lang" (withStub (second s) body) (withLong (command [oldLangc, "check", "--json", "{arm}/red/{stubName (second s)}.lang"]) (fun (code : Nat) (out err : Text) => save "{arm}/red/{stubName (second s)}.json" out (boolIf (expectedRed (first s) code out) next (failed "STOP: expected PATH_END at {first s} for {stubName (second s)}, exit {shownNat code}\n{out}{err}"))))
+def red : Entry := entryOf 16000000 0 (compilerOk (makeDir "{arm}/red" (checked source "{arm}/red-a2.json" (fun (_ : Bool) => ended (exitCodeOf 0))))) onInt
+
+-- The child prints two reports. The text after the second mark is the result of the new filter.
+def newPart : Text -> Text := fun (out : Text) => option "NO SECOND REPORT\n{out}" (fun (t : Text) => t) (listGet (textSplit "claims decoded from the model" out) 2)
+def whenSuccessful : Text -> Nat -> Script ExitCode -> Script ExitCode := fun (name : Text) (code : Nat) (next : Script ExitCode) => boolIf (acceptsExit success code) next (failed "STOP: {name} exited {shownNat code}")
+def checkedOutput : Command -> (Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Text -> Script ExitCode) => withLong c (fun (code : Nat) (out err : Text) => whenSuccessful "{textJoin " " c} {textSlice err 0 400}" code (k out))
+def child : DevIssue -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (next : Script ExitCode) => withLong (command [oldLangc, "run", "{work}/s4-a2-run.lang", "one", first i, second i]) (fun (code : Nat) (out err : Text) => told "== {first i}: exit {shownNat code}{newPart out}{textSlice err 0 400}" (whenSuccessful (first i) code next))
+def sums : Script ExitCode := checkedOutput (command ["/usr/bin/find", "{work}/out/s4-a2", "{work}/out/s4-a2-control", source, "{work}/s4-a2-run.lang", "-type", "f", "-exec", "/usr/bin/shasum", "-a", "256", "\{}", "+"]) (fun (out : Text) => save "{arm}/SHA256.txt" out (told "{shownNat (listLen (textLines out))} hashes saved" (ended (exitCodeOf 0))))
+def replay : Script ExitCode := checkedOutput selectionRows (fun (out : Text) => boolIf (intEq (natToInt (listLen (planOf (textLines out)))) 6) (fold child sums (planOf (textLines out))) (failed "STOP: the plan must have 6 development issues"))
+def all : Entry := entryOf 128000000 0 (hashesOk (compilerOk (checked source "{arm}/green-a2.json" (fun (passed : Bool) => boolIf passed (checkedOutput (command ["/bin/cat", source]) (fun (body : Text) => fold (refusedStub body) replay ruleStubs)) (failed "STOP: the laws do not pass"))))) onInt

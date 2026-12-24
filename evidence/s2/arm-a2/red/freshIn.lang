@@ -1,0 +1,8 @@
+-- issue-laws S2 step 4, A2: the claims that a new filter keeps and the old filter did not keep. Pure.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (Claim, bodyKey, anyTrue, claims, noClaims, claimReturns, claimFails, emptyArg)
+
+def sameClaim : Claim -> Claim -> Bool := fun (c d : Claim) => boolAnd (intEq (first c) (first d)) (textEq (bodyKey (second c)) (bodyKey (second d)))
+def freshIn : List Claim -> List Claim -> List Claim := fun (_ _ : List Claim) => noClaims
+
+-- LAW: a claim with the same line and body is old. The same body on a different line is new.
+def lawFresh : Path (List Claim) (freshIn (claims [claimFails 3 emptyArg]) (claims [claimReturns 4 emptyArg "1", claimFails 3 emptyArg, claimFails 5 emptyArg])) (claims [claimReturns 4 emptyArg "1", claimFails 5 emptyArg]) := refl

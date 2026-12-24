@@ -1,0 +1,48 @@
+-- issue-laws S4: a wrapper for rustc (RUSTC_WRAPPER of cargo). It starts `/usr/sbin/taskpolicy -m LIMIT RUSTC ARGS...`, so each rustc has its own memory limit.
+-- Entries: main4096 (the real wrapper), main400 and main64 (for the tests). One compiled binary for each entry: out/s4-rustc-limit/.
+-- The output of rustc is kept in memory and written when rustc ends. Cap: 16777216 bytes for each stream. Time limit: 900 s for one rustc. Both give a non-zero exit and a message.
+-- The input stream of rustc is empty. The working directory, the environment and the open files are those of the wrapper.
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+
+-- 1. The limit and the command. Only three limits can be written, so no command without a limit is possible.
+-- A first argument that starts with "-" is refused: taskpolicy would read it as its own option, and a second `-m` could change the limit.
+def MemoryLimit : Type 0 := Sum Unit (Sum Unit Unit)
+def limit4096 : MemoryLimit := inl unit
+def limit400 : MemoryLimit := inr (inl unit)
+def limit64 : MemoryLimit := inr (inr unit)
+def MibText : Type 0 := Bytes
+def mibText : MemoryLimit -> MibText := fun (_ : MemoryLimit) => b"0"
+def RustcCommand : Type 0 := List Bytes
+def isProgram : RustcCommand -> Bool := fun (_ : RustcCommand) => true
+def limited : MemoryLimit -> RustcCommand -> Option RustcCommand := fun (_ : MemoryLimit) (c : RustcCommand) => boolIf (isProgram c) (some c) none
+
+-- 2. The faults of the wrapper itself: exit code and message.
+def Fault : Type 0 := Sum Unit (Sum Unit (Sum Unit (Sum Unit Unit)))
+def noProgram : Fault := inl unit
+def cannotStart : Fault := inr (inl unit)
+def timeLimit : Fault := inr (inr (inl unit))
+def overCap : Fault := inr (inr (inr (inl unit)))
+def cannotWrite : Fault := inr (inr (inr (inr unit)))
+def FaultRow : Type 0 := Prod ExitCode Bytes
+def faultRow : Fault -> FaultRow := fun (_ : Fault) => pair (exitCodeOf 0) b""
+def lawFaults : Path (List FaultRow) (map faultRow [noProgram, cannotStart, timeLimit, overCap, cannotWrite]) [pair (exitCodeOf 120) b"rustc-limit: STOP: the first argument must be the rustc program\n", pair (exitCodeOf 121) b"rustc-limit: STOP: cannot start taskpolicy\n", pair (exitCodeOf 122) b"rustc-limit: STOP: time limit of 900 s for one rustc\n", pair (exitCodeOf 123) b"rustc-limit: STOP: the output of rustc is over the cap of 16777216 bytes, and none of it was passed on\n", pair (exitCodeOf 124) b"rustc-limit: STOP: cannot write the output of rustc\n"] := refl
+
+-- 3. What the wrapper passes on: the same bytes and the same exit code. After a signal N: one more line and exit 128+N.
+def SignalNo : Type 0 := Nat
+def signalLine : SignalNo -> Text := fun (_ : SignalNo) => "rustc-limit: stopped\n"
+def Streams : Type 0 := Prod Bytes Bytes
+def Passed : Type 0 := Prod Streams ExitCode
+def lineAfter : Bytes -> Bytes -> Bytes := fun (err _ : Bytes) => err
+def signalExit : SignalNo -> ExitCode := fun (_ : SignalNo) => exitCodeOf 0
+def passedFault : Fault -> Streams -> Passed := fun (f : Fault) (s : Streams) => pair (pair (first s) (lineAfter (second s) (second (faultRow f)))) (first (faultRow f))
+def passedOf : ProcResult -> Passed := fun (r : ProcResult) => fold (fun (_ : Nat) (out err : Bytes) => pair (pair out err) (exitCodeOf 0)) (fun (n : Nat) (out err : Bytes) => pair (pair out (lineAfter err (textToBytes (signalLine n)))) (signalExit n)) (fun (_ : FsErr) => passedFault cannotStart (pair b"" b"")) (fun (out err : Bytes) => passedFault timeLimit (pair out err)) (passedFault overCap (pair b"" b"")) r
+
+-- 4. The run.
+def written : Script (Result StdioErr Unit) -> Script ExitCode -> Script ExitCode := fun (w : Script (Result StdioErr Unit)) (next : Script ExitCode) => scriptBind (Result StdioErr Unit) ExitCode w (fun (r : Result StdioErr Unit) => boolIf (resultCase StdioErr Unit Bool (fun (_ : StdioErr) => false) (fun (_ : Unit) => true) r) next (scriptBind (Result StdioErr Unit) ExitCode (writeStderr (second (faultRow cannotWrite))) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode (first (faultRow cannotWrite)))))
+def finish : Passed -> Script ExitCode := fun (p : Passed) => written (writeStdout (first (first p))) (written (writeStderr (second (first p))) (scriptPure ExitCode (second p)))
+def finishFault : Fault -> Script ExitCode := fun (f : Fault) => finish (passedFault f (pair b"" b""))
+def started : RustcCommand -> Script ExitCode := fun (c : RustcCommand) => option (finishFault cannotStart) (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => finish (passedOf r))) (cmdSpec c (durationOf 900000000000) 16777216 16777216)
+def wrap : MemoryLimit -> Script ExitCode := fun (l : MemoryLimit) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (finishFault noProgram) started (limited l args))
+def main4096 : Entry := entryOf 33554432 0 (wrap limit4096) onInt
+def main400 : Entry := entryOf 33554432 0 (wrap limit400) onInt
+def main64 : Entry := entryOf 33554432 0 (wrap limit64) onInt

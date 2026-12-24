@@ -1,0 +1,3 @@
+def lawClamp : Path (List ExitCode) [exitCodeClamp 137, option (exitCodeOf 255) exitCodeClamp (intToNat (intAdd 128 (natToInt 9)))] [exitCodeOf 137, exitCodeOf 137] := refl
+def lawSlice : Path Bytes (bytesSlice b"-m" 0 1) b"-" := refl
+def lawEnd : Path (List Bool) [textEndsWith "\n" "a\n", textEndsWith "\n" "a"] [true, false] := refl

@@ -1,0 +1,3 @@
+same laws as A3, not built again
+image-rs-image-2693	ab3_0	pass	pass	true, does not detect	checks 1	line 13 never_panics:"ImageFormat::from_mime_type" (kept by A and A2)
+image-rs-image-2693	ab3_1	fail	pass	useful	checks 1	line 18 returns:"ImageFormat::from_mime_type","\"IMAGE/PNG\"","Some(ImageFormat::Png)" (kept by A2)

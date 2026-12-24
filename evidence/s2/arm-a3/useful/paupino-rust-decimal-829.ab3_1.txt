@@ -1,0 +1,39 @@
+paupino-rust-decimal-829	ab3_1	fail	pass	useful	checks 1	line 7 same_as:"to_f32","parse" (kept by A and A2)
+
+PARENT exit 1
+ready
+left: Some(16777216.0)
+right: Some(16777218.0)
+case: Broken
+ready
+left: Some(-16777216.0)
+right: Some(-16777218.0)
+case: Broken
+ready
+left: Some(33554432.0)
+right: Some(33554436.0)
+case: Broken
+ready
+left: Some(1.0)
+right: Some(1.0000001)
+case: Broken
+
+
+FIX exit 0
+ready
+left: Some(16777218.0)
+right: Some(16777218.0)
+case: Holds
+ready
+left: Some(-16777218.0)
+right: Some(-16777218.0)
+case: Holds
+ready
+left: Some(33554436.0)
+right: Some(33554436.0)
+case: Holds
+ready
+left: Some(1.0000001)
+right: Some(1.0000001)
+case: Holds
+

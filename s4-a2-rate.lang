@@ -1,0 +1,46 @@
+-- issue-laws S2 step 4, A2: useful rate of the laws that A2 adds to arm A. Builds only, in the sandbox, offline. No model run.
+-- The laws that A2 shares with arm A have their measurement in evidence/s2/arm-a/useful/USEFUL.md. They are not built again.
+-- Entries: rate (stub refused, GREEN, control 12 of 12 or STOP), then newLaws (one child process for each issue). Output: evidence/s2/arm-a2/useful/.
+import "s2-select.lang" (command, save, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (work, cell, withLong)
+import "issue-laws.lang" (IssueText, ModelText, OutDir, Claim, candidatesOf, argText, readText)
+import "s3-adapter.lang" (Outcome, onBoth, meaningOf)
+import "s3-run.lang" (withRows, lawRows, evaluate)
+import "s4-laws.lang" (told, mustPass)
+import "s4-state.lang" (hashesOk)
+import "s4-claims.lang" (CrateName, claimsOfRun, Meaning)
+import "s4-claims-gate.lang" (oldLangc, compilerOk, checked)
+import "s4-rate.lang" (BinName, LawRow, Measured, noMeasured, names, shownNat, lineOf, programFor, added, tallyText, allUseful, controlClaim, rowOf)
+import "s4-a2-gate.lang" (arm, refusedStub, whenSuccessful)
+import "s4-a2-run.lang" (withRun)
+import "s4-a2.lang" (filterFixed, decodedOf)
+import "s4-a2-fresh.lang" (freshIn)
+
+def useful : Text := "{arm}/useful"
+def freshFile : Text := "{work}/s4-a2-fresh.lang"
+def freshStub : Prod Text Text := pair "lawFresh" "def freshIn : List Claim -> List Claim -> List Claim := fun (_ _ : List Claim) => noClaims"
+def keptByA : IssueText -> ModelText -> List Claim := fun (issue : IssueText) (model : ModelText) => first (claimsOfRun issue model)
+def keptByA2 : IssueText -> ModelText -> List Claim := fun (issue : IssueText) (model : ModelText) => first (filterFixed (decodedOf (candidatesOf issue) model))
+
+def measuredIn : LawRow -> BinName -> Option Claim -> (Text -> Meaning -> Script ExitCode) -> Script ExitCode := fun (row : LawRow) (bin : BinName) (c : Option Claim) (k : Text -> Meaning -> Script ExitCode) => evaluate (cell row 0) "parent" bin (programFor row c) (fun (p : Outcome) (pt : Text) => evaluate (cell row 0) "fix" bin (programFor row c) (fun (f : Outcome) (ft : Text) => save "{useful}/{cell row 0}.{bin}.txt" "{lineOf row bin c p f}\n\nPARENT {pt}\n\nFIX {ft}\n" (told (lineOf row bin c p f) (k (lineOf row bin c p f) (meaningOf (onBoth p f))))))
+
+def controlEnd : Script ExitCode -> Measured -> Script ExitCode := fun (next : Script ExitCode) (m : Measured) => save "{useful}/TABLE-control.tsv" (first m) (told "CONTROL {tallyText m}" (boolIf (allUseful m) next (failed "STOP: the control is not 12 of 12 useful")))
+def controlRows : List LawRow -> Script ExitCode -> Script ExitCode := fun (rows : List LawRow) (next : Script ExitCode) => fold (fun (row : LawRow) (rest : Measured -> Script ExitCode) (m : Measured) => boolIf (textEq row "") (rest m) (measuredIn row "k2_{cell row 1}" (controlClaim row) (fun (line : Text) (x : Meaning) => rest (added m line x)))) (controlEnd next) rows noMeasured
+
+def newRows : LawRow -> List Claim -> (Measured -> Script ExitCode) -> Measured -> Script ExitCode := fun (row : LawRow) (cs : List Claim) (k : Measured -> Script ExitCode) => fold (fun (c : Claim) (rest : Measured -> Script ExitCode) (m : Measured) => measuredIn row "n2_{shownNat (listLen (second m))}" (some c) (fun (line : Text) (x : Meaning) => rest (added m line x))) k cs
+def issueEnd : CrateName -> Measured -> Script ExitCode := fun (n : CrateName) (m : Measured) => save "{useful}/TABLE-new-{n}.tsv" (first m) (told "{n}: NEW IN A2 {tallyText m}" (ended (exitCodeOf 0)))
+def compared : LawRow -> CrateName -> List Claim -> List Claim -> Script ExitCode := fun (row : LawRow) (n : CrateName) (a a2 : List Claim) => told "{n}: kept by A {shownNat (listLen a)}, by A2 {shownNat (listLen a2)}, new {shownNat (listLen (freshIn a a2))}, lost {shownNat (listLen (freshIn a2 a))}" (newRows row (freshIn a a2) (issueEnd n) noMeasured)
+def oneIssue : List LawRow -> CrateName -> Script ExitCode := fun (rows : List LawRow) (n : CrateName) => withRun (pair n "") (fun (run : OutDir) => readText "{work}/evidence/s2/issues/{n}.txt" 200000 (fun (issue : IssueText) => readText "{run}/model.json" 200000 (fun (model : ModelText) => compared (rowOf rows n) n (keptByA issue model) (keptByA2 issue model))))
+
+-- At the end: the arm A records must still have their saved hashes.
+def checkArmA : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => fold (fun (f : Text) (rest : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{work}/evidence/s2/arm-a/{f}"]) rest) next (command ["SHA256.txt", "SHA256-run2.txt", "SHA256-run2-geo.txt"])
+def armASame : Script ExitCode := checkArmA (ended (exitCodeOf 0))
+def sixIssues : List CrateName := names ["ron-rs-ron-599", "paupino-rust-decimal-829", "tafia-quick-xml-1074", "georust-geo-1605", "image-rs-image-2693", "georust-wkt-169"]
+def withLaws : (List LawRow -> Script ExitCode) -> Script ExitCode := fun (k : List LawRow -> Script ExitCode) => makeDir useful (withRows (lawRows "{work}/headers/s2-dev.json" "{work}/expected/s2-expected.json") k)
+def measurement : Script ExitCode := withLaws (fun (rows : List LawRow) => controlRows rows (ended (exitCodeOf 0)))
+-- One child process for each issue: the first run did the control and the 6 issues in one process and stopped with RUN_OOM after the control.
+def one : Entry := entryOf 64000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: one NAME") (fun (n : Text) => withLaws (fun (rows : List LawRow) => oneIssue rows n)) (argText args 0))) onInt
+def child : CrateName -> Script ExitCode -> Script ExitCode := fun (n : CrateName) (next : Script ExitCode) => withLong (command [oldLangc, "run", "{work}/s4-a2-rate.lang", "one", n]) (fun (code : Nat) (out err : Text) => told "== child exit {shownNat code}\n{out}{textSlice err 0 400}" (whenSuccessful n code next))
+def usefulRows : Text -> Nat := fun (table : Text) => listLen (filter (fun (l : Text) => textEq (cell l 4) "useful") (textLines table))
+def newLaws : Entry := entryOf 64000000 0 (hashesOk (compilerOk (readText "{useful}/TABLE-control.tsv" 200000 (fun (table : Text) => boolIf (intEq (natToInt (usefulRows table)) 12) (fold child armASame sixIssues) (failed "STOP: the saved control is not 12 of 12 useful"))))) onInt
+def rate : Entry := entryOf 128000000 0 (hashesOk (compilerOk (readText freshFile 200000 (fun (body : Text) => refusedStub body freshStub (checked freshFile "{arm}/green-fresh.json" (fun (passed : Bool) => boolIf passed measurement (failed "STOP: lawFresh does not pass"))))))) onInt

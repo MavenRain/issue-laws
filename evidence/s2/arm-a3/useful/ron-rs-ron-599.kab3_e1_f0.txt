@@ -1,0 +1,15 @@
+ron-rs-ron-599	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+PARENT exit 1
+ready
+left: Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })
+right: Ok(10)
+case: Broken
+
+
+FIX exit 0
+ready
+left: Ok(10)
+right: Ok(10)
+case: Holds
+

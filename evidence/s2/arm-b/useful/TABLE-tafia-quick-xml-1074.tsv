@@ -1,0 +1,5 @@
+same laws as A3, not built again
+tafia-quick-xml-1074	ab3_0	not evaluable	not evaluable	not evaluable	checks 0	line 1 never_panics:"Text::from" (kept by A and A2)
+tafia-quick-xml-1074	ab3_1	not evaluable	not evaluable	not evaluable	checks 1	line 3 fails:"Text::from(\"café\").trimmed","" (kept by A and A2)
+tafia-quick-xml-1074	ab3_2	not evaluable	not evaluable	not evaluable	checks 0	line 18 same_as:"Text::new","Text::from" (kept by A and A2)
+tafia-quick-xml-1074	ab3_3	not evaluable	not evaluable	not evaluable	checks 0	line 30 same_as:"Text::from","Text::new" (kept by A and A2)

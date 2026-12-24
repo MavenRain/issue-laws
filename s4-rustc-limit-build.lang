@@ -1,0 +1,35 @@
+-- issue-laws S4: the law-first record and the compile step of the rustc wrapper. No cargo and no rustc.
+-- Entry `red`: for each law, a copy of the file with only that law, and one copy with no law. Records: evidence/s2/ab-rate/law-first/wrapper-*.
+-- Entry `make`: checks both files, compiles the six binaries to out/s4-rustc-limit/ and writes evidence/s2/ab-rate/wrapper.txt. It stops at the first failure.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, failed, ended, onInt, utf8)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+def langc : Text := "/Users/oobi/Documents/errand-lang/build/langc"
+def firstDir : Text := "{work}/evidence/s2/ab-rate/law-first"
+def withRun : Command -> (Nat -> Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Nat -> Text -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (n : Nat) (out err : Bytes) => k n "{utf8 out}{utf8 err}") (fun (_ : Nat) (_ _ : Bytes) => failed "signal: {textJoin " " c}") (fun (_ : FsErr) => failed "cannot start: {textJoin " " c}") (fun (_ _ : Bytes) => failed "time limit: {textJoin " " c}") (failed "over the output cap: {textJoin " " c}") r)) (cmdSpec (map textToBytes c) (durationOf 90000000000) 400000 40000)
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def mustPass : Command -> (Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Text -> Script ExitCode) => withRun c (fun (n : Nat) (t : Text) => boolIf (isZero n) (k t) (failed "exit {shownNat n}: {textJoin " " c}\n{textSlice t 0 900}"))
+
+-- 1. The refusals.
+def LawName : Type 0 := Text
+def Variant : Type 0 := Prod Text (Prod Text LawName)
+def variants : List Variant := [pair "limit" (pair "s4-rustc-limit" "none"), pair "limit" (pair "s4-rustc-limit" "lawCommand"), pair "limit" (pair "s4-rustc-limit" "lawFaults"), pair "limit" (pair "s4-rustc-limit" "lawPassed"), pair "test" (pair "s4-rustc-limit-test" "none"), pair "test" (pair "s4-rustc-limit-test" "lawBuildStopped"), pair "test" (pair "s4-rustc-limit-test" "lawWanted")]
+def wrapperImport : Text := "import \"{work}/s4-rustc-limit.lang\""
+def keeps : LawName -> Text -> Bool := fun (law1 : LawName) (line : Text) => boolOr (boolNot (textStartsWith "def law" line)) (textStartsWith "def {law1} " line)
+def variantLine : Text -> Text := fun (line : Text) => boolIf (textStartsWith wrapperImport line) "import \"{firstDir}/wrapper-limit-none.lang\" (signalLine)" line
+def variantText : LawName -> Text -> Text := fun (law1 : LawName) (t : Text) => "{textJoin "\n" (map variantLine (filter (keeps law1) (textLines t)))}\n"
+def redOne : Variant -> Script ExitCode -> Script ExitCode := fun (v : Variant) (next : Script ExitCode) => mustPass (command ["/bin/cat", "{work}/{first (second v)}.lang"]) (fun (t : Text) => save "{firstDir}/wrapper-{first v}-{second (second v)}.lang" (variantText (second (second v)) t) (withRun (command [langc, "check", "--json", "{firstDir}/wrapper-{first v}-{second (second v)}.lang"]) (fun (n : Nat) (j : Text) => save "{firstDir}/wrapper-{first v}-{second (second v)}.json" "exit {shownNat n}\n{j}" (told "{first v} {second (second v)}: exit {shownNat n} {option "" (fun (at : Nat) => textSlice j at 420) (textFind "\"diagnostics\"" j)}" next))))
+def probe : Text := "def lawClamp : Path (List ExitCode) [exitCodeClamp 137, option (exitCodeOf 255) exitCodeClamp (intToNat (intAdd 128 (natToInt 9)))] [exitCodeOf 137, exitCodeOf 137] := refl\ndef lawSlice : Path Bytes (bytesSlice b\"-m\" 0 1) b\"-\" := refl\ndef lawEnd : Path (List Bool) [textEndsWith \"\\n\" \"a\\n\", textEndsWith \"\\n\" \"a\"] [true, false] := refl\n"
+def installed : Command := command ["/Users/oobi/.local/bin/errgrep", "-l", "RUSTC|CARGO_BUILD_RUSTC", "/Users/oobi/.local/lib/cargocho-kanon"]
+def red : Entry := entryOf 64000000 0 (fold redOne (save "{firstDir}/wrapper-probe.lang" probe (withRun (command [langc, "check", "--json", "{firstDir}/wrapper-probe.lang"]) (fun (n : Nat) (j : Text) => told "probe: exit {shownNat n} {option "" (fun (at : Nat) => textSlice j at 420) (textFind "\"diagnostics\"" j)}" (withRun installed (fun (m : Nat) (t : Text) => told "installed cargocho, RUSTC: exit {shownNat m}\n{textSlice t 0 600}" (ended (exitCodeOf 0))))))) variants) onInt
+
+-- 2. The compile step.
+def Binary : Type 0 := Prod Text (Prod Text Text)
+def binaries : List Binary := [pair "s4-rustc-limit" (pair "main4096" "rustc-limit-4096"), pair "s4-rustc-limit" (pair "main400" "rustc-limit-400"), pair "s4-rustc-limit" (pair "main64" "rustc-limit-64"), pair "s4-rustc-limit-test" (pair "loud" "loud"), pair "s4-rustc-limit-test" (pair "tooLoud" "too-loud"), pair "s4-rustc-limit-test" (pair "late" "late")]
+def outDir : Text := "{work}/out/s4-rustc-limit"
+def outOf : Binary -> Text := fun (b : Binary) => "{outDir}/{second (second b)}"
+def buildOne : Binary -> Script ExitCode -> Script ExitCode := fun (b : Binary) (next : Script ExitCode) => mustPass (command [langc, "build", "{work}/{first b}.lang", first (second b), "-o", outOf b]) (fun (_ : Text) => next)
+def checkOne : Text -> Script ExitCode -> Script ExitCode := fun (name : Text) (next : Script ExitCode) => withRun (command [langc, "check", "--json", "{work}/{name}.lang"]) (fun (n : Nat) (j : Text) => save "{work}/evidence/s2/ab-rate/green-{name}.json" "exit {shownNat n}\n{j}" (boolIf (isZero n) next (failed "{name}: exit {shownNat n} {option "" (fun (at : Nat) => textSlice j at 700) (textFind "\"diagnostics\"" j)}")))
+def hashes : Script ExitCode := mustPass (listAppend (command ["/usr/bin/shasum", "-a", "256"]) (map outOf binaries)) (fun (t : Text) => save "{work}/evidence/s2/ab-rate/wrapper.txt" "The rustc wrapper, compiled with `langc build` from s4-rustc-limit.lang (entry main4096). SHA-256 and path. The other files are for the test.\n{t}" (told t (ended (exitCodeOf 0))))
+def make : Entry := entryOf 64000000 0 (fold checkOne (makeDir outDir (fold buildOne hashes binaries)) ["s4-rustc-limit", "s4-rustc-limit-test"]) onInt

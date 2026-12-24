@@ -1,0 +1,11 @@
+georust-geo-1605	n2_0	not evaluable	not evaluable	not evaluable	checks 1	line 18 returns:"simplify_vw_idx","0.0","[0, 1, 2]"
+
+PARENT build exit 101
+E src/bin/n2_0.rs:10:22  E0425  cannot find function `simplify_vw_idx` in this scope
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/n2_0.rs:10:22  E0425  cannot find function `simplify_vw_idx` in this scope
+FAIL build: 1 error, 0 warnings
+

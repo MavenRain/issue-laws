@@ -1,0 +1,15 @@
+georust-geo-1605	ab3_0	fail	pass	useful	checks 1	line 18 returns:"line_string.simplify_vw_idx","0.0","[0, 1, 2]" (kept by A2)
+
+PARENT exit 1
+ready
+left: [0, 2]
+right: [0, 1, 2]
+case: Broken
+
+
+FIX exit 0
+ready
+left: [0, 1, 2]
+right: [0, 1, 2]
+case: Holds
+

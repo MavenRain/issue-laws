@@ -1,0 +1,60 @@
+-- issue-laws S4: the test of the compiled rustc wrapper (s4-rustc-limit.lang). No build and no model.
+-- Entry `test`: run one time. Record: evidence/s2/ab-rate/wrapper-test.txt. Exit 0 only when all steps with a wanted result are as wanted.
+-- Entries `loud`, `tooLoud` and `late` are small children for the test. They are compiled too.
+import "/Users/oobi/Documents/issue-laws-work/evidence/s2/ab-rate/law-first/wrapper-limit-none.lang" (signalLine)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, failed, ended, onInt, utf8)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-rate.lang" (BuildEnd, buildEndOf, buildsSeen, buildEnds, stepEnds, atLimit, buildStopped, oneError)
+
+-- 1. The line of the wrapper after a signal gives "build stopped" in s4-ab-rate.lang, also after a rustc error.
+
+-- 2. The wanted result of a step: an exit code with a text in stderr, or the same exit code and the same bytes as another run.
+def Mark : Type 0 := Option Text
+def Exact : Type 0 := Prod Nat Mark
+def Want : Type 0 := Sum Exact ProcResult
+def ExitSeen : Type 0 := Prod Nat (Prod Bytes Bytes)
+def exitSeen : ProcResult -> Option ExitSeen := fun (r : ProcResult) => fold (fun (n : Nat) (out err : Bytes) => some (pair n (pair out err))) (fun (_ : Nat) (_ _ : Bytes) => none) (fun (_ : FsErr) => none) (fun (_ _ : Bytes) => none) none r
+def sameNat : Nat -> Nat -> Bool := fun (a b : Nat) => intEq (natToInt a) (natToInt b)
+def hasMark : Mark -> Bytes -> Bool := fun (m : Mark) (err : Bytes) => option true (fun (t : Text) => option false (fun (_ : Nat) => true) (textFind t (utf8 err))) m
+def sameExit : ExitSeen -> ExitSeen -> Bool := fun (a b : ExitSeen) => boolAnd (sameNat (first a) (first b)) (boolAnd (bytesEq (first (second a)) (first (second b))) (bytesEq (second (second a)) (second (second b))))
+def asWanted : Want -> ProcResult -> Bool := fun (_ : Want) (_ : ProcResult) => true
+
+-- 3. The steps.
+def Goal : Type 0 := Sum Exact (Sum Command Unit)
+def Step : Type 0 := Prod Text (Prod Goal Command)
+def steps : List Step -> List Step := fun (xs : List Step) => xs
+def exactly : Text -> Nat -> Mark -> Command -> Step := fun (name : Text) (n : Nat) (m : Mark) (c : Command) => pair name (pair (inl (pair n m)) c)
+def recorded : Text -> Command -> Step := fun (name : Text) (c : Command) => pair name (pair (inr (inr unit)) c)
+def bin : Text -> Text := fun (name : Text) => "{work}/out/s4-rustc-limit/{name}"
+def under : Text -> Command -> Command := fun (mib : Text) (c : Command) => listAppend (command [bin "rustc-limit-{mib}"]) c
+def sameAs : Text -> Command -> Step := fun (name : Text) (c : Command) => pair name (pair (inr (inl c)) (under "4096" c))
+def dd : Command := command ["/bin/dd", "if=/dev/zero", "of=/dev/null", "bs=200m", "count=1"]
+def rustc : Text -> Command := fun (option1 : Text) => command ["/Users/oobi/.cargo/bin/rustc", option1]
+def allSteps : List Step := steps [exactly "a" 0 none (under "400" dd), exactly "b" 137 (some "signal: 9") (under "64" dd), recorded "c" (under "64" (listAppend (command ["/usr/bin/env"]) dd)), sameAs "d" (listAppend (rustc "--version") (command ["--verbose"])), recorded "d link" (command ["/bin/ls", "-l", "/Users/oobi/.cargo/bin/rustc"]), recorded "d sysroot" (listAppend (rustc "--print") (command ["sysroot"])), recorded "d real" (command ["/Users/oobi/.cargo/bin/rustup", "which", "rustc"]), sameAs "e" (rustc "--no-such-option"), sameAs "f" (command [bin "loud"]), exactly "f over the cap" 123 (some "over the cap") (under "4096" (command [bin "too-loud"])), exactly "no arguments" 120 (some "first argument") (under "4096" (command nil)), recorded "memory of the wrapper" (listAppend (command ["/usr/bin/time", "-l"]) (under "4096" (command ["/usr/bin/true"])))]
+
+-- 4. The run.
+def withRun : Duration -> Command -> (ProcResult -> Script ExitCode) -> Script ExitCode := fun (d : Duration) (c : Command) (k : ProcResult -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") k) (cmdSpec (map textToBytes c) d 4000000 4000000)
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def shownBytes : Bytes -> Text := fun (b : Bytes) => boolIf (intLt (natToInt (bytesLen b)) 3000) (utf8 b) "(not shown)\n"
+def shownStreams : Text -> Bytes -> Bytes -> Text := fun (head : Text) (out err : Bytes) => "{head}, stdout {shownNat (bytesLen out)} bytes, stderr {shownNat (bytesLen err)} bytes\n{shownBytes out}{shownBytes err}"
+def shownEnd : ProcResult -> Text := fun (r : ProcResult) => fold (fun (n : Nat) (out err : Bytes) => shownStreams "exit {shownNat n}" out err) (fun (n : Nat) (out err : Bytes) => shownStreams "signal {shownNat n}" out err) (fun (_ : FsErr) => "cannot start\n") (fun (out err : Bytes) => shownStreams "time limit" out err) "over the output cap\n" r
+def Next : Type 0 := Text -> List Bool -> Script ExitCode
+def recordFile : Text := "{work}/evidence/s2/ab-rate/wrapper-test.txt"
+def halfMinute : Duration := durationOf 30000000000
+def judged : Text -> Want -> ProcResult -> Text -> List Bool -> Next -> Script ExitCode := fun (head : Text) (w : Want) (r : ProcResult) (record : Text) (vs : List Bool) (k : Next) => k "{record}{head}{boolIf (asWanted w r) "AS WANTED" "NOT AS WANTED"}: {shownEnd r}\n" (cons (asWanted w r) vs)
+def runStep : Step -> Next -> Next := fun (s : Step) (k : Next) (record : Text) (vs : List Bool) => save recordFile record (withRun halfMinute (second (second s)) (fun (r : ProcResult) => either (fun (x : Exact) => judged "({first s}) {textJoin " " (second (second s))}\n" (inl x) r record vs k) (fun (g : Sum Command Unit) => either (fun (c : Command) => withRun halfMinute c (fun (ref : ProcResult) => judged "({first s}) {textJoin " " (second (second s))}\nwithout the wrapper: {shownEnd ref}" (inr ref) r record vs k)) (fun (_ : Unit) => k "{record}({first s}) {textJoin " " (second (second s))}\nRECORDED: {shownEnd r}\n" vs) g) (first (second s))))
+def lastEnd : Next := fun (record : Text) (vs : List Bool) => save recordFile record (told record (boolIf (sameNat (listLen (filter boolNot vs)) 0) (told "WRAPPER TEST: {shownNat (listLen vs)} of {shownNat (listLen vs)} as wanted" (ended (exitCodeOf 0))) (failed "WRAPPER TEST: {shownNat (listLen (filter boolNot vs))} of {shownNat (listLen vs)} NOT as wanted")))
+-- If the wrapper is killed (SIGKILL to its process group, as after the time limit of a build), does its child go on? `late` writes a file after 4 s.
+def lateFile : Text := bin "late-was-here.txt"
+def orphanStep : Next -> Next := fun (k : Next) (record : Text) (vs : List Bool) => withRun (durationOf 1000000000) (under "4096" (command [bin "late"])) (fun (r : ProcResult) => scriptBind Unit ExitCode (sleepBounded (durationOf 7000000000)) (fun (_ : Unit) => withRun halfMinute (command ["/bin/test", "-e", lateFile]) (fun (t : ProcResult) => k "{record}(killed wrapper) time limit of 1 s, the child writes a file after 4 s\nRECORDED: {shownEnd r}the file is there (exit 0 = the child went on): {shownEnd t}\n" vs)))
+def test : Entry := entryOf 256000000 0 (fold runStep (orphanStep lastEnd) allSteps "" nil) onInt
+
+-- 5. The small children.
+def Chunk : Type 0 := Bytes
+def chunk : Chunk := fold (fun (b : Chunk) => bytesConcat b b) b"abc" 16
+def chunkTo : (Bytes -> Script (Result StdioErr Unit)) -> Script ExitCode -> Script ExitCode := fun (w : Bytes -> Script (Result StdioErr Unit)) (next : Script ExitCode) => scriptBind (Result StdioErr Unit) ExitCode (w chunk) (fun (_ : Result StdioErr Unit) => next)
+def chunks : Nat -> Script ExitCode := fun (n : Nat) => fold (fun (next : Script ExitCode) => chunkTo writeStdout (chunkTo writeStderr next)) (scriptPure ExitCode (exitCodeOf 3)) n
+def loud : Entry := entryOf 0 0 (chunks 16) onInt
+def tooLoud : Entry := entryOf 0 0 (chunks 128) onInt
+def late : Entry := entryOf 0 0 (scriptBind Unit ExitCode (sleepBounded (durationOf 4000000000)) (fun (_ : Unit) => save lateFile "late\n" (scriptPure ExitCode (exitCodeOf 0)))) onInt

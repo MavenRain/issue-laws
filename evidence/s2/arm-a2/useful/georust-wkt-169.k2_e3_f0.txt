@@ -1,0 +1,13 @@
+georust-wkt-169	k2_e3_f0	fail	pass	useful	checks 1	line 0 fails:"wkt::Wkt::<f64>::from_str","\"POINT(1 2) foo\""
+
+PARENT exit 1
+ready
+fails: IsValue
+case: Broken
+
+
+FIX exit 0
+ready
+fails: IsErr
+case: Holds
+

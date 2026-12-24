@@ -1,0 +1,46 @@
+-- issue-laws S4, arm B: the laws of the rules in s4-b-run.lang. No runtime file imports this file. The entries prepare and runs check it first.
+-- The entry `red` of s4-b-run-gate.lang checks each law alone: it splits this file at the LAW marks.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (texts, noTexts)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (noLoad, loads, loadOfThree)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (FilePath, RequestPart, promptPart, schemaPart, sumsPart, isBelow)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-rank.lang" (TextLists, listsFrom)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-rules.lang" (SumsText, FrozenText, ListsText, ListChoice, chosenLists, refusedLists, failsList, callsList, valuesList, functionsList, newItem, otherOrder, requestIn, frozenFilesB, ruleHolds, frozenTextOf, isFrozenB, choiceOf, isSameLists, relabelled, noNewItem)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-run.lang" (loadLimitB)
+
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+def requestParts : List RequestPart -> List RequestPart := fun (xs : List RequestPart) => xs
+def choices : List ListChoice -> List ListChoice := fun (xs : List ListChoice) => xs
+def madeLists : List TextLists -> List TextLists := fun (xs : List TextLists) => xs
+-- Made-up lists. The value "1" is there two times.
+def madeA3 : TextLists := listsFrom (texts ["a()", "b(1)", "c()"]) (texts ["a()", "b(1)", "c()", "d"]) (texts ["1", "2", "1"]) (texts ["f", "g"])
+def shorter : TextLists := listsFrom (texts ["a()", "c()"]) (texts ["d"]) (texts ["1", "1"]) noTexts
+def emptyLists : TextLists := listsFrom noTexts noTexts noTexts noTexts
+def onlyFails : List Text -> TextLists := fun (xs : List Text) => listsFrom xs noTexts noTexts noTexts
+def onlyCalls : List Text -> TextLists := fun (xs : List Text) => listsFrom noTexts xs noTexts noTexts
+def onlyValues : List Text -> TextLists := fun (xs : List Text) => listsFrom noTexts noTexts xs noTexts
+def onlyFunctions : List Text -> TextLists := fun (xs : List Text) => listsFrom noTexts noTexts noTexts xs
+
+-- LAW lawChoice The ranked lists are a subsequence of the A3 lists: the same order, no new item, each of the four lists. A new item or another order is an error.
+-- An item that is there more times than in A3 is an error of the order. An item of another list is a new item.
+def lawChoice : Path (List ListChoice) (map (choiceOf madeA3) (madeLists [madeA3, shorter, emptyLists, onlyFails (texts ["a()", "z()"]), onlyFails (texts ["c()", "a()"]), onlyCalls (texts ["z()"]), onlyCalls (texts ["d", "a()"]), onlyValues (texts ["1", "2", "3"]), onlyValues (texts ["2", "1", "2"]), onlyFunctions (texts ["f", "1"]), onlyFunctions (texts ["g", "g"])])) (choices [chosenLists madeA3, chosenLists shorter, chosenLists emptyLists, refusedLists (pair failsList newItem), refusedLists (pair failsList otherOrder), refusedLists (pair callsList newItem), refusedLists (pair callsList otherOrder), refusedLists (pair valuesList newItem), refusedLists (pair valuesList otherOrder), refusedLists (pair functionsList newItem), refusedLists (pair functionsList otherOrder)]) := refl
+
+-- LAW lawSameLists The lists after the cut must be the ranked lists: a shorter list, another order or an item in another list is a difference.
+def lawSameLists : Path (List Bool) (map (isSameLists (onlyFails (texts ["a()", "b(1)"]))) (madeLists [onlyFails (texts ["a()", "b(1)"]), onlyFails (texts ["a()"]), onlyFails (texts ["b(1)", "a()"]), onlyCalls (texts ["a()", "b(1)"]), emptyLists])) (flags [true, false, false, false, false]) := refl
+
+-- LAW lawRequestFiles The requests of arm B are in the directory that is given.
+def lawRequestFiles : Path (List FilePath) (map (requestIn "/r" "a-1") (requestParts [promptPart, schemaPart, sumsPart])) (texts ["/r/a-1/prompt.txt", "/r/a-1/schema.json", "/r/a-1/SHA256.txt"]) := refl
+
+-- LAW lawFrozenFiles The frozen files: the ranking code and its laws, the rule for k, the table for k, the code for k, then the lists of each issue.
+def lawFrozenFiles : Path (List FilePath) (frozenFilesB (texts ["a-1", "b-2"])) (texts ["/Users/oobi/Documents/issue-laws-work/s4-b-rank.lang", "/Users/oobi/Documents/issue-laws-work/s4-b-rank-laws.lang", "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/K-RULE.md", "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/k-table.txt", "/Users/oobi/Documents/issue-laws-work/s4-b-k.lang", "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/a-1/k3.json", "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/b-2/k3.json"]) := refl
+
+-- LAW lawRuleHolds Each of the two hashes must be a line of FROZEN-RULE.txt. One hash, a different hash, a different file or no hash is an error.
+def lawRuleHolds : Path (List Bool) (map (ruleHolds "The rule is frozen.\n\n11  /w/a\n22  /w/b\n") (texts ["11  /w/a\n22  /w/b\n", "11  /w/a\n", "11  /w/a\n23  /w/b\n", "11  /w/a\n22  /w/c\n", ""])) (flags [true, false, false, false, false]) := refl
+
+-- LAW lawFrozenText The frozen file has the hashes and the line for k. A file without this line, or with another k, is refused.
+def lawFrozenText : Path (Prod FrozenText (List Bool)) (pair (frozenTextOf "11  /w/a\n") (map isFrozenB (texts [frozenTextOf "11  /w/a\n", "11  /w/a\n", "11  /w/a\nk = 30\n", "11  /w/a\nk = 4\n"]))) (pair "11  /w/a\nk = 3\n" (flags [true, false, false, false])) := refl
+
+-- LAW lawLimitB The load limit is 10.00 (USER, 2026-12-24, for georust-wkt-169 only; it was 8.00 for the other 5 issues). The limit itself and a load that cannot be read are not below it. Only the 1-minute load counts.
+def lawLimitB : Path (List Bool) (map (isBelow loadLimitB) (loads [loadOfThree 999 9000 9000, loadOfThree 1000 0 0, loadOfThree 800 0 0, noLoad])) (flags [true, false, true, false]) := refl
+
+-- LAW lawListRows The rows of the comparison name the arms A3 and B. An item that is only in B is an error, and a report without rows is an error.
+def lawListRows : Path (Prod ListsText (List Bool)) (pair (relabelled "  fails.call: A 7, A3 6, only in A 1, only in A3 0\n") (map noNewItem (texts ["  fails.call: A3 7, B 6, only in A3 1, only in B 0\n", "  fails.call: A3 7, B 6, only in A3 1, only in B 0\n  returns.call: A3 7, B 7, only in A3 1, only in B 1\n", ""]))) (pair "  fails.call: A3 7, B 6, only in A3 1, only in B 0\n" (flags [true, false, false])) := refl

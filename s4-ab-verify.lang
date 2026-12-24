@@ -1,0 +1,137 @@
+-- Check the published development records in a checkout with no raw model runs.
+import "s4-e-session.lang" (WorkPath, readText, told, finish, failed, onInt)
+import "s4-run-guards.lang" (IssueName)
+
+def BinName : Type 0 := Text
+def ResultLine : Type 0 := Text
+def RunLog : Type 0 := Text
+def RustProgram : Type 0 := Text
+def SavedText : Type 0 := Text
+-- The four outcomes present in these records. A failed build differs from a missing check.
+def Observation : Type 0 := Sum (Sum Unit Unit) (Sum Unit Unit)
+def detected : Observation := inl (inl unit)
+def unchanged : Observation := inl (inr unit)
+def buildError : Observation := inr (inl unit)
+def noCheck : Observation := inr (inr unit)
+def Run : Type 0 := Prod IssueName (Prod BinName Observation)
+def runOf : IssueName -> BinName -> Observation -> Run := fun (n : IssueName) (b : BinName) (o : Observation) => pair n (pair b o)
+
+def choose : Observation -> Text -> Text -> Text -> Text -> Text := fun (o : Observation) (d u b n : Text) => either (either (fun (_ : Unit) => d) (fun (_ : Unit) => u)) (either (fun (_ : Unit) => b) (fun (_ : Unit) => n)) o
+def columns : Observation -> Text := fun (o : Observation) => choose o "fail\tpass\tuseful\tchecks 1" "pass\tpass\ttrue, does not detect\tchecks 1" "not evaluable\tnot evaluable\tnot evaluable\tchecks 1" "not evaluable\tnot evaluable\tnot evaluable\tchecks 0"
+def missingCheck : Text := "no check: no header entry gives a check for this law"
+def begins : Text -> Text -> Bool := fun (prefix s : Text) => option false (fun (i : Nat) => intEq (natToInt i) 0) (textFind prefix s)
+def firstLine : Text -> Text := fun (s : Text) => option "" (fun (l : Text) => l) (listGet (textLines s) 0)
+def stepLines : RunLog -> List Text := fun (log : RunLog) => filter (fun (l : Text) => boolOr (begins "PARENT " l) (begins "FIX " l)) (textLines log)
+def traceFor : Observation -> Text := fun (o : Observation) => choose o "PARENT exit 1\nFIX exit 0" "PARENT exit 0\nFIX exit 0" "PARENT build exit 101\nFIX build exit 101" ""
+def traceMatches : Observation -> ResultLine -> RunLog -> Bool := fun (o : Observation) (row : ResultLine) (log : RunLog) =>
+  boolIf (textEq (traceFor o) "")
+    (textEq log "{row}\n\n{missingCheck}\n")
+    (boolAnd (begins "{row}\n\nPARENT " log) (textEq (textJoin "\n" (stepLines log)) (traceFor o)))
+def rowMatches : Run -> ResultLine -> Bool := fun (r : Run) (row : ResultLine) =>
+  boolIf (textEq (first (second r)) "kab3_e1_f0")
+    (textEq row "{first r}\tkab3_e1_f0\t{columns detected}\tpositive control")
+    (begins "{first r}\t{first (second r)}\t{columns (second (second r))}\tline " row)
+def matchesLog : Run -> ResultLine -> RunLog -> Bool := fun (r : Run) (row : ResultLine) (log : RunLog) =>
+  boolAnd (rowMatches r row) (traceMatches (second (second r)) row log)
+def matchesCache : ResultLine -> RustProgram -> SavedText -> Bool := fun (row : ResultLine) (program : RustProgram) (saved : SavedText) => textEq saved "{row}\n{program}"
+
+def exampleRow : ResultLine := "x\tab3_0\tfail\tpass\tuseful\tchecks 1\tline 2 returns"
+def exampleLog : RunLog := "{exampleRow}\n\nPARENT exit 1\noutput\n\nFIX exit 0\noutput\n"
+def exampleRun : Run := runOf "x" "ab3_0" detected
+def sampleLogs : List RunLog := [exampleLog, textReplace "exit 1" "exit 0" exampleLog, textReplace "FIX exit 0" "FIX exit 1" exampleLog, textReplace "useful" "unknown" exampleLog, "{exampleLog}\nFIX exit 0\n", ""]
+def lawLog : Path (Prod (List Bool) (List Bool))
+  (pair (map (matchesLog exampleRun exampleRow) sampleLogs)
+    (map (fun (r : Run) => matchesLog r exampleRow exampleLog) [runOf "y" "ab3_0" detected, runOf "x" "ab3_1" detected, runOf "x" "ab3_0" unchanged, runOf "x" "ab3_0" buildError, runOf "x" "ab3_0" noCheck]))
+  (pair [true, false, false, false, false, false] [false, false, false, false, false]) := refl
+def lawCache : Path (List Bool)
+  (map (matchesCache exampleRow "a\nb\n") ["{exampleRow}\na\nb\n", "{exampleRow}\na\nb", "{exampleRow}\na\nc\n", "x\na\nb\n", ""])
+  [true, false, false, false, false] := refl
+
+def exampleControl : ResultLine := "x\tkab3_e1_f0\tfail\tpass\tuseful\tchecks 1\tpositive control"
+def controlLogs : List ResultLine := [exampleControl, textReplace "positive control" "line 1" exampleControl]
+def lawControl : Path (List Bool)
+  (map (fun (row : ResultLine) => matchesLog (runOf "x" "kab3_e1_f0" detected) row (textReplace exampleRow row exampleLog)) controlLogs)
+  [true, false] := refl
+
+def IssuePlan : Type 0 := Prod IssueName (List Observation)
+def SummaryRow : Type 0 := Text
+def Arm : Type 0 := Sum Unit Unit
+def a3 : Arm := inl unit
+def b : Arm := inr unit
+def fromB : Arm -> Bool := either (fun (_ : Unit) => false) (fun (_ : Unit) => true)
+def wkt : IssueName := "georust-wkt-169"
+def copied : Text := "same laws as A3, not built again"
+def countOf : List Observation -> Text := fun (xs : List Observation) => intToText (natToInt (listLen xs))
+def isDetected : Observation -> Bool := either (either (fun (_ : Unit) => true) (fun (_ : Unit) => false)) (fun (_ : Sum Unit Unit) => false)
+def isUnchanged : Observation -> Bool := either (either (fun (_ : Unit) => false) (fun (_ : Unit) => true)) (fun (_ : Sum Unit Unit) => false)
+def unmeasured : Observation -> Bool := either (fun (_ : Sum Unit Unit) => false) (fun (_ : Sum Unit Unit) => true)
+def summary : Arm -> IssuePlan -> SummaryRow := fun (a : Arm) (p : IssuePlan) =>
+  boolIf (boolAnd (fromB a) (textEq (first p) wkt))
+    "| {wkt} | - | - | - | - | - | - | - | not run |\n"
+    "| {first p} | {countOf (second p)} | {countOf (filter isDetected (second p))} | {countOf (filter isUnchanged (second p))} | 0 | {countOf (filter unmeasured (second p))} | 0 | 0 | {boolIf (fromB a) copied "built in this arm"} |\n"
+def examplePlan : IssuePlan := pair "x" [detected, unchanged, buildError, noCheck]
+def lawSummary : Path (Prod SummaryRow (Prod SummaryRow SummaryRow))
+  (pair (summary a3 examplePlan) (pair (summary b examplePlan) (summary b (pair "georust-wkt-169" [detected]))))
+  (pair "| x | 4 | 1 | 1 | 0 | 2 | 0 | 0 | built in this arm |\n"
+    (pair "| x | 4 | 1 | 1 | 0 | 2 | 0 | 0 | same laws as A3, not built again |\n" "| georust-wkt-169 | - | - | - | - | - | - | - | not run |\n")) := refl
+
+-- The plan names the archived files. File paths never come from table cells.
+def ron : IssueName := "ron-rs-ron-599"
+def decimal : IssueName := "paupino-rust-decimal-829"
+def xml : IssueName := "tafia-quick-xml-1074"
+def geo : IssueName := "georust-geo-1605"
+def image : IssueName := "image-rs-image-2693"
+def plans : List IssuePlan := [
+  pair ron [detected], pair decimal [buildError, detected],
+  pair xml [noCheck, buildError, noCheck, noCheck], pair geo [detected],
+  pair image [unchanged, detected], pair wkt [buildError, detected, detected]]
+def noRuns : List Run := nil
+def numbered : IssuePlan -> List Run := fun (p : IssuePlan) =>
+  fold (fun (o : Observation) (rest : Int -> List Run) (i : Int) => cons (runOf (first p) "ab3_{intToText i}" o) (rest (intAdd i 1))) (fun (_ : Int) => noRuns) (second p) 0
+def lawBins : Path (List Run) (numbered examplePlan)
+  [runOf "x" "ab3_0" detected, runOf "x" "ab3_1" unchanged, runOf "x" "ab3_2" buildError, runOf "x" "ab3_3" noCheck] := refl
+
+def control : IssueName -> Int -> Run := fun (n : IssueName) (i : Int) => runOf n "k2_e{intToText i}_f0" detected
+def controls : List Run := [control decimal 1, control decimal 2, control decimal 3, control decimal 4, control decimal 5,
+  control ron 1, control xml 1, control image 1, control wkt 1, control wkt 2, control wkt 3, control geo 1]
+def additions : IssueName -> List Run := fun (n : IssueName) =>
+  boolIf (textEq n geo) [runOf n "n2_0" buildError]
+    (boolIf (boolOr (textEq n ron) (textEq n image)) [runOf n "n2_0" detected] noRuns)
+
+def folderA2 : WorkPath := "evidence/s2/arm-a2/useful"
+def folderA3 : WorkPath := "evidence/s2/arm-a3/useful"
+def folderB : WorkPath := "evidence/s2/arm-b/useful"
+def expect : WorkPath -> Text -> Script ExitCode -> Script ExitCode := fun (file : WorkPath) (expected : Text) (next : Script ExitCode) =>
+  readText file (fun (actual : Text) => boolIf (textEq actual expected) next (failed "Unexpected contents in {file}"))
+def stem : Run -> Text := fun (r : Run) => "{first r}.{first (second r)}"
+def checkProgram : Run -> ResultLine -> Script ExitCode -> Script ExitCode := fun (r : Run) (row : ResultLine) (next : Script ExitCode) =>
+  readText "{folderA3}/dry/{stem r}.rs.txt" (fun (program : RustProgram) =>
+    boolIf (textEq (traceFor (second (second r))) "")
+      (boolIf (textEq program "// {missingCheck}\n") next (failed "Missing check mismatch for {stem r}"))
+      (readText "{folderA3}/saved/{stem r}.rs.txt" (fun (saved : SavedText) =>
+        boolIf (boolAnd (boolNot (textEq program "")) (matchesCache row program saved)) next (failed "Saved row or program mismatch for {stem r}"))))
+def TableText : Type 0 := Text
+def WithTable : Type 0 := TableText -> Script ExitCode
+def addRun : WorkPath -> Run -> WithTable -> WithTable := fun (dir : WorkPath) (r : Run) (rest : WithTable) (rows : TableText) =>
+  readText "{dir}/{stem r}.txt" (fun (log : RunLog) =>
+    boolIf (matchesLog r (firstLine log) log)
+      (boolIf (textEq dir folderA3) (checkProgram r (firstLine log)) (fun (k : Script ExitCode) => k) (rest "{rows}{firstLine log}\n"))
+      (failed "Unexpected result in {dir}/{stem r}.txt"))
+def compareTable : WorkPath -> Text -> List Run -> WithTable -> Script ExitCode := fun (dir : WorkPath) (name : Text) (runs : List Run) (k : WithTable) =>
+  fold (addRun dir) (fun (rows : TableText) => expect "{dir}/TABLE-{name}.tsv" rows (k rows)) runs ""
+def checkB : IssueName -> TableText -> Script ExitCode -> Script ExitCode := fun (n : IssueName) (rows : TableText) (next : Script ExitCode) =>
+  boolIf (textEq n wkt) next (expect "{folderB}/TABLE-{n}.tsv" "{copied}\n{rows}" next)
+def checkIssue : IssuePlan -> Script ExitCode -> Script ExitCode := fun (p : IssuePlan) (next : Script ExitCode) =>
+  compareTable folderA2 "new-{first p}" (additions (first p)) (fun (_ : TableText) =>
+    compareTable folderA3 "control-{first p}" [runOf (first p) "kab3_e1_f0" detected] (fun (_ : TableText) =>
+      compareTable folderA3 (first p) (numbered p) (fun (rows : TableText) =>
+        checkB (first p) rows (expect "{folderA3}/ROW-{first p}.md" (summary a3 p) (expect "{folderB}/ROW-{first p}.md" (summary b p) next)))))
+def checkSummary : Arm -> WorkPath -> Script ExitCode -> Script ExitCode := fun (a : Arm) (dir : WorkPath) (next : Script ExitCode) =>
+  readText "{dir}/USEFUL.md" (fun (doc : Text) =>
+    boolIf (textEq (textJoin "\n" (filter (begins "| ") (textLines doc)))
+      "| issue | laws | useful | true, does not detect | wrong or not adopted | not evaluable | time limit | build stopped | source |\n{textTrim (textJoin "" (map (summary a) plans))}")
+      next (failed "Summary mismatch in {dir}/USEFUL.md"))
+def verify : Entry := entryOf 64000000 0
+  (compareTable folderA2 "control" controls (fun (_ : TableText) =>
+    fold checkIssue (checkSummary a3 folderA3 (checkSummary b folderB
+      (told "Verified 15 A2 and 19 A3 records, 16 saved programs and five Arm B copies." finish))) plans)) onInt

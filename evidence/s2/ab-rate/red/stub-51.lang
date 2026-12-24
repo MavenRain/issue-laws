@@ -1,0 +1,44 @@
+-- issue-laws S4: does `taskpolicy -m` stop a program that uses more memory than the limit, and does the limit reach a child? No build and no model.
+-- Entry: test (four steps, each with a time limit of 30 s). Record: evidence/s2/ab-rate/limit.txt. Exit 0 only when all four steps are as wanted.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, utf8)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work)
+import "/Users/oobi/Documents/issue-laws-work/s3-adapter.lang" (ExitNo, SignalNo)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+
+-- 1. The end of a step, and the wanted end. A fault (time limit, cannot start, full output) is never as wanted.
+-- "Must stop" is a signal, or an exit that is not zero: `time` can report the signal of its child as its own exit code. Read the saved stderr text for the cause.
+def Fault : Type 0 := Text
+def Seen : Type 0 := Sum ExitNo (Sum SignalNo Fault)
+def exitSeen : ExitNo -> Seen := fun (n : ExitNo) => inl n
+def signalSeen : SignalNo -> Seen := fun (n : SignalNo) => inr (inl n)
+def faultSeen : Fault -> Seen := fun (t : Fault) => inr (inr t)
+def Wanted : Type 0 := Sum Unit Unit
+def mustExitZero : Wanted := inl unit
+def mustStop : Wanted := inr unit
+def Verdict : Type 0 := Bool
+def verdicts : List Verdict -> List Verdict := fun (xs : List Verdict) => xs
+def Judged : Type 0 := Prod Wanted Seen
+def judged : List Judged -> List Judged := fun (xs : List Judged) => xs
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def asWanted : Judged -> Verdict := fun (j : Judged) => either (fun (_ : Unit) => either isZero (fun (_ : Sum SignalNo Fault) => false) (second j)) (fun (_ : Unit) => either (fun (n : ExitNo) => boolNot (isZero n)) (fun (r : Sum SignalNo Fault) => either (fun (_ : SignalNo) => true) (fun (_ : Fault) => false) r) (second j)) (first j)
+def lawWanted : Path (List Verdict) (map asWanted (judged [pair mustExitZero (exitSeen 0), pair mustExitZero (exitSeen 1), pair mustExitZero (signalSeen 9), pair mustExitZero (faultSeen "time limit"), pair mustStop (exitSeen 0), pair mustStop (exitSeen 1), pair mustStop (signalSeen 9), pair mustStop (faultSeen "time limit")])) (verdicts [true, false, false, false, false, true, true, false]) := refl
+def SeenText : Type 0 := Text
+def seenTexts : List SeenText -> List SeenText := fun (xs : List SeenText) => xs
+def seenList : List Seen -> List Seen := fun (xs : List Seen) => xs
+def seenText : Seen -> SeenText := fun (_ : Seen) => "exit 0"
+def lawSeenText : Path (List SeenText) (map seenText (seenList [exitSeen 0, signalSeen 9, faultSeen "time limit"])) (seenTexts ["exit 0", "signal 9", "time limit"]) := refl
+
+-- 2. The four steps. `dd` uses one block of 200 MiB.
+def StepName : Type 0 := Text
+def LimitStep : Type 0 := Prod StepName (Prod Wanted Command)
+def stepsOf : List LimitStep -> List LimitStep := fun (xs : List LimitStep) => xs
+def limitStep : StepName -> Wanted -> Command -> LimitStep := fun (n : StepName) (w : Wanted) (c : Command) => pair n (pair w c)
+def dd : Command := command ["/bin/dd", "if=/dev/zero", "of=/dev/null", "bs=200m", "count=1"]
+def limitedTo : Text -> Command -> Command := fun (mib : Text) (c : Command) => listAppend (command ["/usr/sbin/taskpolicy", "-m", mib]) c
+def steps : List LimitStep := stepsOf [limitStep "a" mustExitZero dd, limitStep "b" mustExitZero (limitedTo "400" dd), limitStep "c" mustStop (limitedTo "64" dd), limitStep "d" mustStop (limitedTo "64" (listAppend (command ["/usr/bin/time", "-p"]) dd))]
+
+-- 3. The run. All results are saved, then the entry ends.
+def withSeen : Command -> (Seen -> Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Seen -> Text -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => k (exitSeen code) "{utf8 out}{utf8 err}") (fun (n : Nat) (out err : Bytes) => k (signalSeen n) "{utf8 out}{utf8 err}") (fun (_ : FsErr) => k (faultSeen "cannot start") "") (fun (out err : Bytes) => k (faultSeen "time limit") "{utf8 out}{utf8 err}") (k (faultSeen "over the output cap") "") r)) (cmdSpec (map textToBytes c) (durationOf 30000000000) 20000 20000)
+def verdictText : Verdict -> Text := fun (v : Verdict) => boolIf v "as wanted" "NOT as wanted"
+def allEnd : Text -> List Verdict -> Script ExitCode := fun (record : Text) (vs : List Verdict) => save "{work}/evidence/s2/ab-rate/limit.txt" record (told record (boolIf (isZero (listLen (filter boolNot vs))) (told "LIMIT TEST: all four as wanted" (ended (exitCodeOf 0))) (failed "LIMIT TEST: not all four as wanted")))
+def test : Entry := entryOf 64000000 0 (makeDir "{work}/evidence/s2/ab-rate" (fold (fun (s : LimitStep) (rest : Text -> List Verdict -> Script ExitCode) (record : Text) (vs : List Verdict) => withSeen (second (second s)) (fun (e : Seen) (t : Text) => rest "{record}({first s}) {textJoin " " (second (second s))}\n{seenText e} : {verdictText (asWanted (pair (first (second s)) e))}\n{t}\n" (cons (asWanted (pair (first (second s)) e)) vs))) allEnd steps "" (verdicts nil))) onInt

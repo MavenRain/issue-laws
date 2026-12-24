@@ -1,0 +1,20 @@
+-- issue-laws S4, arms A3 and B: the state before the useful rate. Read-only: no build, no model run, no delete.
+-- Entries: look (disk, load, the run of wkt, the lock, the harness, how a failed build looks), sizes (the largest build directories, one file in evidence/s2/ab-rate/).
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, utf8)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, withLong, shown)
+import "s4-run-guards.lang" (gitAt, lockQuery)
+
+def documents : Text := "/Users/oobi/Documents"
+def wktRun : Text := "{work}/out/s4-b/georust-wkt-169"
+def done : Script ExitCode := ended (exitCodeOf 0)
+
+-- The records of arm C (model laws only, no control): the lines that say how a build ended.
+def buildLines : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => withLong (command ["/usr/bin/find", "{work}/evidence/s2/arm-c/useful", "-name", "*.c3_*.txt"]) (fun (_ : Nat) (files _ : Text) => shown (listAppend (command ["/usr/bin/jq", "-R", "-r", "-n", "limit(30; inputs | select(test(\"build exit|^error|signal|could not compile\")) | .[0:170])"]) (filter (fun (f : Text) => boolNot (textEq f "")) (textLines files))) next)
+
+def showLock : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => withLong (lockQuery work) (fun (code : Nat) (path err : Text) => boolIf (intEq (natToInt code) 0) (shown (command ["/bin/ls", "-laT", textTrim path]) next) (failed "Cannot locate the issue-laws index lock: {err}"))
+def look : Entry := entryOf 64000000 0 (shown (command ["/bin/df", "-g", work]) (shown (command ["/usr/bin/uptime"]) (shown (command ["/bin/ls", "-laT", wktRun]) (shown (command ["/bin/ls", "-laT", "{work}/out/s4-b"]) (showLock (shown (gitAt work (command ["log", "-1", "--format=%h %ad %s"])) (shown (gitAt work (command ["diff", "--name-only", "--", "."])) (shown (command ["/bin/cat", "{work}/harness/issue_harness/src/lib.rs"]) (shown (command ["/Users/oobi/.local/bin/diskfree", "--help"]) (buildLines done)))))))))) onInt
+
+-- 900 s for the sizes: the walk is long.
+def withWalk : Command -> (Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Text -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (_ : Nat) (out _ : Bytes) => k (utf8 out)) (fun (_ : Nat) (_ _ : Bytes) => failed "killed by a signal") (fun (_ : FsErr) => failed "cannot start") (fun (_ _ : Bytes) => failed "timed out after 900 s") (failed "over the output cap") r)) (cmdSpec (map textToBytes c) (durationOf 900000000000) 4000000 4000000)
+def sizesFile : Text := "{work}/evidence/s2/ab-rate/sizes.txt"
+def sizes : Entry := entryOf 64000000 0 (makeDir "{work}/evidence/s2/ab-rate" (withWalk (command ["/usr/bin/find", documents, "-maxdepth", "4", "-type", "d", "(", "-name", "target", "-o", "-name", ".lake", "-o", "-name", "node_modules", "-o", "-name", "cargo-home", ")", "-prune", "-exec", "/usr/bin/du", "-sk", "\{}", "+"]) (fun (out : Text) => save sizesFile out (shown (command ["/usr/bin/jq", "-R", "-r", "-s", "split(\"\\n\") | map(select(length > 0) | split(\"\\t\") | [(.[0] | tonumber / 1048576 * 10 | round / 10), .[1]]) | sort_by(-.[0]) | .[0:24][] | \"\\(.[0]) GiB  \\(.[1])\"", sizesFile]) done)))) onInt

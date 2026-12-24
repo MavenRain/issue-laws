@@ -1,0 +1,18 @@
+The rustc wrapper with cargocho and with a real rustc, 2026-12-24. No cargo build was started for these tests.
+
+1. Do RUSTC_WRAPPER and RUSTC reach cargo? `s4-b4-wrapper-probe.lang probe`: the command of `buildCommand` for ron-rs-ron-599 harness-fix, with a bin that does not exist.
+(absent wrapper file) exit 101
+error: could not execute process `/Users/oobi/Documents/issue-laws-work/out/s4-rustc-limit/absent-wrapper-probe /Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc -vV` (never executed)
+(rustc-limit-64) exit 101, error: no bin target named `no-such-bin-wrapper-probe`. `rustc -vV` needs less than 64 MiB, so this run does not show the limit.
+(rustc-limit-4096) exit 101, the same error.
+RESULT: cargo starts WRAPPER REAL-RUSTC. Both variables arrive.
+
+2. Does the limit stop a real rustc? `s4-b4-real-rustc.lang probe SOURCE OUTDIR`, `--emit metadata`, no cargo, no link step. The source has two lines:
+//! rustc must evaluate this static, so it needs more than 200 MiB of memory.
+pub static BIG: [u8; 209_715_200] = [1; 209_715_200];
+(rustc-limit-64) exit 137, stderr: rustc-limit: rustc was stopped (signal: 9)
+(rustc-limit-4096) exit 0, no output
+RESULT: the limit stops a real rustc.
+
+NOT SEEN: the output of cargocho when the limit stops rustc during a build. `buildEndOf` counts a non-zero exit with no rustc error as "build stopped". No build of A3 had this end.
+The text above was copied by hand from the output of the two scripts. Run them again to compare.

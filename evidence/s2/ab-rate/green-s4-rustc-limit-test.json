@@ -1,0 +1,2 @@
+exit 0
+{"schema":"errand-check-v1","ok":true,"counts":{"parsed":1232,"typed":1232,"laws":0,"domain":{"defs":93,"laws":0}},"entries":[{"kind":"entry","name":"test","budget":256000000,"cleanup":0,"statecap":null,"peak":828208258},{"kind":"entry","name":"loud","budget":0,"cleanup":0,"statecap":null,"peak":572208258},{"kind":"entry","name":"tooLoud","budget":0,"cleanup":0,"statecap":null,"peak":572208258},{"kind":"entry","name":"late","budget":0,"cleanup":0,"statecap":null,"peak":572208258}],"diagnostics":[]}

@@ -1,0 +1,11 @@
+tafia-quick-xml-1074	ab3_1	not evaluable	not evaluable	not evaluable	checks 1	line 3 fails:"Text::from(\"café\").trimmed","" (kept by A and A2)
+
+PARENT build exit 101
+E src/bin/ab3_1.rs:10:37  E0277  the trait bound `Cow<'_, str>: Failing` is not satisfied
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/ab3_1.rs:10:37  E0277  the trait bound `Cow<'_, str>: Failing` is not satisfied
+FAIL build: 1 error, 0 warnings
+

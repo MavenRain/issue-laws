@@ -1,0 +1,15 @@
+tafia-quick-xml-1074	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+PARENT exit 1
+ready
+case: Broken
+
+thread 'main' (69920835) panicked at /Users/oobi/Documents/issue-laws-work/crates/tafia-quick-xml-1074/parent/src/de/mod.rs:2228:55:
+end byte index 4 is not a char boundary; it is inside 'é' (bytes 3..5 of string)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+FIX exit 0
+ready
+case: Holds
+

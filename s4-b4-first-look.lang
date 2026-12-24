@@ -1,0 +1,11 @@
+-- issue-laws S4 arm B resume 4: read-only look after the first real builds (ron-rs-ron-599). It writes nothing.
+-- Entry: look. Disk, size of the two target directories, the saved results with their times, and the dependency files that are newer than the wrapper probe (empty = cargo did not build the dependencies again).
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, ended, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, shown)
+
+def FilePath : Type 0 := Text
+def harness : FilePath := "{work}/crates/ron-rs-ron-599"
+def useful : FilePath := "{work}/evidence/s2/arm-a3/useful"
+def probeFile : FilePath := "{work}/s4-b4-real-rustc.lang"
+def newer : Command := command ["/usr/bin/find", "{harness}/harness-parent/target", "{harness}/harness-fix/target", "-type", "f", "-newer", probeFile, "(", "-name", "*.rlib", "-o", "-name", "*.rmeta", "-o", "-perm", "+111", ")", "-exec", "/usr/bin/stat", "-f", "%Sm %z %N", "-t", "%H:%M:%S", "\{}", "+"]
+def look : Entry := entryOf 64000000 0 (shown (command ["/bin/df", "-g", "/Users/oobi/Documents"]) (shown (command ["/usr/bin/uptime"]) (shown (command ["/usr/bin/du", "-sm", "{harness}/harness-parent/target", "{harness}/harness-fix/target"]) (shown (command ["/usr/bin/find", useful, "-type", "f", "-newer", probeFile, "-exec", "/usr/bin/stat", "-f", "%Sm %z %N", "-t", "%H:%M:%S", "\{}", "+"]) (shown (command ["/usr/bin/find", "{useful}/saved", "-name", "*.rs.txt", "-exec", "/usr/bin/head", "-n", "1", "\{}", ";"]) (shown newer (ended (exitCodeOf 0)))))))) onInt

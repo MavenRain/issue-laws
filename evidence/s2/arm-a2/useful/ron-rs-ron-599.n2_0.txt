@@ -1,0 +1,15 @@
+ron-rs-ron-599	n2_0	fail	pass	useful	checks 1	line 21 returns:"ron::from_str::<u32>","\"0xAu32\"","Ok(10)"
+
+PARENT exit 1
+ready
+left: Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })
+right: Ok(10)
+case: Broken
+
+
+FIX exit 0
+ready
+left: Ok(10)
+right: Ok(10)
+case: Holds
+

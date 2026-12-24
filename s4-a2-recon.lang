@@ -1,0 +1,19 @@
+-- issue-laws S2 step 4, A2 recon: read-only. It lists the work directory and prints the saved arm A outputs.
+def StepName : Type 0 := Text
+def Command : Type 0 := List Bytes
+def Step : Type 0 := Prod StepName Command
+def texts : List Text -> List Text := fun (xs : List Text) => xs
+def steps : List Step -> List Step := fun (xs : List Step) => xs
+def command : List Text -> Command := fun (xs : List Text) => map textToBytes xs
+
+def work : Text := "/Users/oobi/Documents/issue-laws-work"
+def printAll : Text -> Command := fun (name : Text) => command ["/usr/bin/find", "{work}/out/s4-a", "{work}/out/s4-a-run2", "-name", name, "-print", "-exec", "/bin/cat", "\{}", ";"]
+def plan : List Step := steps [pair "list" (command ["/bin/ls", "-l", work]), pair "arms" (command ["/usr/bin/find", "{work}/out/s4-a", "{work}/out/s4-a-run2", "{work}/evidence/s2/arm-a", "-print"]), pair "model" (printAll "model.json"), pair "reports" (printAll "report.txt"), pair "load" (command ["/usr/bin/uptime"])]
+
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def say : Text -> Script Unit := fun (s : Text) => scriptBind (Result StdioErr Unit) Unit (writeStdout (textToBytes (textConcat s "\n"))) (fun (_ : Result StdioErr Unit) => scriptPure Unit unit)
+def utf8 : Bytes -> Text := fun (b : Bytes) => option "(not UTF-8)" (fun (t : Text) => t) (bytesToText b)
+def ended : StepName -> ProcResult -> Script Unit := fun (n : StepName) (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => say "== {n}: exit {intToText (natToInt code)}\n{utf8 out}{utf8 err}") (fun (_ : Nat) (_ _ : Bytes) => say "== {n}: SIGNAL") (fun (_ : FsErr) => say "== {n}: NOT STARTED") (fun (_ _ : Bytes) => say "== {n}: TIMED OUT") (say "== {n}: OVER CAP") r
+def runStep : Step -> Script Unit := fun (s : Step) => option (say "== {first s}: BAD COMMAND") (fun (sp : CmdSpec) => scriptBind ProcResult Unit (procRun sp b"") (ended (first s))) (cmdSpec (second s) (durationOf 30000000000) 200000 20000)
+def runSteps : List Step -> Script Unit := fun (xs : List Step) => fold (fun (s : Step) (rest : Script Unit) => scriptBind Unit Unit (runStep s) (fun (_ : Unit) => rest)) (scriptPure Unit unit) xs
+def main : Entry := entryOf 4000000 0 (scriptBind Unit ExitCode (runSteps plan) (fun (_ : Unit) => scriptPure ExitCode (exitCodeOf 0))) onInt

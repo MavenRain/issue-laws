@@ -1,0 +1,13 @@
+-- issue-laws S4 arm B resume 4: is a REAL rustc stopped by the wrapper? The wrapper test stopped only dd.
+-- Entry: probe SOURCE OUTDIR. The source has a static of 200 MiB. Correct: 64 gives exit 137 and "rustc was stopped", 4096 gives exit 0. No cargo, no link step.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, shown)
+
+def WrapperName : Type 0 := Text
+def SourcePath : Type 0 := Text
+def OutDir : Type 0 := Text
+def rustcBelow : WrapperName -> SourcePath -> OutDir -> Command := fun (w : WrapperName) (src : SourcePath) (dir : OutDir) => command ["{work}/out/s4-rustc-limit/{w}", "/Users/oobi/.rustup/toolchains/nightly-aarch64-apple-darwin/bin/rustc", "--edition", "2021", "--crate-type", "lib", "--emit", "metadata", "--out-dir", dir, src]
+def both : SourcePath -> OutDir -> Script ExitCode := fun (src : SourcePath) (dir : OutDir) => shown (rustcBelow "rustc-limit-64" src dir) (shown (rustcBelow "rustc-limit-4096" src dir) (ended (exitCodeOf 0)))
+def usage : Script ExitCode := failed "usage: probe SOURCE OUTDIR"
+def argText : List Bytes -> Nat -> Option Text := fun (args : List Bytes) (n : Nat) => bind (listGet args n) (fun (b : Bytes) => bytesToText b)
+def probe : Entry := entryOf 64000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option usage (fun (src : SourcePath) => option usage (fun (dir : OutDir) => both src dir) (argText args 1)) (argText args 0))) onInt

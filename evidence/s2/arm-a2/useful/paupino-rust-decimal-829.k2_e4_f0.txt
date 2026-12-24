@@ -1,0 +1,39 @@
+paupino-rust-decimal-829	k2_e4_f0	fail	pass	useful	checks 1	line 0 returns:"Decimal::from_str(\"1.0000000596046447753906250001\").unwrap().to_f32","","Some(1.0000001)"
+
+PARENT exit 1
+ready
+left: Some(1.0)
+right: Some(1.0000001)
+case: Broken
+ready
+left: Some(1.0)
+right: Some(1.0000001)
+case: Broken
+ready
+left: Some(1.0)
+right: Some(1.0000001)
+case: Broken
+ready
+left: Some(1.0)
+right: Some(1.0000001)
+case: Broken
+
+
+FIX exit 0
+ready
+left: Some(1.0000001)
+right: Some(1.0000001)
+case: Holds
+ready
+left: Some(1.0000001)
+right: Some(1.0000001)
+case: Holds
+ready
+left: Some(1.0000001)
+right: Some(1.0000001)
+case: Holds
+ready
+left: Some(1.0000001)
+right: Some(1.0000001)
+case: Holds
+

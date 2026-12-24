@@ -1,0 +1,15 @@
+image-rs-image-2693	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+PARENT exit 1
+ready
+left: None
+right: Some(Png)
+case: Broken
+
+
+FIX exit 0
+ready
+left: Some(Png)
+right: Some(Png)
+case: Holds
+

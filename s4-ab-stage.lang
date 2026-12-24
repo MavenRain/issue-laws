@@ -1,0 +1,9 @@
+-- issue-laws S4, arms A3 and B: show the limit test and the value of memoryLimit, then stage the files of this step by name. No commit, no push, no delete.
+-- Entry: stage. It stops if the wkt run directory exists or if git cannot get its lock.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, ended, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, shown)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (mustPass)
+
+def gitIn : Command := command ["/usr/bin/git", "-C", work]
+def stepFiles : Command := command ["s4-run-guards.lang", "s4-ab-verify.lang", "S2-PROMPT.md", "S4-B-RESUME5-PROMPT.md", "s4-b4-wrapper-probe.lang", "s4-b4-real-rustc.lang", "s4-b4-first-look.lang", "s4-b4-result.lang", "evidence/s2/arm-a3/MARKS.md", "evidence/s2/arm-b/useful", "S4-B-RESUME2-PROMPT.md", "S4-B-RESUME3-PROMPT.md", "S4-B-RESUME4-PROMPT.md", "HANDOFF-S4-RUSTC-WRAPPER.md", "HANDOFF-S4-AB-RATE.md", "HANDOFF-S4-AB-RATE-B9.md", "s4-rustc-limit.lang", "s4-rustc-limit-test.lang", "s4-rustc-limit-build.lang","s4-ab-rate.lang", "s4-ab-rate-gate.lang", "s4-ab-limit.lang", "s4-ab-status.lang", "s4-ab-stage.lang", "s4-b-run.lang", "s4-b-run-laws.lang", "evidence/s2/ab-rate", "evidence/s2/arm-a3/useful", "evidence/s2/arm-b/MARKS.md"]
+def stage : Entry := entryOf 64000000 0 (mustPass (command ["/bin/test", "!", "-e", "{work}/out/s4-b/georust-wkt-169"]) (shown (command ["/bin/cat", "{work}/evidence/s2/ab-rate/limit.txt"]) (shown (command ["/usr/bin/jq", "-R", "-r", "select(startswith(\"def memoryLimit\")) | .[0:120]", "{work}/s4-ab-rate.lang"]) (mustPass (listAppend gitIn (listAppend (command ["add", "--"]) stepFiles)) (shown (listAppend gitIn (command ["--no-optional-locks", "diff", "--name-only", "--", "."])) (shown (listAppend gitIn (listAppend (command ["--no-optional-locks", "diff", "--cached", "--shortstat", "--"]) stepFiles)) (ended (exitCodeOf 0)))))))) onInt

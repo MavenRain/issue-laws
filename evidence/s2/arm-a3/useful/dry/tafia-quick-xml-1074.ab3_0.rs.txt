@@ -1,0 +1,1 @@
+// no check: no header entry gives a check for this law

@@ -1,0 +1,37 @@
+-- Decisions shared by the replay, measurement and status commands.
+import "s4-e-session.lang" (WorkPath, Command, command)
+
+def ExitNo : Type 0 := Nat
+def ExpectedExit : Type 0 := Sum Unit Unit
+def success : ExpectedExit := inl unit
+def missing : ExpectedExit := inr unit
+def acceptsExit : ExpectedExit -> ExitNo -> Bool := fun (want : ExpectedExit) (seen : ExitNo) => intEq (natToInt seen) (either (fun (_ : Unit) => 0) (fun (_ : Unit) => 1) want)
+def statuses : List ExitNo := [0, 1, 2, 137]
+def lawExit : Path (Prod (List Bool) (List Bool)) (pair (map (acceptsExit success) statuses) (map (acceptsExit missing) statuses)) (pair [true, false, false, false] [false, true, false, false]) := refl
+
+def IssueName : Type 0 := Text
+def CentiLoad : Type 0 := Int
+def loadLimitFor : IssueName -> CentiLoad := fun (name : IssueName) => boolIf (textEq name "georust-wkt-169") 1000 800
+def lawIssueLoad : Path (List CentiLoad) (map loadLimitFor ["georust-wkt-169", "georust-geo-1605", "georust-wkt-1690", ""]) [1000, 800, 800, 800] := refl
+
+-- Check the run directory before waiting for load. The later mkdir still claims the run.
+def RunDecision : Type 0 := Sum Unit (Sum CentiLoad Unit)
+def alreadyUsed : RunDecision := inl unit
+def waitBelow : CentiLoad -> RunDecision := fun (limit : CentiLoad) => inr (inl limit)
+def probeFailed : RunDecision := inr (inr unit)
+def planRun : IssueName -> ExitNo -> RunDecision := fun (name : IssueName) (code : ExitNo) => boolIf (acceptsExit success code) alreadyUsed (boolIf (acceptsExit missing code) (waitBelow (loadLimitFor name)) probeFailed)
+def lawRunDirectory : Path (Prod (List RunDecision) (List RunDecision)) (pair (map (planRun "georust-wkt-169") statuses) (map (planRun "ron-rs-ron-599") statuses)) (pair [alreadyUsed, waitBelow 1000, probeFailed, probeFailed] [alreadyUsed, waitBelow 800, probeFailed, probeFailed]) := refl
+
+def gitAt : WorkPath -> Command -> Command := fun (root : WorkPath) (args : Command) => listAppend (command ["/usr/bin/git", "--no-optional-locks", "-C", root]) args
+def lockQuery : WorkPath -> Command := fun (root : WorkPath) => gitAt root (command ["rev-parse", "--path-format=absolute", "--git-path", "index.lock"])
+def lawGitRoot : (root : WorkPath) -> Path (Prod Command Command) (pair (lockQuery root) (gitAt root (command ["diff", "--name-only", "--", "."]))) (pair (command ["/usr/bin/git", "--no-optional-locks", "-C", root, "rev-parse", "--path-format=absolute", "--git-path", "index.lock"]) (command ["/usr/bin/git", "--no-optional-locks", "-C", root, "diff", "--name-only", "--", "."])) := fun (root : WorkPath) => refl
+
+-- A failed listing can still return paths. Never hash that partial list or hash stdin.
+def fileList : Text -> List WorkPath := fun (s : Text) => filter (fun (f : WorkPath) => boolNot (textEq f "")) (textLines s)
+def sumCommand : List WorkPath -> Option Command := fun (files : List WorkPath) => bind (listGet files 0) (fun (_ : WorkPath) => some (listAppend (command ["/usr/bin/shasum", "-a", "256"]) files))
+def hashesFor : ExitNo -> Text -> Option Command := fun (code : ExitNo) (s : Text) => boolIf (acceptsExit success code) (sumCommand (fileList s)) none
+def lawHashInputs : Path (Prod (List (Option Command)) (List (Option Command)))
+  (pair (map (fun (code : ExitNo) => hashesFor code "a\nb c\n") statuses)
+        (map (hashesFor 0) ["", "\n", "a\n\nb c", "only"]))
+  (pair [some (command ["/usr/bin/shasum", "-a", "256", "a", "b c"]), none, none, none]
+        [none, none, some (command ["/usr/bin/shasum", "-a", "256", "a", "b c"]), some (command ["/usr/bin/shasum", "-a", "256", "only"])]) := refl
