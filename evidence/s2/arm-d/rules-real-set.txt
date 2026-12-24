@@ -1,0 +1,4 @@
+PASS ring-slot-wrap, iso-week-count, dice-zero-sides: block 2156 bytes
+PASS bitset-mark-past-end, wrap-width-zero, nibble-sum-empty: block 2479 bytes
+PASS queue-parallel-order, matrix-trace-lanes, furlong-rods: block 2843 bytes
+PASS pack-five-bit-colour, limiter-async-feature, calc-lexer-docs: block 2188 bytes

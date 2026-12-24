@@ -1,0 +1,49 @@
+-- issue-laws S4, arm D: the gate of the rules. For each wrong body of s4-d-rules.lang, the law with the given name must be the one that refuses it.
+-- Run with langc run s4-d-gate.lang gate. Each trial edits a private copy.
+-- The final report is written to evidence/s2/arm-d/rules-mutants.txt.
+-- The checker stops at the first law that fails, thus all the laws before the named one accept the wrong body.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (has)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (command, save, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-scratch.lang" (withScratch)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (withLong)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (reading)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-run.lang" (good)
+
+def LawName : Type 0 := Text
+def Label : Type 0 := Text
+def RulesText : Type 0 := Text
+def CheckOutput : Type 0 := Text
+def FolderPath : Type 0 := Text
+def Swap : Type 0 := Prod Text Text
+def swap : Text -> Text -> Swap := fun (right wrong : Text) => pair right wrong
+def Mutant : Type 0 := Prod LawName (Prod Label (List Swap))
+def mutant : LawName -> Label -> List Swap -> Mutant := fun (l : LawName) (t : Label) (ss : List Swap) => pair l (pair t ss)
+def noRules : Option RulesText := none
+def someRules : RulesText -> Option RulesText := fun (t : RulesText) => some t
+
+-- IMPLEMENTATION
+def swapped : RulesText -> Swap -> Option RulesText := fun (t : RulesText) (s : Swap) => boolIf (intEq (natToInt (listLen (textSplit (first s) t))) 2) (someRules (textReplace (first s) (second s) t)) noRules
+def refusedBy : LawName -> CheckOutput -> Bool := fun (l : LawName) (out : CheckOutput) => boolAnd (intEq (natToInt (listLen (textSplit "\"code\":" out))) 2) (has out "\"code\":\"PATH_END\",\"def\":\"{l}\"")
+
+def swaps : List Swap -> List Swap := fun (xs : List Swap) => xs
+def outputs : List CheckOutput -> List CheckOutput := fun (xs : List CheckOutput) => xs
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+def results : List (Option RulesText) -> List (Option RulesText) := fun (xs : List (Option RulesText)) => xs
+
+-- LAW lawGate A swap applies only when its old text is there exactly one time. A refusal counts only when there is one fault, it is an open path, and its law is the named one.
+def lawGate : Path (Prod (List (Option RulesText)) (List Bool)) (pair (map (swapped "a b a c") (swaps [swap "b" "x", swap "a" "x", swap "z" "x"])) (map (refusedBy "lawA") (outputs ["\{\"ok\":false,\"diagnostics\":[\{\"code\":\"PATH_END\",\"def\":\"lawA\"}]}", "\{\"ok\":false,\"diagnostics\":[\{\"code\":\"PATH_END\",\"def\":\"lawAB\"}]}", "\{\"ok\":false,\"diagnostics\":[\{\"code\":\"TYPE_MISMATCH\",\"def\":\"lawA\"}]}", "\{\"ok\":false,\"diagnostics\":[\{\"code\":\"PATH_END\",\"def\":\"lawB\"},\{\"code\":\"PATH_END\",\"def\":\"lawA\"}]}", "\{\"ok\":true,\"diagnostics\":[]}", ""]))) (pair (results [someRules "a x a c", noRules, noRules]) (flags [true, false, false, false, false, false])) := refl
+
+def mutants : List Mutant := [mutant "lawPlace" "the nearest example is first in the block" [swap "\{shotText 1 (first s)}\{shotText 2 (first (second s))}\{shotText 3 (second (second s))}" "\{shotText 1 (second (second s))}\{shotText 2 (first (second s))}\{shotText 3 (first s)}"], mutant "lawRealA3" "the removal of the block loses the place" [swap "\{first c}\{placeMark}\{second d}" "\{first c}\{second d}"], mutant "lawRemoval" "the removal of the block drops blank lines of the issue" [swap "\"\{first c}\{placeMark}\{second d}\"" "(textConcat (first c) (textConcat placeMark (textReplace \"\\n\\n\" \"\\n\" (second d))))"], mutant "lawSameNumbers" "an example issue loses double spaces" [swap "=> numbered i" "=> textReplace \"  \" \" \" (numbered i)"], mutant "lawNumbers" "blank lines at the end of an example issue get no number" [swap "=> numbered i" "=> numbered (textTrim i)"], mutant "lawShotText" "an example loses its blank lines" [swap "def shotText : ShotNumber" "def tight : Text -> Text := fun (t : Text) => textReplace \"\\n\\n\" \"\\n\" t\ndef shotText : ShotNumber", swap "(exampleIssue e)}" "(tight (exampleIssue e))}"], mutant "lawNoPlace" "a prompt with the place two times is accepted" [swap "(cutAtOnly placeMark a3)" "(cutAt placeMark a3)"], mutant "lawMarkInside" "an example with a mark is accepted" [swap "(boolOr (startsWithBlock c) (hasMark shots))" "(startsWithBlock c)"], mutant "lawMarkInside" "an example with a model control tag is accepted" [swap "(listAppend modelMarks (texts [blockStart, blockEnd]))" "(texts [chatOpen, chatClose, blockStart, blockEnd])"], mutant "lawMarkInside" "a prompt that has a block gets a second one" [swap "(boolOr (startsWithBlock c) (hasMark shots))" "(hasMark shots)"], mutant "lawBackslash" "an example with a backslash is accepted" [swap "(has shots backslash)" "false"], mutant "lawBackslash" "an A3 prompt with a backslash is refused" [swap "(has shots backslash)" "(boolOr (has shots backslash) (has (second c) backslash))"], mutant "lawNearestLast" "the nearest name is first" [swap "nearAs (namesFarToNear c b a)" "nearAs (namesFarToNear a b c)"], mutant "lawTie" "a tie goes to the later name of ORDER.txt" [swap "=> intLt (second x) (second y)" "=> boolNot (intLt (second y) (second x))"], mutant "lawTie" "a tie follows the order of the score list" [swap "(inOrder o xs)" "xs"], mutant "lawExactlyThree" "a name without a score is accepted" [swap "(boolIf (anyOutside scored o)" "(boolIf false"], mutant "lawExactlyThree" "a name with two scores is accepted" [swap "(boolOr (hasDouble o) (hasDouble scored))" "(hasDouble o)"], mutant "lawExactlyThree" "a score of an unknown name is accepted" [swap "(boolIf (anyOutside o scored)" "(boolIf false"], mutant "lawExamplesFor" "one of two examples with the same name is taken" [swap "=> option (first t) (fun (_ : Example) => noExample) (second t)" "=> first t"], mutant "lawOrderFile" "a name with a space is accepted" [swap "(anyTrue (map isBadName xs))" "false"], mutant "lawOrderFile" "a name two times in ORDER.txt is accepted" [swap "(boolOr (hasDouble xs) (anyTrue (map isBadName xs)))" "(anyTrue (map isBadName xs))"], mutant "lawOrderFile" "any number of names is accepted" [swap "(boolAnd (hasSetSize xs) (boolNot" "(boolAnd true (boolNot"], mutant "lawCutFits" "the limit counts bytes" [swap "=> textEq (textSlice t 0 limit) t" "=> boolNot (intLt (natToInt limit) (natToInt (bytesLen (textToBytes t))))"], mutant "lawCutFits" "a text exactly at the limit is cut" [swap "=> textEq (textSlice t 0 limit) t" "=> textEq (textSlice \"\{t} \" 0 limit) \"\{t} \""], mutant "lawCutOver" "a part of the last line stays" [swap "(option (textSlice l 0 limit) (fun (t : EmbedText) => t) before)" "(textSlice (grown before l) 0 limit)"], mutant "lawCutLineOne" "a line 1 that is too long stays whole" [swap "(option (textSlice l 0 limit)" "(option l"], mutant "lawCutLimit" "the limit of the embedding text is 1901" [swap "CharCount := 1900" "CharCount := 1901"], mutant "lawLimitD" "the load limit is 10.01" [swap "CentiLoad := 1000" "CentiLoad := 1001"]]
+
+-- The run. The report has one line for each wrong body. The result is PASS only if the copy with no change is accepted and each wrong body is refused by its law.
+def w : FolderPath := "/Users/oobi/Documents/issue-laws-work"
+def Report : Type 0 := Prod Text Bool
+def Next : Type 0 := Report -> Script ExitCode
+def mutated : RulesText -> List Swap -> Option RulesText := fun (rules : RulesText) (ss : List Swap) => fold (fun (s : Swap) (k : Option RulesText -> Option RulesText) (t : Option RulesText) => k (bind t (fun (x : RulesText) => swapped x s))) (fun (t : Option RulesText) => t) ss (someRules rules)
+def judged : Report -> Bool -> Text -> CheckOutput -> Report := fun (acc : Report) (ok : Bool) (line : Text) (out : CheckOutput) => pair (boolIf ok "{first acc}ok      {line}\n" "{first acc}NOT OK  {line}: {textSlice out 0 400}\n") (boolAnd (second acc) ok)
+def checkedWith : FolderPath -> RulesText -> (CheckOutput -> Script ExitCode) -> Script ExitCode := fun (dir : FolderPath) (rules : RulesText) (k : CheckOutput -> Script ExitCode) => save "{dir}/s4-d-rules.lang" rules (withLong (command ["/Users/oobi/Documents/errand-lang/build/langc", "check", "--json", "{dir}/s4-d-rules-laws.lang"]) (fun (_ : Nat) (out _ : Text) => k out))
+def oneMutant : FolderPath -> RulesText -> Mutant -> Next -> Next := fun (dir : FolderPath) (rules : RulesText) (m : Mutant) (next : Next) (acc : Report) => option (next (judged acc false "{first m}, {first (second m)}" "the old text is not there exactly one time")) (fun (t : RulesText) => checkedWith dir t (fun (out : CheckOutput) => next (judged acc (refusedBy (first m) out) "{first m} refuses: {first (second m)}" out))) (mutated rules (second (second m)))
+def ending : Next := fun (r : Report) => save "{w}/evidence/s2/arm-d/rules-mutants.txt" "{first r}RESULT: {boolIf (second r) "PASS" "FAIL"}\n" (told "{first r}RESULT: {boolIf (second r) "PASS" "FAIL"}" (boolIf (second r) good (failed "The gate of the rules did not pass.")))
+def runIn : FolderPath -> Script ExitCode := fun (dir : FolderPath) => reading "{w}/s4-d-rules.lang" (fun (rules : RulesText) => reading "{w}/s4-d-rules-laws.lang" (fun (laws : Text) => save "{dir}/s4-d-rules-laws.lang" (textReplace "{w}/s4-d-rules.lang" "{dir}/s4-d-rules.lang" laws) (checkedWith dir rules (fun (out : CheckOutput) => fold (oneMutant dir rules) ending mutants (judged (pair "" true) (has out "\"ok\":true") "no change: all laws accept" out)))))
+def gate : Entry := entryOf 1000000000 0 (withScratch runIn) onInt

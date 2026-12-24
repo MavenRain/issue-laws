@@ -1,0 +1,37 @@
+-- s4-d-set-laws: the laws of s4-d-set-rules. All the texts here are made up.
+import "issue-laws.lang" (IssueText, LineNo, Claim, claimReturns, claimFails, claimNeverPanics, claimSameAs, claimRoundTrip)
+import "s4-d-set-rules.lang" (ExampleName, AnswerText, SetName, Example, exampleOf, baseDecoder, wideDecoder, Fault, backslash, tooLong, banned, undecoded, lost, disagreed, reshaped, offLine, nameCopied, lineCopied, noFaults, Notice, noticeOf, contains, NumberedLine, numbered, onLine, formFaultsUnder, orderGood, claimText, claimFaults, MainKind, mainKind, balanced, allKinds, lineFaults, nameOfPiece, functionNames, setNames, nameFaults, copyFaultsFrom)
+
+def tiny : IssueText := "# Turn\n\n`ring::turn(3)` is `7`."
+def answer : LineNo -> Text -> AnswerText := fun (n : LineNo) (value : Text) => "\{\"claims\":[\{\"line\":{intToText n},\"kind\":\"returns\",\"call\":\"ring::turn(3)\",\"value\":\"{value}\"}]}"
+def tinyWith : AnswerText -> Example := fun (a : AnswerText) => exampleOf "tiny" tiny a
+
+def lawContains : Path (List Bool) [contains "b" "abc", contains "abc" "abc", contains "x" "abc", contains "" "abc"] [true, true, false, false] := refl
+def lawNumbered : Path (List NumberedLine) (numbered "a\n\nb") [pair 1 "a", pair 2 "", pair 3 "b"] := refl
+def lawOnLine : Path (List Bool) [onLine tiny 3 "7", onLine tiny 1 "7", onLine tiny 3 "8", onLine tiny 9 "7"] [true, false, false, false] := refl
+
+-- The limit is not a fault at the exact number of bytes.
+def lawForm : Path (List (List Fault)) [formFaultsUnder 4 (exampleOf "x" "ab" "cd"), formFaultsUnder 3 (exampleOf "x" "ab" "cd"), formFaultsUnder 9 (exampleOf "x" "a\\b" "cd"), formFaultsUnder 9 (exampleOf "x" "ab" "<think")] [noFaults, [tooLong 4], [backslash], [banned "<think"]] := refl
+
+def twelve : List ExampleName := ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+def withLast : ExampleName -> List ExampleName := fun (n : ExampleName) => listAppend ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"] (cons n nil)
+def lawOrder : Path (List Bool) [orderGood twelve, orderGood (cons "m" twelve), orderGood ["a", "b"], orderGood ["a", "a", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"], orderGood (withLast " l"), orderGood (withLast ""), orderGood (withLast "l m")] [true, false, false, false, false, false, false] := refl
+
+def lawClaimText : Path (List AnswerText) (map claimText [claimReturns 1 (pair "f" "2") "3", claimFails 2 (pair "g" ""), claimNeverPanics 3 "h", claimSameAs 4 "f" "g", claimRoundTrip 5 "g" "h"]) ["\{\"line\":1,\"kind\":\"returns\",\"call\":\"f(2)\",\"value\":\"3\"}", "\{\"line\":2,\"kind\":\"fails\",\"call\":\"g()\"}", "\{\"line\":3,\"kind\":\"never_panics\",\"function\":\"h\"}", "\{\"line\":4,\"kind\":\"same_as\",\"function\":\"f\",\"other\":\"g\"}", "\{\"line\":5,\"kind\":\"round_trip\",\"first\":\"g\",\"then\":\"h\"}"] := refl
+
+-- A good answer, an answer that is not JSON, and a value that is not in the text. The third claim is lost by each decoder.
+def lawClaimFaults : Path (List (List Fault)) (map claimFaults [tinyWith (answer 3 "7"), tinyWith "\{\"claims\":[]}", tinyWith "no", tinyWith (answer 3 "9")]) [noFaults, noFaults, [undecoded], [lost baseDecoder 1 0, reshaped baseDecoder, lost wideDecoder 1 0, reshaped wideDecoder]] := refl
+
+def lawMainKind : Path (List MainKind) (map mainKind [["fails", "returns", "returns"], ["fails", "returns"], []]) [some "returns", some "fails", none] := refl
+def lawBalanced : Path (List Bool) [balanced (listAppend allKinds allKinds), balanced allKinds, balanced (cons (some "other") (listAppend allKinds allKinds))] [true, false, true] := refl
+
+def lawLineFaults : Path (List (List Fault)) (map lineFaults [tinyWith (answer 3 "7"), tinyWith (answer 3 "9"), tinyWith (answer 1 "7")]) [noFaults, [offLine 3 "9"], [offLine 1 "ring::turn(3)", offLine 1 "7"]] := refl
+
+def lawNames : Path (Prod (List SetName) (List SetName)) (pair (map nameOfPiece ["a::b::c(d::e(1))", "x.y", "z"]) (functionNames (tinyWith (answer 3 "7")))) (pair ["c", "y", "z"] ["turn"]) := refl
+-- Names used by the worked issues must be checked even if the answer has no claim.
+def namesWithoutClaims : List SetName := setNames [tinyWith "\{\"claims\":[]}"]
+def lawIssueOnlyNames : Path (List (List Fault)) (map (nameFaults namesWithoutClaims) ["Lexer::with_spans", "Bucket::take", "Bucket::new(5)", "bucket.take_async()", "Grid::filled(1, 0)", "other.roll(rng)", "Vec::new()"]) [[nameCopied 13], [nameCopied 14], [nameCopied 15], [nameCopied 16], [nameCopied 17], [nameCopied 18], noFaults] := refl
+def lawCopies : Path (List (List Fault)) [nameFaults ["ring", "turn"] "we turn it", copyFaultsFrom 6 (exampleOf "x" "short\n  a long line  " "\{}") "see: a long line here", copyFaultsFrom 6 (exampleOf "x" "short" "\{}") "a short text"] [[nameCopied 2], [lineCopied 2], noFaults] := refl
+
+-- A notice has a fixed tag and a number, and no text of an issue.
+def lawNotices : Path (List Notice) (map noticeOf [backslash, tooLong 1201, banned "<|", undecoded, lost baseDecoder 2 1, disagreed wideDecoder 2, reshaped wideDecoder, offLine 4 "f(1)", nameCopied 5, lineCopied 6]) [pair "backslash" 1, pair "too-many-bytes" 1201, pair "banned-text" 1, pair "not-decoded" 1, pair "claim-lost" 2, pair "claims-disagree" 2, pair "not-canonical" 1, pair "not-on-line" 4, pair "name-copied" 5, pair "line-copied" 6] := refl

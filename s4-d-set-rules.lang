@@ -1,0 +1,142 @@
+-- s4-d-set-rules: the pure rules that check the set of worked examples of arm D.
+import "issue-laws.lang" (IssueText, FnPath, LineNo, CallSite, Returns, Pairing, Body, Claim, KindName, Field, differs, dedup, quoted, callText, filterClaims, candidatesOf, decodeClaims)
+import "s4-a3.lang" (decodeClaimsA3)
+import "s4-a3-join.lang" (candidatesA3)
+import "s4-d-rules.lang" (modelMarks, checkedOrder, OrderList)
+
+-- Domain names. The language has no newtype, so each alias names the role of a Text or an Int.
+def ExampleName : Type 0 := Text
+def AnswerText : Type 0 := Text
+def OtherText : Type 0 := Text
+def SetName : Type 0 := Text
+def ClaimPiece : Type 0 := Text
+def SourceLine : Type 0 := Text
+def BannedText : Type 0 := Text
+def KeyName : Type 0 := Text
+def FaultTag : Type 0 := Text
+def ByteCount : Type 0 := Int
+def ClaimCount : Type 0 := Int
+def NameNo : Type 0 := Int
+
+def Example : Type 0 := Prod ExampleName (Prod IssueText AnswerText)
+def exampleOf : ExampleName -> IssueText -> AnswerText -> Example := fun (n : ExampleName) (i : IssueText) (a : AnswerText) => pair n (pair i a)
+def nameIn : Example -> ExampleName := fun (e : Example) => first e
+def issueIn : Example -> IssueText := fun (e : Example) => first (second e)
+def answerIn : Example -> AnswerText := fun (e : Example) => second (second e)
+def wholeOf : Example -> Text := fun (e : Example) => "{issueIn e}\n{answerIn e}"
+
+-- The two decoders: the base decoder and the decoder of arm A3.
+def Decoder : Type 0 := Sum Unit Unit
+def baseDecoder : Decoder := inl unit
+def wideDecoder : Decoder := inr unit
+
+-- The kinds of fault. A loss has the listed and the kept number of claims.
+def Loss : Type 0 := Prod Decoder (Prod ClaimCount ClaimCount)
+def Dispute : Type 0 := Prod Decoder ClaimCount
+def OffLine : Type 0 := Prod LineNo ClaimPiece
+def FormFault : Type 0 := Sum Unit (Sum ByteCount BannedText)
+def ClaimFault : Type 0 := Sum Unit (Sum Loss (Sum Dispute (Sum Decoder OffLine)))
+def CopyFault : Type 0 := Sum NameNo LineNo
+def Fault : Type 0 := Sum FormFault (Sum ClaimFault CopyFault)
+def formFault : FormFault -> Fault := fun (f : FormFault) => inl f
+def claimFault : ClaimFault -> Fault := fun (f : ClaimFault) => inr (inl f)
+def copyFault : CopyFault -> Fault := fun (f : CopyFault) => inr (inr f)
+def backslash : Fault := formFault (inl unit)
+def tooLong : ByteCount -> Fault := fun (n : ByteCount) => formFault (inr (inl n))
+def banned : BannedText -> Fault := fun (t : BannedText) => formFault (inr (inr t))
+def undecoded : Fault := claimFault (inl unit)
+def lost : Decoder -> ClaimCount -> ClaimCount -> Fault := fun (d : Decoder) (listed kept : ClaimCount) => claimFault (inr (inl (pair d (pair listed kept))))
+def disagreed : Decoder -> ClaimCount -> Fault := fun (d : Decoder) (n : ClaimCount) => claimFault (inr (inr (inl (pair d n))))
+def reshaped : Decoder -> Fault := fun (d : Decoder) => claimFault (inr (inr (inr (inl d))))
+def offLine : LineNo -> ClaimPiece -> Fault := fun (n : LineNo) (p : ClaimPiece) => claimFault (inr (inr (inr (inr (pair n p)))))
+def nameCopied : NameNo -> Fault := fun (n : NameNo) => copyFault (inl n)
+def lineCopied : LineNo -> Fault := fun (n : LineNo) => copyFault (inr n)
+
+-- What may be printed about a fault: a fixed tag and one number, never a text.
+def Notice : Type 0 := Prod FaultTag Int
+def notice : FaultTag -> Int -> Notice := fun (t : FaultTag) (n : Int) => pair t n
+def formNotice : FormFault -> Notice := fun (f : FormFault) => either (fun (_ : Unit) => notice "backslash" 1) (fun (g : Sum ByteCount BannedText) => either (fun (n : ByteCount) => notice "too-many-bytes" n) (fun (_ : BannedText) => notice "banned-text" 1) g) f
+def claimNotice : ClaimFault -> Notice := fun (f : ClaimFault) => either (fun (_ : Unit) => notice "not-decoded" 1) (fun (g : Sum Loss (Sum Dispute (Sum Decoder OffLine))) => either (fun (l : Loss) => notice "claim-lost" (first (second l))) (fun (h : Sum Dispute (Sum Decoder OffLine)) => either (fun (d : Dispute) => notice "claims-disagree" (second d)) (fun (i : Sum Decoder OffLine) => either (fun (_ : Decoder) => notice "not-canonical" 1) (fun (o : OffLine) => notice "not-on-line" (first o)) i) h) g) f
+def copyNotice : CopyFault -> Notice := fun (f : CopyFault) => either (fun (n : NameNo) => notice "name-copied" n) (fun (n : LineNo) => notice "line-copied" n) f
+def noticeOf : Fault -> Notice := fun (f : Fault) => either formNotice (fun (g : Sum ClaimFault CopyFault) => either claimNotice copyNotice g) f
+
+def noFaults : List Fault := nil
+def faultIf : Bool -> Fault -> List Fault := fun (b : Bool) (f : Fault) => boolIf b (cons f noFaults) noFaults
+def flatFaults : List (List Fault) -> List Fault := fun (xss : List (List Fault)) => fold (fun (xs acc : List Fault) => listAppend xs acc) noFaults xss
+def allTrue : List Bool -> Bool := fun (bs : List Bool) => fold (fun (b acc : Bool) => boolAnd b acc) true bs
+def someTrue : List Bool -> Bool := fun (bs : List Bool) => fold (fun (b acc : Bool) => boolOr b acc) false bs
+def count : (A : Type 0) -> List A -> Int := fun (A : Type 0) (xs : List A) => fold (fun (_ : A) (n : Int) => intAdd n 1) 0 xs
+def byteCount : Text -> ByteCount := fun (s : Text) => natToInt (bytesLen (textToBytes s))
+
+-- An empty part is in no text.
+def contains : Text -> Text -> Bool := fun (part whole : Text) => boolAnd (differs part "") (differs (textReplace part "" whole) whole)
+
+-- Lines from 1, with the blank lines.
+def NumberedLine : Type 0 := Prod LineNo SourceLine
+def numberedLine : LineNo -> SourceLine -> NumberedLine := fun (n : LineNo) (l : SourceLine) => pair n l
+def noNumbered : List NumberedLine := nil
+def numberedList : List SourceLine -> List NumberedLine := fun (xs : List SourceLine) => fold (fun (l : SourceLine) (k : LineNo -> List NumberedLine) (n : LineNo) => cons (numberedLine n l) (k (intAdd n 1))) (fun (_ : LineNo) => noNumbered) xs 1
+def numbered : Text -> List NumberedLine := fun (s : Text) => numberedList (textLines s)
+def onLine : IssueText -> LineNo -> ClaimPiece -> Bool := fun (s : IssueText) (n : LineNo) (p : ClaimPiece) => someTrue (map (fun (l : NumberedLine) => boolAnd (intEq (first l) n) (contains p (second l))) (numbered s))
+
+-- Point a. The form of one example, with the limit for the bytes of the two files.
+def bannedTexts : List BannedText := modelMarks
+def sizeOf : Example -> ByteCount := fun (e : Example) => intAdd (byteCount (issueIn e)) (byteCount (answerIn e))
+def formFaultsUnder : ByteCount -> Example -> List Fault := fun (limit : ByteCount) (e : Example) => listAppend (faultIf (contains "\\" (wholeOf e)) backslash) (listAppend (faultIf (intLt limit (sizeOf e)) (tooLong (sizeOf e))) (flatFaults (map (fun (t : BannedText) => faultIf (contains t (wholeOf e)) (banned t)) bannedTexts)))
+def orderGood : OrderList -> Bool := fun (ns : OrderList) => option false (fun (_ : OrderList) => true) (checkedOrder ns)
+
+-- Point b. The claims of one answer.
+def itemsOf : AnswerText -> Option (List Json) := fun (a : AnswerText) => bind (bind (jsonDecode (textTrim a)) (fun (j : Json) => jsonField j "claims")) jsonAsArray
+def decoded : Decoder -> Example -> List Claim := fun (d : Decoder) (e : Example) => either (fun (_ : Unit) => decodeClaims (candidatesOf (issueIn e)) (answerIn e)) (fun (_ : Unit) => decodeClaimsA3 (candidatesA3 (issueIn e)) (answerIn e)) d
+def Shape : Type 0 := Prod KindName (List Field)
+def shape : KindName -> List Field -> Shape := fun (k : KindName) (fs : List Field) => pair k fs
+def fieldOf : KeyName -> Text -> Field := fun (k : KeyName) (v : Text) => pair k v
+def noFields : List Field := nil
+def shapeOf : Body -> Shape := fun (b : Body) => either (fun (r : Returns) => shape "returns" (cons (fieldOf "call" (callText (first r))) (cons (fieldOf "value" (second r)) noFields))) (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (c : CallSite) => shape "fails" (cons (fieldOf "call" (callText c)) noFields)) (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (f : FnPath) => shape "never_panics" (cons (fieldOf "function" f) noFields)) (fun (b3 : Sum Pairing Pairing) => either (fun (p : Pairing) => shape "same_as" (cons (fieldOf "function" (first p)) (cons (fieldOf "other" (second p)) noFields))) (fun (p : Pairing) => shape "round_trip" (cons (fieldOf "first" (first p)) (cons (fieldOf "then" (second p)) noFields))) b3) b2) b1) b
+def fieldText : Field -> Text := fun (f : Field) => "{quoted (first f)}:{quoted (second f)}"
+def claimText : Claim -> AnswerText := fun (c : Claim) => "\{\"line\":{intToText (first c)},\"kind\":{quoted (first (shapeOf (second c)))},{textJoin "," (map fieldText (second (shapeOf (second c))))}}"
+def answerOf : List Claim -> AnswerText := fun (cs : List Claim) => "\{\"claims\":[{textJoin "," (map claimText cs)}]}"
+def sameJson : AnswerText -> AnswerText -> Bool := fun (a b : AnswerText) => option false (fun (j : Json) => option false (fun (k : Json) => textEq (jsonPrint j) (jsonPrint k)) (jsonDecode (textTrim b))) (jsonDecode (textTrim a))
+def keptBy : List Claim -> ClaimCount := fun (cs : List Claim) => intAdd (count Claim (first (filterClaims cs))) (count Claim (second (filterClaims cs)))
+def decoderFaults : Example -> ClaimCount -> Decoder -> List Claim -> List Fault := fun (e : Example) (listed : ClaimCount) (d : Decoder) (cs : List Claim) => listAppend (faultIf (boolNot (intEq (keptBy cs) listed)) (lost d listed (keptBy cs))) (listAppend (faultIf (intLt 0 (count Claim (second (filterClaims cs)))) (disagreed d (count Claim (second (filterClaims cs))))) (faultIf (boolNot (sameJson (answerIn e) (answerOf cs))) (reshaped d)))
+def claimFaults : Example -> List Fault := fun (e : Example) => option (cons undecoded noFaults) (fun (js : List Json) => listAppend (decoderFaults e (count Json js) baseDecoder (decoded baseDecoder e)) (decoderFaults e (count Json js) wideDecoder (decoded wideDecoder e))) (itemsOf (answerIn e))
+
+-- The main kind of an answer: the kind with the most claims, and the first one of equal kinds.
+def MainKind : Type 0 := Option KindName
+def noKind : MainKind := none
+def someKind : KindName -> MainKind := fun (k : KindName) => some k
+def times : List KindName -> KindName -> ClaimCount := fun (ks : List KindName) (k : KindName) => count KindName (filter (fun (j : KindName) => textEq j k) ks)
+def stronger : List KindName -> KindName -> MainKind -> MainKind := fun (ks : List KindName) (k : KindName) (best : MainKind) => option (someKind k) (fun (b : KindName) => boolIf (intLt (times ks k) (times ks b)) (someKind b) (someKind k)) best
+def mainKind : List KindName -> MainKind := fun (ks : List KindName) => fold (stronger ks) noKind ks
+def noKinds : List KindName := nil
+def kindsIn : Example -> List KindName := fun (e : Example) => option noKinds (fun (js : List Json) => map (fun (j : Json) => option "" (fun (k : Text) => k) (bind (jsonField j "kind") jsonAsText)) js) (itemsOf (answerIn e))
+def allKinds : List MainKind := [some "returns", some "fails", some "never_panics", some "same_as", some "round_trip", none]
+def kindLabel : MainKind -> Text := fun (k : MainKind) => option "no claims" (fun (n : KindName) => n) k
+def tally : List MainKind -> List ClaimCount := fun (ms : List MainKind) => map (fun (k : MainKind) => count MainKind (filter (fun (m : MainKind) => textEq (kindLabel m) (kindLabel k)) ms)) allKinds
+def balanced : List MainKind -> Bool := fun (ms : List MainKind) => allTrue (map (fun (n : ClaimCount) => intEq n 2) (tally ms))
+
+-- Point c. Each text of a claim is on the line that the claim names. This reads the JSON, not the decoded claims.
+def pieceKeys : List KeyName := ["call", "value", "function", "other", "first", "then"]
+def lineIn : Json -> LineNo := fun (j : Json) => option 0 (fun (n : Int) => n) (bind (jsonField j "line") jsonAsInt)
+def keyFaults : IssueText -> Json -> KeyName -> List Fault := fun (s : IssueText) (j : Json) (k : KeyName) => option noFaults (fun (p : Text) => faultIf (boolNot (onLine s (lineIn j) p)) (offLine (lineIn j) p)) (bind (jsonField j k) jsonAsText)
+def lineFaults : Example -> List Fault := fun (e : Example) => option noFaults (fun (js : List Json) => flatFaults (map (fun (j : Json) => flatFaults (map (keyFaults (issueIn e) j) pieceKeys)) js)) (itemsOf (answerIn e))
+
+-- Point d. No name and no long line of the set is in another text.
+def crateNames : List SetName := ["loopring", "almanacle", "tumblebone", "flagrow", "foldcolumn", "sumnibble", "heapling", "gridlet", "oldmeasure", "swatchbox", "dripbucket", "sumlexer"]
+-- Crate APIs used outside the claims of the frozen examples. Qualify common
+-- constructors and methods to distinguish them from unrelated uses of new or take.
+def extraNames : List SetName := ["with_spans", "Bucket::take", "Bucket::new", "take_async", "Grid::filled", ".roll("]
+def firstLine : Text -> Text := fun (s : Text) => fold (fun (l _ : Text) => l) "" (textLines s)
+def lastLine : Text -> Text := fun (s : Text) => fold (fun (l : Text) (k : Text -> Text) (_ : Text) => k l) (fun (x : Text) => x) (textLines s) ""
+def nameOfPiece : ClaimPiece -> SetName := fun (p : ClaimPiece) => lastLine (textReplace "." "\n" (textReplace "::" "\n" (firstLine (textReplace "(" "\n" p))))
+def nameKeys : List KeyName := ["call", "function", "other", "first", "then"]
+def noNames : List SetName := nil
+def flatNames : List (List SetName) -> List SetName := fun (xss : List (List SetName)) => fold (fun (xs acc : List SetName) => listAppend xs acc) noNames xss
+def namesInItem : Json -> List SetName := fun (j : Json) => flatNames (map (fun (k : KeyName) => option noNames (fun (p : Text) => cons (nameOfPiece p) noNames) (bind (jsonField j k) jsonAsText)) nameKeys)
+def functionNames : Example -> List SetName := fun (e : Example) => option noNames (fun (js : List Json) => flatNames (map namesInItem js)) (itemsOf (answerIn e))
+def setNames : List Example -> List SetName := fun (es : List Example) => dedup (listAppend crateNames (listAppend extraNames (flatNames (map functionNames es))))
+def longLimit : ByteCount := 30
+def longLines : ByteCount -> Text -> List NumberedLine := fun (limit : ByteCount) (s : Text) => filter (fun (l : NumberedLine) => boolNot (intLt (byteCount (second l)) limit)) (map (fun (l : NumberedLine) => numberedLine (first l) (textTrim (second l))) (numbered s))
+def copied : List NumberedLine -> OtherText -> List LineNo := fun (xs : List NumberedLine) (t : OtherText) => map (fun (l : NumberedLine) => first l) (filter (fun (l : NumberedLine) => contains (second l) t) xs)
+def nameFaults : List SetName -> OtherText -> List Fault := fun (ns : List SetName) (t : OtherText) => map nameCopied (copied (numberedList ns) t)
+def copyFaultsFrom : ByteCount -> Example -> OtherText -> List Fault := fun (limit : ByteCount) (e : Example) (t : OtherText) => map lineCopied (copied (longLines limit (wholeOf e)) t)

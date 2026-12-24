@@ -1,0 +1,12 @@
+a. ORDER.txt has 12 different names: PASS (12)
+a. form: PASS (0 of 12 with a fault)
+b. claims: PASS (0 of 12 with a fault)
+b. main kinds: PASS (returns, fails, never_panics, same_as, round_trip, no claims: 2 2 2 2 2 2)
+c. lines: PASS (0 of 12 with a fault)
+issue files: 34 of 34
+d. overlap with the real texts: PASS (37 texts compared, 37 expected, 32 names)
+   names: PASS (0 of 1 with a fault)
+   lines: 0 copies
+RESULT: PASS
+
+[exited with code 0]

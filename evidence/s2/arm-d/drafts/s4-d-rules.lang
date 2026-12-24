@@ -1,0 +1,98 @@
+-- issue-laws S4, arm D: the pure rules. Arm D = A3 plus one block with the 3 nearest worked examples in the prompt. No entry, no process.
+-- The laws are in s4-d-rules-laws.lang. The similarity selects examples and nothing else: it never decides that an issue implies a law.
+-- Type names are aliases of Text and Int (the style of s4-b-rules.lang), because the language has no new named type for a Text or an Int.
+-- Three examples are a product of three parts, thus two or four examples have no value of this type.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, PromptText, has, dedup, sanitize, numbered)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (UptimeText, CentiLoad, loadOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath, Folder, isBelow)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-embed.lang" (Similarity, Scored, noScored, rankOf)
+
+-- 1. The places of arm D.
+def armD : Folder := "{work}/evidence/s2/arm-d"
+def examplesRoot : Folder := "{armD}/examples"
+def nearRoot : Folder := "{armD}/near"
+def requestsD : Folder := "{armD}/requests"
+def runRootD : Folder := "{work}/out/s4-d"
+def ExampleName : Type 0 := Text
+def orderFile : Folder -> FilePath := fun (root : Folder) => "{root}/ORDER.txt"
+def exampleIssueFile : Folder -> ExampleName -> FilePath := fun (root : Folder) (n : ExampleName) => "{root}/{n}/issue.md"
+def exampleAnswerFile : Folder -> ExampleName -> FilePath := fun (root : Folder) (n : ExampleName) => "{root}/{n}/answer.json"
+def nearFile : Folder -> IssueName -> FilePath := fun (root : Folder) (n : IssueName) => "{root}/{n}.txt"
+
+-- 2. The set: 12 different names. A name with a space is refused, because a line of the ranked file has spaces between its parts.
+def OrderText : Type 0 := Text
+def OrderList : Type 0 := List ExampleName
+def SetSize : Type 0 := Int
+def setSize : SetSize := 12
+def noOrder : Option OrderList := none
+def someOrder : OrderList -> Option OrderList := fun (xs : OrderList) => some xs
+
+-- 3. One example, and three of them. The nearest one is the last part. An answer with no claim is a correct answer.
+def ExampleIssue : Type 0 := IssueText
+def ExampleAnswer : Type 0 := Text
+def ExampleText : Type 0 := Text
+def ShotNumber : Type 0 := Int
+def Example : Type 0 := Prod ExampleName (Prod ExampleIssue ExampleAnswer)
+def exampleOf : ExampleName -> ExampleIssue -> ExampleAnswer -> Example := fun (n : ExampleName) (i : ExampleIssue) (a : ExampleAnswer) => pair n (pair i a)
+def exampleName : Example -> ExampleName := fun (e : Example) => first e
+def exampleIssue : Example -> ExampleIssue := fun (e : Example) => first (second e)
+def exampleAnswer : Example -> ExampleAnswer := fun (e : Example) => second (second e)
+def ShotNames : Type 0 := Prod ExampleName (Prod ExampleName ExampleName)
+def ShotExamples : Type 0 := Prod Example (Prod Example Example)
+def namesFarToNear : ExampleName -> ExampleName -> ExampleName -> ShotNames := fun (c b a : ExampleName) => pair c (pair b a)
+def shotsFarToNear : Example -> Example -> Example -> ShotExamples := fun (c b a : Example) => pair c (pair b a)
+def noShots : Option ShotExamples := none
+def someShots : ShotExamples -> Option ShotExamples := fun (s : ShotExamples) => some s
+
+-- 4. The selection. Its input is one score for each name of ORDER.txt. The scale of a score is 32767 * 32767 (1073676289 is a cosine of 1).
+def Scores : Type 0 := List Scored
+def NearFault : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def fewExamples : NearFault := inl unit
+def missingScore : NearFault := inr (inl unit)
+def doubleName : NearFault := inr (inr (inl unit))
+def strangeName : NearFault := inr (inr (inr unit))
+def Nearest : Type 0 := Sum NearFault ShotNames
+def notNear : NearFault -> Nearest := fun (f : NearFault) => inl f
+def nearAs : ShotNames -> Nearest := fun (s : ShotNames) => inr s
+
+-- 5. The ranked file of one issue: `RANK NAME SCORE` on each line, rank 1 is the nearest.
+def SimilarityRank : Type 0 := Int
+def NearText : Type 0 := Text
+def noScoresRead : Option Scores := none
+def someScores : Scores -> Option Scores := fun (xs : Scores) => some xs
+
+-- 6. The prompt of arm D. The chat template is part of the text of an A3 prompt (`promptA3` writes it), thus the place is a text too:
+-- directly after the start of the user turn. The instructions are before it, and the first line of the real issue is after it.
+def Prompt : Type 0 := PromptText
+def Mark : Type 0 := Text
+def Cut : Type 0 := Prod Text Text
+def noCut : Option Cut := none
+def placeMark : Mark := "<|im_end|>\n<|im_start|>user\n"
+def chatMark : Mark := "<|im_"
+def blockStart : Mark := "=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===\n"
+def blockEnd : Mark := "=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===\n"
+def PromptFault : Type 0 := Sum Unit (Sum Unit Unit)
+def noPlace : PromptFault := inl unit
+def markInside : PromptFault := inr (inl unit)
+def backslashInside : PromptFault := inr (inr unit)
+def Built : Type 0 := Sum PromptFault Prompt
+def refusedPrompt : PromptFault -> Built := fun (f : PromptFault) => inl f
+def builtAs : Prompt -> Built := fun (p : Prompt) => inr p
+def noPrompt : Option Prompt := none
+def somePrompt : Prompt -> Option Prompt := fun (p : Prompt) => some p
+
+-- 7. The load limit of arm D: the 1-minute load is below 10.00 (USER, 2026-12-24).
+-- IMPLEMENTATION
+def loadLimitD : CentiLoad := 0
+def isQuietD : UptimeText -> Bool := fun (_ : UptimeText) => false
+def orderOf : OrderText -> Option OrderList := fun (_ : OrderText) => noOrder
+def nearest : OrderList -> Scores -> Nearest := fun (_ : OrderList) (_ : Scores) => nearAs (namesFarToNear "" "" "")
+def shownNear : Scores -> NearText := fun (_ : Scores) => ""
+def readNear : NearText -> Option Scores := fun (_ : NearText) => noScoresRead
+def examplesFor : List Example -> ShotNames -> Option ShotExamples := fun (_ : List Example) (_ : ShotNames) => noShots
+def issueLines : ExampleIssue -> Text := fun (_ : ExampleIssue) => ""
+def shotText : ShotNumber -> Example -> ExampleText := fun (_ : ShotNumber) (_ : Example) => ""
+def cutAt : Mark -> Text -> Option Cut := fun (_ : Mark) (_ : Text) => noCut
+def withoutBlock : Prompt -> Option Prompt := fun (_ : Prompt) => noPrompt
+def promptD : Prompt -> ShotExamples -> Built := fun (a3 : Prompt) (_ : ShotExamples) => builtAs a3

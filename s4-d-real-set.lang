@@ -1,0 +1,20 @@
+-- issue-laws S4, arm D: the rules of s4-d-rules.lang with the 12 real examples and the made-up issue `demo`. No model, no embedding: the scores are made up.
+-- Run: langc run s4-d-real-set.lang real. Exit 0 only if all 4 prompts are built and each one gives its A3 prompt back without the block.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (demo, has)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (save, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3.lang" (promptA3)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-join.lang" (candidatesA3)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (reading)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-run.lang" (good)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-set-rules.lang" (Example, NumberedLine, numberedList, byteCount)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-set-check.lang" (loaded, examplesDir, verdict)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang" (OrderList, Scores, ScoredName, NearFault, ShotNames, ShotExamples, PromptFault, Prompt, orderOf, nearest, examplesFor, promptD, withoutBlock)
+
+-- Four selections of three, so that each of the 12 examples is in one prompt.
+def a3 : Prompt := promptA3 (candidatesA3 demo) demo
+def scoresAt : Int -> OrderList -> Scores := fun (k : Int) (o : OrderList) => map (fun (l : NumberedLine) => pair (second l) (boolIf (boolAnd (intLt k (first l)) (intLt (first l) (intAdd k 4))) (intAdd 100 (first l)) (first l))) (numberedList o)
+def builtText : ShotNames -> ShotExamples -> Text := fun (n : ShotNames) (s : ShotExamples) => either (fun (_ : PromptFault) => "FAIL promptD refused") (fun (p : Prompt) => "{verdict (option false (textEq a3) (withoutBlock p))} {first n}, {first (second n)}, {second (second n)}: block {intToText (intAdd (byteCount p) (intNeg (byteCount a3)))} bytes") (promptD a3 s)
+def selection : List Example -> OrderList -> Int -> Text := fun (es : List Example) (o : OrderList) (k : Int) => either (fun (_ : NearFault) => "FAIL nearest refused") (fun (n : ShotNames) => option "FAIL examplesFor gave nothing" (builtText n) (examplesFor es n)) (nearest o (scoresAt k o))
+def ended4 : Text -> Script ExitCode := fun (report : Text) => save "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/rules-real-set.txt" report (told report (boolIf (has report "FAIL") (failed "The rules did not accept the real set.") good))
+def real : Entry := entryOf 1000000000 0 (reading "{examplesDir}/ORDER.txt" (fun (t : Text) => option (failed "FAIL orderOf refused ORDER.txt") (fun (o : OrderList) => loaded examplesDir o (fun (es : List Example) => ended4 (textJoin "\n" (map (selection es o) [0, 3, 6, 9])))) (orderOf t))) onInt

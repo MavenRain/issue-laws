@@ -1,0 +1,15 @@
+-- Arm D checks share the allocator. Each invocation owns its temporary directory.
+import "s2-select.lang" (failed, onInt)
+
+def ScratchDir : Type 0 := Text
+def ScratchResult : Type 0 := Result FsErr FsPath
+def scratchPath : ScratchResult -> Option ScratchDir := resultCase FsErr FsPath (Option ScratchDir) (fun (_ : FsErr) => none) (fun (p : FsPath) => bytesToText (fsPathBytes p))
+def withScratch : (ScratchDir -> Script ExitCode) -> Script ExitCode := fun (next : ScratchDir -> Script ExitCode) => scriptBind ScratchResult ExitCode fsTempdir (fun (r : ScratchResult) => option (failed "cannot allocate a temporary directory for the Arm D check") next (scratchPath r))
+
+def ScratchJob : Type 0 := ScratchDir -> Script ExitCode
+
+-- Quantify over the job so the checker need not evaluate the decoders or the mutation trials.
+def lawScratchEntry : Path (ScratchJob -> Entry) (fun (job : ScratchJob) => entryOf 1000000000 0 (withScratch job) onInt) (fun (job : ScratchJob) => entryOf 1000000000 0 (scriptBind ScratchResult ExitCode fsTempdir (fun (r : ScratchResult) => option (failed "cannot allocate a temporary directory for the Arm D check") job (scratchPath r))) onInt) := refl
+
+-- Preserve the exact allocated path. No failure can redirect work to a shared directory.
+def lawScratchPath : Path (Prod (FsPath -> Option ScratchDir) (FsErr -> Option ScratchDir)) (pair (fun (p : FsPath) => scratchPath (resOk FsErr FsPath p)) (fun (e : FsErr) => scratchPath (resErr FsErr FsPath e))) (pair (fun (p : FsPath) => bytesToText (fsPathBytes p)) (fun (_ : FsErr) => none)) := refl

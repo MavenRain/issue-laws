@@ -1,0 +1,76 @@
+-- issue-laws S4, arm D: the checks of the rules and of the embedding step. No entry of this file starts the model: `embed` of s4-d-near.lang is not used here.
+-- Entry: all (the check of each file, RED, GREEN and `dry`, one line for each).
+-- RED: each law alone, against a copy of the rules with ONE wrong definition. The checker must refuse it, and the refusal must name the law.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc, withLong)
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (has)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-lists.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (FilePath, Folder)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (isZero, shownNat)
+import "/Users/oobi/Documents/issue-laws-work/s4-e-run.lang" (seconds)
+
+def armDir : Folder := "{work}/evidence/s2/arm-d"
+def scratchD : Folder := "/private/tmp/claude-501/s/388722173660/scratchpad/arm-d"
+def rulesFile : FilePath := "{work}/s4-d-rules.lang"
+def lawsFile : FilePath := "{work}/s4-d-rules-laws.lang"
+def good : Script ExitCode := ended (exitCodeOf 0)
+
+-- 1. The wrong definitions: one for each law. A definition is one line of the rules file.
+def LawText : Type 0 := Text
+def LawName : Type 0 := Text
+def DefName : Type 0 := Text
+def DefLine : Type 0 := Text
+def SourceFile : Type 0 := Text
+def Wrong : Type 0 := Prod LawName (Prod DefName DefLine)
+def wrongs : List Wrong -> List Wrong := fun (xs : List Wrong) => xs
+def wrong : LawName -> DefName -> DefLine -> Wrong := fun (l : LawName) (d : DefName) (t : DefLine) => pair l (pair d t)
+def wrongDefs : List Wrong := wrongs [
+  wrong "lawPlace" "blockOf" "def blockOf : ShotExamples -> ExampleText := fun (s : ShotExamples) => textJoin \"\" [blockStart, shotText 1 (second (second s)), shotText 2 (first (second s)), shotText 3 (first s), blockEnd]",
+  wrong "lawRemoval" "isRestored" "def isRestored : Prompt -> Prompt -> Bool := fun (a3 p : Prompt) => textEq a3 (textTrim a3)",
+  wrong "lawSameNumbers" "issueLines" "def issueLines : ExampleIssue -> Text := fun (i : ExampleIssue) => numbered (textReplace \"\\n\\n\" \"\\n\" i)",
+  wrong "lawShotText" "shotText" "def shotText : ShotNumber -> Example -> ExampleText := fun (i : ShotNumber) (e : Example) => \"--- EXAMPLE ISSUE \{intToText i} ---\\n\{exampleIssue e}\\n--- CORRECT ANSWER FOR EXAMPLE ISSUE \{intToText i} ---\\n\{textTrim (exampleAnswer e)}\\n\"",
+  wrong "lawNoPlace" "promptD" "def promptD : Prompt -> ShotExamples -> Built := fun (a3 : Prompt) (s : ShotExamples) => option (builtAs a3) (fun (c : Cut) => guarded a3 (textJoin \"\" [first c, placeMark, blockOf s, second c])) (cutAt placeMark a3)",
+  wrong "lawMarkInside" "guarded" "def guarded : Prompt -> Prompt -> Built := fun (a3 p : Prompt) => boolIf (has p \"\\\\\") (refusedPrompt backslashInside) (builtAs p)",
+  wrong "lawBackslash" "guarded" "def guarded : Prompt -> Prompt -> Built := fun (a3 p : Prompt) => boolIf (boolAnd (isRestored a3 p) (hasSameTurns a3 p)) (builtAs p) (refusedPrompt markInside)",
+  wrong "lawNearestLast" "shotsAt" "def shotsAt : Scores -> Option ShotNames := fun (xs : Scores) => bind (nameAt xs 0) (fun (a : ExampleName) => bind (nameAt xs 1) (fun (b : ExampleName) => map (fun (c : ExampleName) => namesFarToNear a b c) (nameAt xs 2)))",
+  wrong "lawTie" "nearest" "def nearest : OrderList -> Scores -> Nearest := fun (order : OrderList) (all : Scores) => either notNear (fun (_ : Scores) => selected (rankOf all)) (orderedScores order all)",
+  wrong "lawExactlyThree" "nearest" "def nearest : OrderList -> Scores -> Nearest := fun (order : OrderList) (all : Scores) => selected (rankOf (bind order (scoresNamed all)))",
+  wrong "lawNearText" "readNear" "def readNear : NearText -> Option Scores := fun (t : NearText) => scoredLines (textLines t)",
+  wrong "lawExamplesFor" "exampleFor" "def exampleFor : List Example -> ExampleName -> Option Example := fun (xs : List Example) (n : ExampleName) => listGet (filter (fun (e : Example) => textEq (exampleName e) n) xs) 0",
+  wrong "lawOrderFile" "isOrder" "def isOrder : OrderList -> Bool := fun (xs : OrderList) => intEq (natToInt (listLen xs)) setSize",
+  wrong "lawLimitD" "loadLimitD" "def loadLimitD : CentiLoad := 1001"
+]
+def Edited : Type 0 := Option SourceFile
+def Editor : Type 0 := LawName -> SourceFile -> Edited
+def notEdited : Edited := none
+def editedAs : SourceFile -> Edited := fun (s : SourceFile) => some s
+def startsDef : DefName -> DefLine -> Bool := fun (d : DefName) (l : DefLine) => textStartsWith "def {d} :" l
+def replacedDef : DefName -> DefLine -> SourceFile -> SourceFile := fun (d : DefName) (t : DefLine) (s : SourceFile) => textJoin "\n" (map (fun (l : DefLine) => boolIf (startsDef d l) t l) (textSplit "\n" s))
+-- The definition must be in the file one time, or the wrong line has no effect.
+def editedWith : DefName -> DefLine -> SourceFile -> Edited := fun (d : DefName) (t : DefLine) (s : SourceFile) => boolIf (intEq (natToInt (listLen (filter (startsDef d) (textSplit "\n" s)))) 1) (editedAs (replacedDef d t s)) notEdited
+def wrongEditor : Editor := fun (n : LawName) (s : SourceFile) => bind (listGet (filter (fun (w : Wrong) => textEq (first w) n) wrongDefs) 0) (fun (w : Wrong) => editedWith (first (second w)) (second (second w)) s)
+
+-- 2. RED. All laws are checked, then one line gives the result. A law that is not refused for its own reason is a failure.
+def RedRecord : Type 0 := Text
+def RedState : Type 0 := Prod (List RedRecord) (List Text)
+def noRecords : List Text := nil
+def redState : List RedRecord -> List Text -> RedState := fun (done bad : List Text) => pair done bad
+def RedStep : Type 0 := RedState -> Script ExitCode
+def lawMark : Text := "\n-- LAW "
+def firstWord : Text -> Text := fun (t : Text) => option "" (fun (w : Text) => w) (listGet (textSplit " " t) 0)
+def headOf : SourceFile -> SourceFile := fun (t : SourceFile) => option "" (fun (w : Text) => w) (listGet (textSplit lawMark t) 0)
+def lawTexts : SourceFile -> List LawText := fun (t : SourceFile) => filter (fun (b : LawText) => boolNot (textEq (firstWord b) "--")) (textSplit lawMark t)
+def readFile : FilePath -> (SourceFile -> Script ExitCode) -> Script ExitCode := fun (p : FilePath) (k : SourceFile -> Script ExitCode) => withLong (command ["/bin/cat", p]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (k out) (failed "STOP: {err}"))
+def refusedBy : LawName -> Nat -> Text -> Bool := fun (n : LawName) (code : Nat) (out : Text) => boolAnd (boolNot (isZero code)) (has out "\"def\":\"{n}\"")
+def redRow : LawName -> Nat -> Text -> RedRecord := fun (n : LawName) (code : Nat) (out : Text) => "\{\"law\": \"{n}\", \"exit\": {shownNat code}, \"check\": {textTrim out}}"
+def withRow : LawName -> Nat -> Text -> Text -> RedState -> RedState := fun (n : LawName) (code : Nat) (out err : Text) (s : RedState) => boolIf (refusedBy n code out) (redState (listAppend (first s) (cons (redRow n code out) noRecords)) (second s)) (redState (first s) (listAppend (second s) (cons "{n}: exit {shownNat code} {textSlice out 0 500}{textSlice err 0 200}" noRecords)))
+def withoutRow : LawName -> RedState -> RedState := fun (n : LawName) (s : RedState) => redState (first s) (listAppend (second s) (cons "{n}: no wrong definition, or its definition is not in the rules one time" noRecords))
+def redLaw : Editor -> Folder -> SourceFile -> SourceFile -> LawText -> RedStep -> RedState -> Script ExitCode := fun (edit : Editor) (s : Folder) (rules head : SourceFile) (b : LawText) (rest : RedStep) (st : RedState) => (fun (n : LawName) => option (rest (withoutRow n st)) (fun (r : SourceFile) => makeDir "{s}/{n}" (save "{s}/{n}/rules.lang" r (save "{s}/{n}/laws.lang" (textReplace rulesFile "{s}/{n}/rules.lang" "{head}{lawMark}{b}") (withLong (command [langc, "check", "--json", "{s}/{n}/laws.lang"]) (fun (code : Nat) (out err : Text) => rest (withRow n code out err st)))))) (edit n rules)) (firstWord b)
+def redEnd : FilePath -> Script ExitCode -> RedStep := fun (record : FilePath) (next : Script ExitCode) (st : RedState) => save record "[{textJoin ",\n" (first st)}]\n" (boolIf (intEq (natToInt (listLen (second st))) 0) (told "RED: {shownNat (listLen (first st))} laws, each one refused alone, {record}" next) (failed "RED: STOP: {shownNat (listLen (first st))} refused, not refused for the right reason:\n{textJoin "\n" (second st)}"))
+def redWith : Editor -> FilePath -> Script ExitCode -> Script ExitCode := fun (edit : Editor) (record : FilePath) (next : Script ExitCode) => seconds (fun (stamp : Text) => readFile rulesFile (fun (rules : SourceFile) => readFile lawsFile (fun (t : SourceFile) => fold (redLaw edit "{scratchD}/red-{textTrim stamp}" rules (headOf t)) (redEnd record next) (lawTexts t) (redState noRecords noRecords))))
+
+-- 3. The checks, GREEN and `dry`.
+def checkedD : Text -> Script ExitCode -> Script ExitCode := fun (f : Text) (next : Script ExitCode) => withLong (command [langc, "check", "--json", "{work}/{f}.lang"]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (told "check {f}: ok" next) (failed "check {f}: exit {shownNat code} {textSlice out 0 900}{textSlice err 0 300}"))
+def greenWith : FilePath -> Script ExitCode -> Script ExitCode := fun (record : FilePath) (next : Script ExitCode) => withLong (command [langc, "check", "--json", lawsFile]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (save record out (told "GREEN: {textSlice (textTrim out) 0 160}, {record}" next)) (failed "GREEN: STOP: exit {shownNat code} {textSlice out 0 1500}{textSlice err 0 300}"))
+def redRecord : FilePath := "{armDir}/red-rules.json"
+def greenRecord : FilePath := "{armDir}/green-rules.json"

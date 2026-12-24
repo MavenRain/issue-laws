@@ -56,6 +56,10 @@ What this gives S2 (do these on development issues only, one change at a time):
   `piecesValues` and `piecesFunctions` reclaims nothing. Correction: a `fold` with the results as accumulator (lawPieces).
 
 ## S2 progress (2026-12-22, claude7). Nothing committed or pushed.
+ARM D, 2026-12-24 (staged, no model run): the set of 12 made-up examples is frozen (`evidence/s2/arm-d/SET-FREEZE.md`). The rules of the D
+prompt are built. The 19 laws in `s4-d-rules-laws.lang` rejected all 28 wrong bodies in `s4-d-gate.lang`. Work remains on the embedding step, the runner,
+the 6 runs (load below 10.00), then the comparison with A3 only. wkt of arm B is open too. Next: `S4-D-RESUME1-PROMPT.md`.
+
 STEP 0 passed. USER rulings 2026-12-22 (do not ask again):
 - D1 = 8 development + 24 test issues, with the 4 no-law issues in the 24.
 - D2 = yes, in the sandbox: fetch first, then build and test offline, cargocho `-j 2`, one crate at a time, 4 GB limit.

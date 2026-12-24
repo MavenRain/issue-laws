@@ -1,0 +1,128 @@
+-- s4-d-set-check: `check` checks the worked examples of arm D, `red` shows that bad examples are refused.
+-- It prints counts, example names, fixed tags and PASS or FAIL. It never prints a text of an issue.
+import "issue-laws.lang" (IssueText, demo)
+import "s2-select.lang" (command, onInt, utf8, save, makeDir, ended, failed)
+import "s3-fetch.lang" (withLong, work)
+import "s4-laws.lang" (told)
+import "s4-claims-gate.lang" (isZero)
+import "s4-a3-blocks.lang" (reading)
+import "s4-d-rules.lang" (OrderList, orderOf)
+import "s4-d-scratch.lang" (withScratch)
+import "s4-d-set-rules.lang" (ExampleName, AnswerText, OtherText, SetName, FaultTag, Example, exampleOf, nameIn, Fault, noFaults, Notice, noticeOf, allTrue, someTrue, count, byteCount, contains, formFaultsUnder, orderGood, claimFaults, MainKind, noKind, someKind, mainKind, kindsIn, kindLabel, tally, ClaimCount, balanced, lineFaults, functionNames, setNames, longLimit, nameFaults, copyFaultsFrom)
+
+def FilePath : Type 0 := Text
+def DirPath : Type 0 := Text
+def PointName : Type 0 := Text
+def TextCount : Type 0 := Int
+
+-- A report line is a point, a fixed tag and a number.
+def ReportLine : Type 0 := Text
+def noReport : List ReportLine := nil
+def noticeText : Fault -> Text := fun (f : Fault) => "{first (noticeOf f)} {intToText (second (noticeOf f))}"
+def marked : PointName -> List Fault -> List ReportLine := fun (p : PointName) (fs : List Fault) => map (fun (f : Fault) => "{p}.{noticeText f}") fs
+
+-- The report lines of one example.
+def FoundIn : Type 0 := Prod ExampleName (List ReportLine)
+def foundIn : ExampleName -> List ReportLine -> FoundIn := fun (n : ExampleName) (ls : List ReportLine) => pair n ls
+def noFound : List FoundIn := nil
+def noExamples : List Example := nil
+def noPaths : List FilePath := nil
+def hasFault : FoundIn -> Bool := fun (f : FoundIn) => intLt 0 (count ReportLine (second f))
+def clean : List FoundIn -> Bool := fun (fs : List FoundIn) => boolNot (someTrue (map hasFault fs))
+def verdict : Bool -> Text := fun (b : Bool) => boolIf b "PASS" "FAIL"
+def foundText : FoundIn -> Text := fun (f : FoundIn) => "\n  {first f}: {textJoin ", " (second f)}"
+def pointText : PointName -> List FoundIn -> Text := fun (p : PointName) (fs : List FoundIn) => "{p}: {verdict (clean fs)} ({intToText (count FoundIn (filter hasFault fs))} of {intToText (count FoundIn fs)} with a fault){textJoin "" (map foundText (filter hasFault fs))}"
+def onlyAt : PointName -> List FoundIn -> List FoundIn := fun (p : PointName) (fs : List FoundIn) => map (fun (f : FoundIn) => foundIn (first f) (filter (contains "{p}.") (second f))) fs
+
+def byteLimit : Int := 1200
+def examplesDir : DirPath := "{work}/evidence/s2/arm-d/examples"
+def issuesDir : DirPath := "{work}/evidence/s2/issues"
+def realIssues : TextCount := 34
+-- The 34 issues, the bytesize issue, the synthetic issue and the demo text of issue-laws.
+def realTexts : TextCount := 37
+
+def namesOf : Text -> List Text := fun (t : Text) => filter (fun (l : Text) => boolNot (textEq l "")) (map textTrim (textLines t))
+def loaded : DirPath -> List ExampleName -> (List Example -> Script ExitCode) -> Script ExitCode := fun (dir : DirPath) (ns : List ExampleName) (next : List Example -> Script ExitCode) => fold (fun (n : ExampleName) (rest : List Example -> Script ExitCode) (done : List Example) => reading "{dir}/{n}/issue.md" (fun (i : IssueText) => reading "{dir}/{n}/answer.json" (fun (a : AnswerText) => rest (listAppend done (cons (exampleOf n i a) noExamples))))) next ns noExamples
+
+-- The comparison with the real texts: how many texts, the faults of the names, the faults of each example.
+def Compared : Type 0 := Prod TextCount (Prod (List ReportLine) (List FoundIn))
+def compared : TextCount -> List ReportLine -> List FoundIn -> Compared := fun (n : TextCount) (names : List ReportLine) (fs : List FoundIn) => pair n (pair names fs)
+def nothingYet : Compared := compared 0 noReport noFound
+def comparing : List SetName -> List Example -> Compared -> OtherText -> Compared := fun (ns : List SetName) (es : List Example) (c : Compared) (t : OtherText) => compared (intAdd (first c) (boolIf (intLt 0 (byteCount t)) 1 0)) (listAppend (first (second c)) (marked "d" (nameFaults ns t))) (listAppend (second (second c)) (filter hasFault (map (fun (e : Example) => foundIn (nameIn e) (marked "d" (copyFaultsFrom longLimit e t))) es)))
+def comparedAll : List SetName -> List Example -> List FilePath -> (Compared -> Script ExitCode) -> Script ExitCode := fun (ns : List SetName) (es : List Example) (ps : List FilePath) (next : Compared -> Script ExitCode) => fold (fun (p : FilePath) (rest : Compared -> Script ExitCode) (c : Compared) => reading p (fun (t : OtherText) => rest (comparing ns es c t))) next ps (comparing ns es nothingYet demo)
+def comparedGood : Compared -> Bool := fun (c : Compared) => boolAnd (intEq (first c) realTexts) (boolAnd (clean (cons (foundIn "names of the set" (first (second c))) noFound)) (clean (second (second c))))
+def comparedText : List SetName -> Compared -> Text := fun (ns : List SetName) (c : Compared) => "d. overlap with the real texts: {verdict (comparedGood c)} ({intToText (first c)} texts compared, {intToText realTexts} expected, {intToText (count SetName ns)} names)\n{pointText "   names" (cons (foundIn "names of the set" (first (second c))) noFound)}\n   lines: {intToText (count FoundIn (second (second c)))} copies{textJoin "" (map foundText (second (second c)))}"
+
+-- The issue files in a listing of the directory. SHA256.txt has the hashes of the issues and is not an issue.
+def FileName : Type 0 := Text
+def issueNames : Text -> List FileName := fun (listing : Text) => filter (fun (n : FileName) => boolAnd (textEndsWith ".txt" n) (boolNot (textEq n "SHA256.txt"))) (textLines listing)
+def lawIssueNames : Path (List (List FileName)) [issueNames "a-1.txt\nSHA256.txt\nREADME\nb-2.txt\n", issueNames "a-1.txt.bak\nb-2.txt\nSHA256.txt.old\n"] [["a-1.txt", "b-2.txt"], ["b-2.txt"]] := refl
+def SelectionText : Type 0 := Text
+-- Match the file naming rule in s2-pick. A missing id cannot match a listed .txt file.
+def selectedName : Json -> FileName := fun (row : Json) => option "" (fun (id : Text) => "{textReplace "#" "-" (textReplace "/" "-" id)}.txt") (bind (jsonField row "id") jsonAsText)
+def onceEach : List FileName -> List FileName -> Bool := fun (xs ys : List FileName) => allTrue (map (fun (n : FileName) => intEq (count FileName (filter (textEq n) ys)) 1) xs)
+def sameIssues : List FileName -> List FileName -> Bool := fun (expected actual : List FileName) => boolAnd (onceEach expected actual) (onceEach actual expected)
+def matchesSelection : SelectionText -> List FileName -> Bool := fun (selection : SelectionText) (ns : List FileName) => option false (fun (rows : List Json) => sameIssues (map selectedName rows) ns) (bind (jsonDecode selection) jsonAsArray)
+def lawSelection : Path (List Bool) [matchesSelection "[\{\"id\":\"a/b#7\"},\{\"id\":\"c/d#8\"}]" ["c-d-8.txt", "a-b-7.txt"], matchesSelection "[\{\"id\":\"a/b#7\"}]" ["extra.txt"], matchesSelection "[\{\"id\":\"a/b#7\"}]" ["a-b-7.txt", "extra.txt"], matchesSelection "[\{\"id\":\"a/b#7\"},\{\"id\":\"a/b#7\"}]" ["a-b-7.txt", "other.txt"], matchesSelection "[\{}]" ["x.txt"], matchesSelection "not JSON" ["x.txt"], matchesSelection "[\{\"id\":\"a/b#7\"},\{\"id\":\"c/d#8\"}]" ["a-b-7.txt"], matchesSelection "[\{\"id\":\"a/b#7\"},\{\"id\":\"c/d#8\"}]" ["a-b-7.txt", "a-b-7.txt"], matchesSelection "[\{\"id\":\"a/b#7\"},\{\"id\":\"a/b#7\"}]" ["a-b-7.txt"]] [true, false, false, false, false, false, false, false, false] := refl
+def checkedFiles : List FileName -> (List FilePath -> Script ExitCode) -> Script ExitCode := fun (ns : List FileName) (next : List FilePath -> Script ExitCode) => reading "{issuesDir}/selection.json" (fun (s : SelectionText) => boolIf (matchesSelection s ns) (next (map (fun (n : FileName) => "{issuesDir}/{n}") ns)) (failed "issue files do not match selection.json"))
+def issueFiles : (List FilePath -> Script ExitCode) -> Script ExitCode := fun (next : List FilePath -> Script ExitCode) => withLong (command ["/bin/ls", "-1", issuesDir]) (fun (code : Nat) (out _ : Text) => boolIf (isZero code) (checkedFiles (issueNames out) next) (failed "cannot list the issues"))
+
+def finished : Bool -> Script ExitCode := fun (b : Bool) => told "RESULT: {verdict b}" (boolIf b (ended (exitCodeOf 0)) (ended (exitCodeOf 1)))
+
+-- `one DIR NAME` reports one example. `check` and `red` run it in its own process, because the decoders use much of the step limit of a run.
+-- A run that stops early is a fault at each point.
+def langc : FilePath := "/Users/oobi/Documents/errand-lang/build/langc"
+-- An example with a fault of form does not go to the decoders: a text that is too long can use all the memory of a run. Points b and c then say so.
+def notChecked : List ReportLine := ["b.not-checked 1", "c.not-checked 1"]
+def claimLines : Example -> List ReportLine := fun (e : Example) => listAppend (marked "b" (claimFaults e)) (listAppend (marked "c" (lineFaults e)) (cons "k.{kindLabel (mainKind (kindsIn e))}" noReport))
+def linesAfterForm : Example -> List Fault -> List ReportLine := fun (e : Example) (fs : List Fault) => boolIf (intLt 0 (count Fault fs)) (fun (_ : Unit) => listAppend (marked "a" fs) notChecked) (fun (_ : Unit) => claimLines e) unit
+def reportOf : Example -> Text := fun (e : Example) => textJoin "\n" (listAppend (linesAfterForm e (formFaultsUnder byteLimit e)) (cons "end." noReport))
+def lawReportOf : Path (List Text) (map reportOf [exampleOf "x" "a\\b" "\{}", exampleOf "x" "ab" "\{\"claims\":[]}"]) ["a.backslash 1\nb.not-checked 1\nc.not-checked 1\nend.", "k.no claims\nend."] := refl
+def argText : List Bytes -> Nat -> Text := fun (args : List Bytes) (n : Nat) => option "" utf8 (listGet args n)
+def one : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => loaded (argText args 0) (cons (argText args 1) nil) (fun (es : List Example) => told (textJoin "\n" (map reportOf es)) (ended (exitCodeOf 0))))) onInt
+def runFailed : List ReportLine := ["a.run-failed 1", "b.run-failed 1", "c.run-failed 1"]
+def reportLines : Bool -> Text -> List ReportLine := fun (ran : Bool) (out : Text) => boolIf (boolAnd ran (someTrue (map (fun (l : Text) => textEq l "end.") (namesOf out)))) (filter (fun (l : Text) => boolNot (textEq l "end.")) (namesOf out)) runFailed
+def reported : DirPath -> List ExampleName -> (List FoundIn -> Script ExitCode) -> Script ExitCode := fun (dir : DirPath) (ns : List ExampleName) (next : List FoundIn -> Script ExitCode) => fold (fun (n : ExampleName) (rest : List FoundIn -> Script ExitCode) (done : List FoundIn) => withLong (command [langc, "run", "{work}/s4-d-set-check.lang", "one", dir, n]) (fun (code : Nat) (out _ : Text) => rest (listAppend done (cons (foundIn n (reportLines (isZero code) out)) noFound)))) next ns noFound
+def kindFrom : ReportLine -> MainKind := fun (l : ReportLine) => boolIf (textEq l "k.no claims") noKind (someKind (textReplace "k." "" l))
+def noMainKinds : List MainKind := nil
+def mainKinds : List FoundIn -> List MainKind := fun (fs : List FoundIn) => fold (fun (f : FoundIn) (acc : List MainKind) => listAppend (map kindFrom (second f)) acc) noMainKinds (onlyAt "k" fs)
+def tallyText : List FoundIn -> Text := fun (es : List FoundIn) => textJoin " " (map intToText (tally (mainKinds es)))
+def pointsText : List ExampleName -> List FoundIn -> Text := fun (ns : List ExampleName) (es : List FoundIn) => "a. ORDER.txt has 12 different names: {verdict (orderGood ns)} ({intToText (count ExampleName ns)})\n{pointText "a. form" (onlyAt "a" es)}\n{pointText "b. claims" (onlyAt "b" es)}\nb. main kinds: {verdict (balanced (mainKinds es))} (returns, fails, never_panics, same_as, round_trip, no claims: {tallyText es})\n{pointText "c. lines" (onlyAt "c" es)}"
+def pointsGood : List ExampleName -> List FoundIn -> Bool := fun (ns : List ExampleName) (es : List FoundIn) => allTrue (cons (orderGood ns) (cons (balanced (mainKinds es)) (map clean (cons (onlyAt "a" es) (cons (onlyAt "b" es) (cons (onlyAt "c" es) nil))))))
+
+def judged : List ExampleName -> List FoundIn -> List Example -> Script ExitCode := fun (ns : List ExampleName) (fs : List FoundIn) (es : List Example) => told (pointsText ns fs) (issueFiles (fun (ps : List FilePath) => comparedAll (setNames es) es (listAppend ps (cons "{work}/bytesize-212.txt" (cons "{work}/issues/synthetic.txt" noPaths))) (fun (c : Compared) => told "issue files: {intToText (count FilePath ps)} of {intToText realIssues}\n{comparedText (setNames es) c}" (finished (allTrue (cons (pointsGood ns fs) (cons (intEq (count FilePath ps) realIssues) (cons (comparedGood c) nil))))))))
+
+def checkOrder : OrderList -> Script ExitCode := fun (ns : OrderList) => reported examplesDir ns (fun (fs : List FoundIn) => loaded examplesDir ns (judged ns fs))
+def check : Entry := entryOf 1000000000 0 (reading "{examplesDir}/ORDER.txt" (fun (t : Text) => option (failed "FAIL orderOf refused ORDER.txt") checkOrder (orderOf t))) onInt
+
+-- The bad inputs. Each case is the control with one change, and it names the tag that must refuse it.
+def RedCase : Type 0 := Prod Example (Option FaultTag)
+def refusedBy : FaultTag -> ExampleName -> IssueText -> AnswerText -> RedCase := fun (t : FaultTag) (n : ExampleName) (i : IssueText) (a : AnswerText) => pair (exampleOf n i a) (some t)
+def otherText : OtherText := "The gearwheel of the old mill stops at noon.\nA made-up sentence that two texts must not share.\n"
+def goodIssue : IssueText := "# Turn is off by one\n\n`ring::turn(3)` is `7`, not `8`.\n"
+def itemOf : Int -> Text -> Text -> Text := fun (line : Int) (value more : Text) => "\{\"line\":{intToText line},\"kind\":\"returns\",\"call\":\"ring::turn(3)\",\"value\":\"{value}\"{more}}"
+def answerWith : Text -> AnswerText := fun (items : Text) => "\{\"claims\":[{items}]}\n"
+def goodAnswer : AnswerText := answerWith (itemOf 3 "7" "")
+def geared : Text -> Text := fun (t : Text) => textReplace "ring::turn" "cog::gearwheel" t
+def longIssue : IssueText := "{goodIssue}{textJoin " " (map (fun (_ : Text) => "0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789 0123456789") (textLines "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"))}\n"
+def control : RedCase := pair (exampleOf "good-control" goodIssue goodAnswer) none
+def redCases : List RedCase := [control, refusedBy "backslash" "backslash" "{goodIssue}a\\b\n" goodAnswer, refusedBy "too-many-bytes" "too-many-bytes" longIssue goodAnswer, refusedBy "banned-text" "banned-text" "{goodIssue}<think\n" goodAnswer, refusedBy "not-on-line" "value-not-in-text" goodIssue (answerWith (itemOf 3 "9" "")), refusedBy "claim-lost" "value-lost-by-decoder" goodIssue (answerWith (itemOf 3 "9" "")), refusedBy "not-canonical" "unknown-field" goodIssue (answerWith (itemOf 3 "7" ",\"note\":\"x\"")), refusedBy "not-on-line" "wrong-line" goodIssue (answerWith (itemOf 1 "7" "")), refusedBy "not-decoded" "not-json" goodIssue "\{\"claims\":[\n", refusedBy "claims-disagree" "two-values" goodIssue (answerWith "{itemOf 3 "7" ""},{itemOf 3 "8" ""}"), refusedBy "line-copied" "copied-line" "{goodIssue}A made-up sentence that two texts must not share.\n" goodAnswer, refusedBy "name-copied" "copied-name" (geared goodIssue) (geared goodAnswer)]
+
+-- The report of one bad input: points a, b and c from its own process, and point d against the made-up other text. The main kind (k) is not a fault.
+def copyLines : Example -> List ReportLine := fun (e : Example) => marked "d" (listAppend (nameFaults (functionNames e) otherText) (copyFaultsFrom longLimit e otherText))
+def faultLines : FoundIn -> List ReportLine := fun (f : FoundIn) => filter (fun (l : ReportLine) => boolNot (contains "k." l)) (second f)
+def withCopies : List FoundIn -> Example -> FoundIn := fun (fs : List FoundIn) (e : Example) => foundIn (nameIn e) (fold (fun (f : FoundIn) (acc : List ReportLine) => boolIf (textEq (first f) (nameIn e)) (listAppend (faultLines f) acc) acc) (copyLines e) fs)
+-- With no tag, the report must be empty. With a tag, a line of the report must have exactly that tag.
+def hasTag : FoundIn -> FaultTag -> Bool := fun (f : FoundIn) (t : FaultTag) => someTrue (map (contains ".{t} ") (second f))
+def rightly : Option FaultTag -> FoundIn -> Bool := fun (want : Option FaultTag) (f : FoundIn) => boolAnd (boolNot (hasTag f "run-failed")) (option (boolNot (hasFault f)) (hasTag f) want)
+def lawWithCopies : Path FoundIn (withCopies [foundIn "x" ["a.backslash 1", "k.returns"], foundIn "y" ["b.not-decoded 1"]] (exampleOf "x" "A made-up sentence that two texts must not share." "\{}")) (foundIn "x" ["a.backslash 1", "d.line-copied 1"]) := refl
+-- A copy tag computed by the parent cannot establish that the child finished.
+def lawRightly : Path (List Bool) [rightly none (foundIn "x" noReport), rightly none (foundIn "x" ["a.backslash 1"]), rightly (some "backslash") (foundIn "x" ["b.not-decoded 1", "a.backslash 1"]), rightly (some "backslash") (foundIn "x" ["a.run-failed 1"]), rightly (some "backslash") (foundIn "x" noReport), rightly (some "line-copied") (withCopies [foundIn "x" (reportLines false "")] (exampleOf "x" "A made-up sentence that two texts must not share." "\{}")), rightly (some "name-copied") (foundIn "x" ["a.run-failed 1", "d.name-copied 1"]), rightly (some "name-copied") (foundIn "x" ["d.name-copied 1"])] [true, false, true, false, false, false, false, true] := refl
+def wantOf : ExampleName -> Option FaultTag := fun (n : ExampleName) => fold (fun (c : RedCase) (rest : Option FaultTag) => boolIf (textEq (nameIn (first c)) n) (second c) rest) none redCases
+def redLine : FoundIn -> Text := fun (f : FoundIn) => "{verdict (rightly (wantOf (first f)) f)} {first f}: must be {option "accepted" (fun (t : FaultTag) => "refused by {t}") (wantOf (first f))}; found [{textJoin ", " (second f)}]"
+
+def written : DirPath -> Script ExitCode -> Script ExitCode := fun (dir : DirPath) (next : Script ExitCode) => fold (fun (c : RedCase) (rest : Script ExitCode) => makeDir "{dir}/{nameIn (first c)}" (save "{dir}/{nameIn (first c)}/issue.md" (first (second (first c))) (save "{dir}/{nameIn (first c)}/answer.json" (second (second (first c))) rest))) next redCases
+def redJudged : List FoundIn -> Script ExitCode := fun (fs : List FoundIn) => told "{textJoin "\n" (map redLine fs)}\ncases: {intToText (count FoundIn fs)}" (finished (boolAnd (intEq (count FoundIn fs) (count RedCase redCases)) (allTrue (map (fun (f : FoundIn) => rightly (wantOf (first f)) f) fs))))
+def redNames : List ExampleName := map (fun (c : RedCase) => nameIn (first c)) redCases
+def redIn : DirPath -> Script ExitCode := fun (dir : DirPath) => written dir (reported dir redNames (fun (fs : List FoundIn) => loaded dir redNames (fun (es : List Example) => redJudged (map (withCopies fs) es))))
+def red : Entry := entryOf 1000000000 0 (withScratch redIn) onInt

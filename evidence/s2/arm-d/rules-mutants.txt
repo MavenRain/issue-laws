@@ -1,0 +1,30 @@
+ok      no change: all laws accept
+ok      lawPlace refuses: the nearest example is first in the block
+ok      lawRealA3 refuses: the removal of the block loses the place
+ok      lawRemoval refuses: the removal of the block drops blank lines of the issue
+ok      lawSameNumbers refuses: an example issue loses double spaces
+ok      lawNumbers refuses: blank lines at the end of an example issue get no number
+ok      lawShotText refuses: an example loses its blank lines
+ok      lawNoPlace refuses: a prompt with the place two times is accepted
+ok      lawMarkInside refuses: an example with a mark is accepted
+ok      lawMarkInside refuses: an example with a model control tag is accepted
+ok      lawMarkInside refuses: a prompt that has a block gets a second one
+ok      lawBackslash refuses: an example with a backslash is accepted
+ok      lawBackslash refuses: an A3 prompt with a backslash is refused
+ok      lawNearestLast refuses: the nearest name is first
+ok      lawTie refuses: a tie goes to the later name of ORDER.txt
+ok      lawTie refuses: a tie follows the order of the score list
+ok      lawExactlyThree refuses: a name without a score is accepted
+ok      lawExactlyThree refuses: a name with two scores is accepted
+ok      lawExactlyThree refuses: a score of an unknown name is accepted
+ok      lawExamplesFor refuses: one of two examples with the same name is taken
+ok      lawOrderFile refuses: a name with a space is accepted
+ok      lawOrderFile refuses: a name two times in ORDER.txt is accepted
+ok      lawOrderFile refuses: any number of names is accepted
+ok      lawCutFits refuses: the limit counts bytes
+ok      lawCutFits refuses: a text exactly at the limit is cut
+ok      lawCutOver refuses: a part of the last line stays
+ok      lawCutLineOne refuses: a line 1 that is too long stays whole
+ok      lawCutLimit refuses: the limit of the embedding text is 1901
+ok      lawLimitD refuses: the load limit is 10.01
+RESULT: PASS

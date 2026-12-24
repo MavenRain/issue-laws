@@ -1,0 +1,146 @@
+-- issue-laws S4, arm D: the pure rules. Arm D = the A3 prompt plus one block with the 3 nearest worked examples. No entry, no process, no file.
+-- The laws are in s4-d-rules-laws.lang. The similarity selects examples and nothing else: it never decides that an issue implies a law.
+-- Type names are aliases of Text and Int (the style of s4-b-rules.lang), because the language has no new named type for a Text or an Int.
+-- Three examples are a product of three parts, thus two or four examples have no value of this type.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, PromptText, texts, noTexts, has, dedup, anyTrue, numbered)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (UptimeText, CentiLoad, loadOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (isBelow)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-embed.lang" (Similarity)
+
+-- 1. The set: 12 different names. A name with a space is refused.
+def ExampleName : Type 0 := Text
+def OrderText : Type 0 := Text
+def OrderList : Type 0 := List ExampleName
+def SetSize : Type 0 := Int
+def setSize : SetSize := 12
+def noOrder : Option OrderList := none
+def someOrder : OrderList -> Option OrderList := fun (xs : OrderList) => some xs
+
+-- 2. One example, and three of them. The nearest one is the last part. An answer with no claim is a correct answer.
+def ExampleIssue : Type 0 := IssueText
+def ExampleAnswer : Type 0 := Text
+def ExampleText : Type 0 := Text
+def ShotNumber : Type 0 := Int
+def Example : Type 0 := Prod ExampleName (Prod ExampleIssue ExampleAnswer)
+def exampleOf : ExampleName -> ExampleIssue -> ExampleAnswer -> Example := fun (n : ExampleName) (i : ExampleIssue) (a : ExampleAnswer) => pair n (pair i a)
+def exampleName : Example -> ExampleName := fun (e : Example) => first e
+def exampleIssue : Example -> ExampleIssue := fun (e : Example) => first (second e)
+def exampleAnswer : Example -> ExampleAnswer := fun (e : Example) => second (second e)
+def noExample : Option Example := none
+def someExample : Example -> Option Example := fun (e : Example) => some e
+def ShotNames : Type 0 := Prod ExampleName (Prod ExampleName ExampleName)
+def ShotExamples : Type 0 := Prod Example (Prod Example Example)
+def namesFarToNear : ExampleName -> ExampleName -> ExampleName -> ShotNames := fun (c b a : ExampleName) => pair c (pair b a)
+def shotsFarToNear : Example -> Example -> Example -> ShotExamples := fun (c b a : Example) => pair c (pair b a)
+def noShots : Option ShotExamples := none
+def someShots : ShotExamples -> Option ShotExamples := fun (s : ShotExamples) => some s
+
+-- 3. The selection. Its input is one score for each name of ORDER.txt.
+def ScoredName : Type 0 := Prod ExampleName Similarity
+def Scores : Type 0 := List ScoredName
+def noScores : Scores := nil
+def NearFault : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def fewExamples : NearFault := inl unit
+def missingScore : NearFault := inr (inl unit)
+def doubleName : NearFault := inr (inr (inl unit))
+def strangeName : NearFault := inr (inr (inr unit))
+def Nearest : Type 0 := Sum NearFault ShotNames
+def notNear : NearFault -> Nearest := fun (f : NearFault) => inl f
+def nearAs : ShotNames -> Nearest := fun (s : ShotNames) => inr s
+-- The first three names of a ranked list, if they are there.
+def FirstThree : Type 0 := Prod (Option ExampleName) (Prod (Option ExampleName) (Option ExampleName))
+def noName : Option ExampleName := none
+def someName : ExampleName -> Option ExampleName := fun (n : ExampleName) => some n
+
+-- 4. The text for the embedding: whole lines from the start, at most `embedLimit` characters.
+def EmbedText : Type 0 := Text
+def CharCount : Type 0 := Nat
+def embedLimit : CharCount := 1900
+-- A cut is closed (its text is complete) or open (the lines until now, if there are any).
+def CutState : Type 0 := Sum EmbedText (Option EmbedText)
+def closedCut : EmbedText -> CutState := fun (t : EmbedText) => inl t
+def openCut : Option EmbedText -> CutState := fun (t : Option EmbedText) => inr t
+def noEmbedText : Option EmbedText := none
+
+-- 5. The prompt of arm D. The chat template is part of the text of an A3 prompt (`promptA3` writes it), thus the place is a text too:
+-- directly after the start of the user turn. The instructions are before it, and the first line of the real issue is after it.
+def Prompt : Type 0 := PromptText
+def Mark : Type 0 := Text
+def Cut : Type 0 := Prod Text Text
+def noCut : Option Cut := none
+def someCut : Cut -> Option Cut := fun (c : Cut) => some c
+def backslash : Mark := "\\"
+def placeMark : Mark := "<|im_end|>\n<|im_start|>user\n"
+def chatOpen : Mark := "<|"
+def chatClose : Mark := "|>"
+def blockStart : Mark := "=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===\n"
+def blockEnd : Mark := "=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===\n"
+def PromptFault : Type 0 := Sum Unit (Sum Unit Unit)
+def noPlace : PromptFault := inl unit
+def markInside : PromptFault := inr (inl unit)
+def backslashInside : PromptFault := inr (inr unit)
+def Built : Type 0 := Sum PromptFault Prompt
+def refusedPrompt : PromptFault -> Built := fun (f : PromptFault) => inl f
+def builtAs : Prompt -> Built := fun (p : Prompt) => inr p
+def noPrompt : Option Prompt := none
+def somePrompt : Prompt -> Option Prompt := fun (p : Prompt) => some p
+
+-- 6. The bodies.
+-- IMPLEMENTATION
+-- The load limit of arm D is 10.00, in hundredths.
+def loadLimitD : CentiLoad := 1000
+def isQuietD : UptimeText -> Bool := fun (t : UptimeText) => isBelow loadLimitD (loadOf t)
+
+def hasDouble : List ExampleName -> Bool := fun (xs : List ExampleName) => intLt (natToInt (listLen (dedup xs))) (natToInt (listLen xs))
+def isIn : List ExampleName -> ExampleName -> Bool := fun (xs : List ExampleName) (n : ExampleName) => anyTrue (map (textEq n) xs)
+def anyOutside : List ExampleName -> List ExampleName -> Bool := fun (known xs : List ExampleName) => anyTrue (map (fun (n : ExampleName) => boolNot (isIn known n)) xs)
+def isBadName : ExampleName -> Bool := fun (n : ExampleName) => boolOr (textEq n "") (has n " ")
+def hasSetSize : OrderList -> Bool := fun (xs : OrderList) => boolNot (boolOr (intLt (natToInt (listLen xs)) setSize) (intLt setSize (natToInt (listLen xs))))
+def checkedOrder : OrderList -> Option OrderList := fun (xs : OrderList) => boolIf (boolAnd (hasSetSize xs) (boolNot (boolOr (hasDouble xs) (anyTrue (map isBadName xs))))) (someOrder xs) noOrder
+def orderOf : OrderText -> Option OrderList := fun (t : OrderText) => checkedOrder (textLines t)
+
+-- `placed` puts an earlier name before each name that has the same score or a lower one, thus a tie follows ORDER.txt.
+def isAbove : ScoredName -> ScoredName -> Bool := fun (x y : ScoredName) => intLt (second x) (second y)
+def placed : ScoredName -> Scores -> Scores := fun (x : ScoredName) (ys : Scores) => listAppend (filter (isAbove x) ys) (cons x (filter (fun (y : ScoredName) => boolNot (isAbove x y)) ys))
+def inOrder : OrderList -> Scores -> Scores := fun (o : OrderList) (xs : Scores) => bind o (fun (n : ExampleName) => filter (fun (x : ScoredName) => textEq (first x) n) xs)
+def namesOf : Scores -> List ExampleName := fun (xs : Scores) => map (fun (x : ScoredName) => first x) xs
+def rankedNames : OrderList -> Scores -> List ExampleName := fun (o : OrderList) (xs : Scores) => namesOf (fold placed noScores (inOrder o xs))
+def inFront : ExampleName -> FirstThree -> FirstThree := fun (n : ExampleName) (t : FirstThree) => pair (someName n) (pair (first t) (first (second t)))
+def firstThree : List ExampleName -> FirstThree := fun (xs : List ExampleName) => fold inFront (pair noName (pair noName noName)) xs
+def nearestOf : FirstThree -> Nearest := fun (t : FirstThree) => option (notNear fewExamples) (fun (a : ExampleName) => option (notNear fewExamples) (fun (b : ExampleName) => option (notNear fewExamples) (fun (c : ExampleName) => nearAs (namesFarToNear c b a)) (second (second t))) (first (second t))) (first t)
+def nearestIn : OrderList -> Scores -> List ExampleName -> Nearest := fun (o : OrderList) (xs : Scores) (scored : List ExampleName) => boolIf (boolOr (hasDouble o) (hasDouble scored)) (notNear doubleName) (boolIf (anyOutside o scored) (notNear strangeName) (boolIf (anyOutside scored o) (notNear missingScore) (nearestOf (firstThree (rankedNames o xs)))))
+def nearest : OrderList -> Scores -> Nearest := fun (o : OrderList) (xs : Scores) => nearestIn o xs (namesOf xs)
+
+-- The one example with a name. No example and two examples with this name give nothing.
+def FirstTwo : Type 0 := Prod (Option Example) (Option Example)
+def firstTwo : List Example -> FirstTwo := fun (xs : List Example) => fold (fun (e : Example) (t : FirstTwo) => pair (someExample e) (first t)) (pair noExample noExample) xs
+def onlyOf : FirstTwo -> Option Example := fun (t : FirstTwo) => option (first t) (fun (_ : Example) => noExample) (second t)
+def exampleFor : List Example -> ExampleName -> Option Example := fun (xs : List Example) (n : ExampleName) => onlyOf (firstTwo (filter (fun (e : Example) => textEq (exampleName e) n) xs))
+def examplesFor : List Example -> ShotNames -> Option ShotExamples := fun (xs : List Example) (s : ShotNames) => bind (exampleFor xs (first s)) (fun (c : Example) => bind (exampleFor xs (first (second s))) (fun (b : Example) => map (fun (a : Example) => shotsFarToNear c b a) (exampleFor xs (second (second s)))))
+
+def fitsLimit : CharCount -> Text -> Bool := fun (limit : CharCount) (t : Text) => textEq (textSlice t 0 limit) t
+def grown : Option EmbedText -> Text -> EmbedText := fun (before : Option EmbedText) (l : Text) => option l (fun (t : EmbedText) => "{t}\n{l}") before
+def openAs : EmbedText -> CutState := fun (t : EmbedText) => openCut (some t)
+def cutLine : CharCount -> Option EmbedText -> Text -> CutState := fun (limit : CharCount) (before : Option EmbedText) (l : Text) => boolIf (fitsLimit limit (grown before l)) (openAs (grown before l)) (closedCut (option (textSlice l 0 limit) (fun (t : EmbedText) => t) before))
+def cutStep : CharCount -> CutState -> Text -> CutState := fun (limit : CharCount) (st : CutState) (l : Text) => either closedCut (fun (before : Option EmbedText) => cutLine limit before l) st
+def cutScan : CharCount -> IssueText -> CutState := fun (limit : CharCount) (s : IssueText) => fold (fun (l : Text) (k : CutState -> CutState) (st : CutState) => k (cutStep limit st l)) (fun (st : CutState) => st) (textSplit "\n" s) (openCut noEmbedText)
+def nearTextWithin : CharCount -> IssueText -> EmbedText := fun (limit : CharCount) (s : IssueText) => either (fun (t : EmbedText) => t) (fun (t : Option EmbedText) => option "" (fun (x : EmbedText) => x) t) (cutScan limit s)
+def nearText : IssueText -> EmbedText := nearTextWithin embedLimit
+
+-- The text of the block. An example issue has its line numbers from `numbered`, the function that `promptA3` uses for the real issue.
+def issueLines : ExampleIssue -> Text := fun (i : ExampleIssue) => numbered i
+def shotText : ShotNumber -> Example -> ExampleText := fun (n : ShotNumber) (e : Example) => "--- EXAMPLE ISSUE {intToText n} ---\n{issueLines (exampleIssue e)}\n--- CORRECT ANSWER FOR EXAMPLE ISSUE {intToText n} ---\n{textTrim (exampleAnswer e)}\n"
+def shotsText : ShotExamples -> ExampleText := fun (s : ShotExamples) => "{shotText 1 (first s)}{shotText 2 (first (second s))}{shotText 3 (second (second s))}"
+
+-- `cutAt` gives the texts before and after the first mark. `cutAtOnly` refuses a text that has the mark two times.
+def CutScan : Type 0 := Prod (List Text) (Option Cut)
+def cutPiece : Mark -> Text -> CutScan -> CutScan := fun (m : Mark) (x : Text) (st : CutScan) => pair (cons x (first st)) (boolIf (intLt 0 (natToInt (listLen (first st)))) (someCut (pair x (textJoin m (first st)))) noCut)
+def cutAt : Mark -> Text -> Option Cut := fun (m : Mark) (t : Text) => second (fold (cutPiece m) (pair noTexts noCut) (textSplit m t))
+def cutAtOnly : Mark -> Text -> Option Cut := fun (m : Mark) (t : Text) => bind (cutAt m t) (fun (c : Cut) => boolIf (has (second c) m) noCut (someCut c))
+
+def startsWithBlock : Cut -> Bool := fun (c : Cut) => textStartsWith blockStart (second c)
+def withoutBlock : Prompt -> Option Prompt := fun (p : Prompt) => bind (cutAtOnly placeMark p) (fun (c : Cut) => boolIf (startsWithBlock c) (map (fun (d : Cut) => "{first c}{placeMark}{second d}") (cutAt blockEnd (second c))) noPrompt)
+def modelMarks : List Mark := [chatOpen, chatClose, "<think", "<tool_call", "<tool_response", "[end of text]"]
+def hasMark : ExampleText -> Bool := fun (shots : ExampleText) => anyTrue (map (has shots) (listAppend modelMarks (texts [blockStart, blockEnd])))
+def builtAt : Cut -> ExampleText -> Built := fun (c : Cut) (shots : ExampleText) => boolIf (boolOr (startsWithBlock c) (hasMark shots)) (refusedPrompt markInside) (boolIf (has shots backslash) (refusedPrompt backslashInside) (builtAs "{first c}{placeMark}{blockStart}{shots}{blockEnd}{second c}"))
+def promptD : Prompt -> ShotExamples -> Built := fun (a3 : Prompt) (s : ShotExamples) => option (refusedPrompt noPlace) (fun (c : Cut) => builtAt c (shotsText s)) (cutAtOnly placeMark a3)

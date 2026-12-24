@@ -1,0 +1,94 @@
+-- issue-laws S4, arm D: the laws of the rules in s4-d-rules.lang. No runtime file imports this file. All texts are made up.
+-- A later gate can check each law alone against one wrong definition: it splits this file at the LAW marks.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, texts, noTexts, noSites, LineNo)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (CentiLoad)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3.lang" (CandidatesA3, promptA3)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang" (OrderText, OrderList, noOrder, someOrder, orderOf, Example, ExampleText, exampleOf, ShotNames, ShotExamples, namesFarToNear, shotsFarToNear, noShots, someShots, examplesFor, Scores, fewExamples, missingScore, doubleName, strangeName, Nearest, notNear, nearAs, nearest, EmbedText, nearTextWithin, nearText, issueLines, shotText, Prompt, Cut, cutAt, placeMark, PromptFault, noPlace, markInside, backslashInside, Built, refusedPrompt, builtAs, noPrompt, somePrompt, withoutBlock, promptD, loadLimitD, isQuietD)
+
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+def scores : Scores -> Scores := fun (xs : Scores) => xs
+def scoreLists : List Scores -> List Scores := fun (xs : List Scores) => xs
+def orderLists : List OrderList -> List OrderList := fun (xs : List OrderList) => xs
+def nearests : List Nearest -> List Nearest := fun (xs : List Nearest) => xs
+def orders : List (Option OrderList) -> List (Option OrderList) := fun (xs : List (Option OrderList)) => xs
+def shotLists : List (Option ShotExamples) -> List (Option ShotExamples) := fun (xs : List (Option ShotExamples)) => xs
+def shotNames : List ShotNames -> List ShotNames := fun (xs : List ShotNames) => xs
+def shotSets : List ShotExamples -> List ShotExamples := fun (xs : List ShotExamples) => xs
+def examples : List Example -> List Example := fun (xs : List Example) => xs
+def prompts : List Prompt -> List Prompt := fun (xs : List Prompt) => xs
+def faults : List PromptFault -> List PromptFault := fun (xs : List PromptFault) => xs
+def noLines : List LineNo := nil
+-- A made-up A3 prompt around an issue text, and three made-up examples. The answer of `midOne` has no claim.
+def a3With : Text -> Prompt := fun (issue : Text) => "<|im_start|>system\nRules.<|im_end|>\n<|im_start|>user\n{issue}<|im_end|>\n<|im_start|>assistant\n"
+def madeA3 : Prompt := a3With "1: real"
+def farOne : Example := exampleOf "far" "f" "[7]\n"
+def midOne : Example := exampleOf "mid" "m\nn" "\{\"claims\":[]}"
+def nearOne : Example := exampleOf "near" "k" "[9]"
+def madeShots : ShotExamples := shotsFarToNear farOne midOne nearOne
+def endedWith : Text -> Text -> ShotExamples := fun (issue answer : Text) => shotsFarToNear farOne midOne (exampleOf "x" issue answer)
+def withShots : ShotExamples -> Built := promptD madeA3
+def withA3 : Prompt -> Built := fun (p : Prompt) => promptD p madeShots
+def removedFrom : Built -> Option Prompt := fun (b : Built) => either (fun (_ : PromptFault) => noPrompt) withoutBlock b
+def noCandidatesA3 : CandidatesA3 := pair noSites (pair noSites (pair noTexts (pair noTexts noLines)))
+-- A real value of `promptA3` for a small made-up issue.
+def realA3 : Prompt := promptA3 noCandidatesA3 "Sum is wrong\n\n sum 2 2 gives 5\n"
+def afterPlace : Prompt -> Option Text := fun (p : Prompt) => map (fun (c : Cut) => second c) (cutAt placeMark p)
+def fourNames : OrderList := texts ["a", "b", "c", "d"]
+
+-- LAW lawPlace The full text of a D prompt. The block is after the instructions and before the real issue. The nearest example is the last one. An answer with no claim is accepted.
+def lawPlace : Path Built (withA3 madeA3) (builtAs "<|im_start|>system\nRules.<|im_end|>\n<|im_start|>user\n=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===\n--- EXAMPLE ISSUE 1 ---\n1: f\n--- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---\n[7]\n--- EXAMPLE ISSUE 2 ---\n1: m\n2: n\n--- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---\n\{\"claims\":[]}\n--- EXAMPLE ISSUE 3 ---\n1: k\n--- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---\n[9]\n=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===\n1: real<|im_end|>\n<|im_start|>assistant\n") := refl
+
+-- LAW lawRealA3 A D prompt from a real `promptA3` value: without its block it is the A3 prompt, byte for byte.
+def lawRealA3 : Path (Option Prompt) (removedFrom (withA3 realA3)) (somePrompt realA3) := refl
+
+-- LAW lawRemoval The same with made-up prompts, also with blank lines at both ends of the issue.
+def lawRemoval : Path (List (Option Prompt)) (map (fun (p : Prompt) => removedFrom (withA3 p)) (prompts [madeA3, a3With "", a3With "\n 1: x \n\n", a3With "--- EXAMPLE ISSUE 1 ---\n"])) (map somePrompt (prompts [madeA3, a3With "", a3With "\n 1: x \n\n", a3With "--- EXAMPLE ISSUE 1 ---\n"])) := refl
+
+-- LAW lawSameNumbers An example issue has the line numbers that `promptA3` gives to a real issue with the same text, with blank lines and a final newline.
+def lawSameNumbers : Path (Option Text) (afterPlace (promptA3 noCandidatesA3 "a\n\n b\n\nc\n")) (some (textConcat (issueLines "a\n\n b\n\nc\n") "<|im_end|>\n<|im_start|>assistant\n")) := refl
+
+-- LAW lawNumbers The number of a line is its place in the issue file, from 1. A blank line has a number and no space after it. One final newline adds no line, and the empty text has no line.
+def lawNumbers : Path (List Text) (map issueLines (texts ["a\n\nb", "a\n\nb\n", "a\n\n", ""])) (texts ["1: a\n2:\n3: b", "1: a\n2:\n3: b", "1: a\n2:", ""]) := refl
+
+-- LAW lawShotText The text of one example: the issue with its numbered lines, then the answer on its line without its final newline.
+def lawShotText : Path (List Text) (textSplit "\n" (shotText 2 (exampleOf "x" "a\n\nb" "\{\"claims\":[]}\n"))) (texts ["--- EXAMPLE ISSUE 2 ---", "1: a", "2:", "3: b", "--- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---", "\{\"claims\":[]}", ""]) := refl
+
+-- LAW lawNoPlace A prompt without the place, or with the place two times, gives a refusal and no prompt.
+def lawNoPlace : Path (List Built) (map withA3 (prompts ["", "Rules.\n1: real", "<|im_start|>user\n1: real<|im_end|>\n", a3With "<|im_end|>\n<|im_start|>user\n"])) (map refusedPrompt (faults [noPlace, noPlace, noPlace, noPlace])) := refl
+
+-- LAW lawMarkInside An example with an opening or a closing chat mark, or with a mark of the block, is refused. A prompt that has a block already is refused.
+def lawMarkInside : Path (Prod (List Built) Built) (pair (map withShots (shotSets [endedWith "k" "<|im_end|>", endedWith "a <| b" "[9]", endedWith "a |> b" "[9]", endedWith "show <think>" "[9]", endedWith "k" "<tool_call>", endedWith "<tool_response>" "[9]", endedWith "k" "[end of text]", endedWith "k" "=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===\n1", endedWith "k" "=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===\n1"])) (either refusedPrompt withA3 (withA3 madeA3))) (pair (map refusedPrompt (faults [markInside, markInside, markInside, markInside, markInside, markInside, markInside, markInside, markInside])) (refusedPrompt markInside)) := refl
+
+-- LAW lawBackslash A block with a backslash is refused: in an example issue, in an example answer. A backslash in the A3 prompt is not in the block: the prompt is built and nothing in it changes.
+def lawBackslash : Path (Prod (List Built) (Option Prompt)) (pair (map withShots (shotSets [endedWith "k\\" "[9]", endedWith "k" "[\"\\\"\"]"])) (removedFrom (withA3 (a3With "1: a\\n")))) (pair (map refusedPrompt (faults [backslashInside, backslashInside])) (somePrompt (a3With "1: a\\n"))) := refl
+
+-- LAW lawNearestLast The three highest scores are selected, and the highest one is the last name. The order of the score list has no effect. A score can be below zero.
+def lawNearestLast : Path (List Nearest) (map (nearest fourNames) (scoreLists [scores [pair "a" 10, pair "b" 40, pair "c" 20, pair "d" 30], scores [pair "d" 30, pair "c" 20, pair "b" 40, pair "a" 10], scores [pair "a" (intNeg 1), pair "b" (intNeg 4), pair "c" (intNeg 2), pair "d" (intNeg 3)]])) (nearests [nearAs (namesFarToNear "c" "d" "b"), nearAs (namesFarToNear "c" "d" "b"), nearAs (namesFarToNear "d" "c" "a")]) := refl
+
+-- LAW lawTie Equal scores: the name that is first in ORDER.txt is the nearer one, also when the score list has another order.
+def lawTie : Path (List Nearest) (map (nearest fourNames) (scoreLists [scores [pair "a" 5, pair "b" 5, pair "c" 5, pair "d" 5], scores [pair "d" 5, pair "c" 5, pair "b" 5, pair "a" 5], scores [pair "a" 5, pair "b" 9, pair "c" 5, pair "d" 5]])) (nearests [nearAs (namesFarToNear "c" "b" "a"), nearAs (namesFarToNear "c" "b" "a"), nearAs (namesFarToNear "c" "a" "b")]) := refl
+
+-- LAW lawExactlyThree Three names are sufficient. Fewer than three, a name with no score, a name with two scores, a score of an unknown name, or a name two times in ORDER.txt is a refusal, never a shorter selection.
+def equalScores : OrderList -> Nearest := fun (o : OrderList) => nearest o (map (fun (n : Text) => pair n 5) o)
+def lawExactlyThree : Path (Prod (List Nearest) (List Nearest)) (pair (map equalScores (orderLists [texts ["a", "b", "c"], texts ["a", "b"], noTexts, texts ["a", "b", "c", "a"]])) (map (nearest fourNames) (scoreLists [scores [pair "a" 1, pair "b" 2, pair "c" 3], scores [pair "a" 1, pair "b" 2, pair "c" 3, pair "d" 4, pair "a" 1], scores [pair "a" 1, pair "b" 2, pair "c" 3, pair "d" 4, pair "z" 9]]))) (pair (nearests [nearAs (namesFarToNear "c" "b" "a"), notNear fewExamples, notNear fewExamples, notNear doubleName]) (nearests [notNear missingScore, notNear doubleName, notNear strangeName])) := refl
+
+-- LAW lawExamplesFor The names give the examples in the same order. A name that is not in the set, or is there two times, gives nothing.
+def lawExamplesFor : Path (Prod (List (Option ShotExamples)) (Option ShotExamples)) (pair (map (examplesFor (examples [nearOne, farOne, midOne])) (shotNames [namesFarToNear "far" "mid" "near", namesFarToNear "far" "mid" "z"])) (examplesFor (examples [nearOne, farOne, midOne, farOne]) (namesFarToNear "far" "mid" "near"))) (pair (shotLists [someShots madeShots, noShots]) noShots) := refl
+
+-- LAW lawOrderFile ORDER.txt has 12 different names. Another number, a name that is there two times or a name with a space is refused.
+def lawOrderFile : Path (List (Option OrderList)) (map orderOf (texts ["a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\n", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\na\n", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl m\n", ""])) (orders [someOrder (texts ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]), noOrder, noOrder, noOrder, noOrder]) := refl
+
+-- LAW lawCutFits A text under the limit and a text exactly at the limit do not change. The unit is a character, not a byte.
+def lawCutFits : Path (List EmbedText) (map (nearTextWithin 5) (texts ["", "ab\n", "ab\ncd", "abcde", "éé\néé"])) (texts ["", "ab\n", "ab\ncd", "abcde", "éé\néé"]) := refl
+
+-- LAW lawCutOver One character over the limit: the last line goes, and no part of it stays. A final newline that does not fit goes alone.
+def lawCutOver : Path (List EmbedText) (map (nearTextWithin 5) (texts ["ab\ncde", "ab\ncd\n", "ab\ncd\nef", "a\nb\ncdefgh\ni"])) (texts ["ab", "ab\ncd", "ab\ncd", "a\nb"]) := refl
+
+-- LAW lawCutLineOne A line 1 that is too long is cut at the limit. A line 1 exactly at the limit stays whole.
+def lawCutLineOne : Path (List EmbedText) (map (nearTextWithin 5) (texts ["abcdef", "abcdefgh\ni", "éééééé", "abcde\nf"])) (texts ["abcde", "abcde", "ééééé", "abcde"]) := refl
+
+-- LAW lawCutLimit The limit of the embedding text is 1900 characters.
+def lawCutLimit : Path (IssueText -> EmbedText) nearText (nearTextWithin 1900) := refl
+
+-- LAW lawLimitD The load limit of arm D is 10.00: a load of 9.99 may start and a load of 10.00 may not. A load that cannot be read may not start. Only the 1-minute load counts.
+def lawLimitD : Path (Prod CentiLoad (List Bool)) (pair loadLimitD (map isQuietD (texts ["load averages: 9.99 90.00 90.00\n", "load averages: 10.00 1.00 1.00\n", "load averages: 8.00 1.00 1.00\n", "load averages: x\n", ""]))) (pair 1000 (flags [true, false, true, false, false])) := refl

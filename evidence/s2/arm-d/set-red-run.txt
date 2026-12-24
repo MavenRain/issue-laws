@@ -1,0 +1,16 @@
+PASS good-control: must be accepted; found []
+PASS backslash: must be refused by backslash; found [a.backslash 1, b.not-checked 1, c.not-checked 1]
+PASS too-many-bytes: must be refused by too-many-bytes; found [a.too-many-bytes 1319, b.not-checked 1, c.not-checked 1]
+PASS banned-text: must be refused by banned-text; found [a.banned-text 1, b.not-checked 1, c.not-checked 1]
+PASS value-not-in-text: must be refused by not-on-line; found [b.claim-lost 1, b.not-canonical 1, b.claim-lost 1, b.not-canonical 1, c.not-on-line 3]
+PASS value-lost-by-decoder: must be refused by claim-lost; found [b.claim-lost 1, b.not-canonical 1, b.claim-lost 1, b.not-canonical 1, c.not-on-line 3]
+PASS unknown-field: must be refused by not-canonical; found [b.not-canonical 1, b.not-canonical 1]
+PASS wrong-line: must be refused by not-on-line; found [c.not-on-line 1, c.not-on-line 1]
+PASS not-json: must be refused by not-decoded; found [b.not-decoded 1]
+PASS two-values: must be refused by claims-disagree; found [b.claims-disagree 2, b.claims-disagree 2]
+PASS copied-line: must be refused by line-copied; found [d.line-copied 4]
+PASS copied-name: must be refused by name-copied; found [d.name-copied 1]
+cases: 12
+RESULT: PASS
+
+[exited with code 0]
