@@ -1,0 +1,11 @@
+{
+  "claims": [
+    {
+      "line": 37,
+      "kind": "fails",
+      "call": "ron::from_str::<u32>(\"0xAu32\")"
+    }
+  ]
+} [end of text]
+
+

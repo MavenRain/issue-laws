@@ -1,0 +1,1 @@
+image-rs-image-2693	abd_0	fail	pass	useful	checks 1	line 18 returns:"ImageFormat::from_mime_type","\"IMAGE/PNG\"","Some(ImageFormat::Png)" (kept by A and A2)

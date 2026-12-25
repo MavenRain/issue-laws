@@ -56,6 +56,17 @@ What this gives S2 (do these on development issues only, one change at a time):
   `piecesValues` and `piecesFunctions` reclaims nothing. Correction: a `fold` with the results as accumulator (lawPieces).
 
 ## S2 progress (2026-12-22, claude7). Nothing committed or pushed.
+ARM D DONE, 2026-12-25 (staged, not committed): 6 of 6 model runs done, 13:02 to 13:21, each exit 0 on its first start,
+load at start 8.23 to 9.94 (limit 10.00). USER decision of 2026-12-25: no wait helper, start directly, other sessions may
+build during the runs. 8 claims: 5 match, 2 extra, 1 wrong (ron). Two sets of marks agree on all 8. Both filters keep the
+same 8. Precision D 5 of 8; A3 4 of 11 (filter of arm A) and 6 of 13 (filter A2). Recall D 5 of 12; A3 4 of 12 and 6 of 12.
+With K1 as extra, D has 4 of 8 and 4 of 12. Useful rate, measured: D 5 of 8; A3 4 of 11 and 6 of 13. Gained: wkt E1 (both
+filters), image E1 (filter of arm A only). Lost: ron E1 (both), geo E1 (A2 only). D is not better than A3 on both filters.
+n = 1, 6 issues: a reason for a test, not a result. Evidence: `evidence/s2/arm-d/MARKS.md` and `COMPARE.md`. Open for the
+USER: control runs or not (recommendation: no), which arm and filter to freeze (recommendation: A3 with A2), go for the 20
+test issues and their load limit. wkt of arm B is open too (`S4-B-RESUME5-PROMPT.md`). Next:
+`S5-FREEZE-CLAUDE7-1225-PROMPT.md`.
+
 ARM D, 2026-12-24 (staged, no model run): the set of 12 made-up examples is frozen (`evidence/s2/arm-d/SET-FREEZE.md`). The rules of the D
 prompt are built. The 19 laws in `s4-d-rules-laws.lang` rejected all 28 wrong bodies in `s4-d-gate.lang`. Work remains on the embedding step, the runner,
 the 6 runs (load below 10.00), then the comparison with A3 only. wkt of arm B is open too. Next: `S4-D-RESUME1-PROMPT.md`.

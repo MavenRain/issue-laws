@@ -1,0 +1,89 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+--- EXAMPLE ISSUE 1 ---
+1: Panic when marking the bit just past the end
+2:
+3: Hi, and thanks for flagrow! I hit a crash while I was porting a small scheduler to it.
+4:
+5: ```rust
+6: fn main() {
+7:     // first argument: the bit, second argument: how many bits the set has
+8:     let set = flagrow::mark_bit(64, 64);
+9:     dbg!(set.is_ok());
+10: }
+11: ```
+12:
+13: The `dbg!` line is never reached. The output is:
+14:
+15: ```text
+16: thread 'main' panicked at src/row.rs:41:
+17: index out of bounds: the len is 64 but the index is 64
+18: ```
+19:
+20: Bits are numbered from zero, so bit 64 is one too far for this set. The function already has a `Result` in its signature, so I expected `mark_bit(64, 64)` to give an `Err` here, not a panic.
+21:
+22: Seen on the current main branch.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+{"claims":[{"line":20,"kind":"fails","call":"mark_bit(64, 64)"}]}
+--- EXAMPLE ISSUE 2 ---
+1: Wrap-around is off by one in slot_after
+2:
+3: loopring 0.3.1, rustc 1.79, Linux
+4:
+5: I step a cursor round a ring of 8 slots. When the cursor is on the last slot, it walks off the end:
+6:
+7: ```rust
+8: use loopring::slot_after;
+9:
+10: let next = slot_after(7, 8);
+11: // next is 8, so buf[next] is out of range
+12: ```
+13:
+14: The second argument is the number of slots, so the last valid slot is 7. `slot_after(7, 8)` should return `0`.
+15:
+16: I think the comparison in there is `>` where it needs `>=`.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+{"claims":[{"line":14,"kind":"returns","call":"slot_after(7, 8)","value":"0"}]}
+--- EXAMPLE ISSUE 3 ---
+1: Lane version of the trace drops the last cells
+2:
+3: The lanes are only there for speed. For every grid, `trace_sum` and `trace_sum_lanes` should return the same number.
+4:
+5: They do not when the side of the grid is not a multiple of 4. The lane code adds the diagonal four cells at a time and never comes back for the rest.
+6:
+7: ```rust
+8: let grid = gridlet::Grid::filled(6, 1);
+9: let plain = gridlet::trace_sum(&grid);
+10: let lanes = gridlet::trace_sum_lanes(&grid);
+11: assert_eq!(plain, lanes); // fails, the lane sum is too small
+12: ```
+13:
+14: A scalar loop over the remainder would fix it.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+{"claims":[{"line":3,"kind":"same_as","function":"trace_sum","other":"trace_sum_lanes"}]}
+=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===
+1: Text after the geometry is ignored: POINT(1 2),POINT(3 4) parses as POINT(1 2)
+2:
+3: Parsing stops once the geometry is complete. Any text after it is ignored without an error:
+4:
+5: ```rust
+6: use std::str::FromStr;
+7: let w = wkt::Wkt::<f64>::from_str("POINT(1 2),POINT(3 4)").unwrap();
+8: assert_eq!(w.to_string(), "POINT(1 2)"); // second point dropped
+9: wkt::Wkt::<f64>::from_str("POINT(1 2))").unwrap();   // Ok
+10: wkt::Wkt::<f64>::from_str("POINT(1 2) foo").unwrap(); // Ok
+11: ```
+12:
+13: GEOS (`shapely.from_wkt`) and PostGIS reject these ("Unexpected text after end of geometry"). I hit it while comparing the parser with GEOS on random WKT: 151 of 20k inputs had trailing text and all were accepted.
+14:
+15: The fix is a check for leftover tokens at the end of `Wkt::from_tokens`. I have a PR ready. The `visit_wkt` in #163 ends the same way, so it would need the same check.<|im_end|>
+<|im_start|>assistant

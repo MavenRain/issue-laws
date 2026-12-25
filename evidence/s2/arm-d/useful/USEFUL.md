@@ -1,0 +1,12 @@
+# Useful rate, arm d
+
+Made by s4-ab-rate.lang. A law with the result "time limit" or "build stopped" has no verdict: it is not a law that does not compile, and not a law that is not useful. "build stopped": the build ended without an error of the compiler for the law, for example at the memory limit.
+
+| issue | laws | useful | true, does not detect | wrong or not adopted | not evaluable | time limit | build stopped | source |
+|---|---|---|---|---|---|---|---|---|
+| ron-rs-ron-599 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | built in this arm |
+| paupino-rust-decimal-829 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | built in this arm |
+| tafia-quick-xml-1074 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | built in this arm |
+| georust-geo-1605 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | built in this arm |
+| image-rs-image-2693 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | built in this arm |
+| georust-wkt-169 | 3 | 3 | 0 | 0 | 0 | 0 | 0 | built in this arm |

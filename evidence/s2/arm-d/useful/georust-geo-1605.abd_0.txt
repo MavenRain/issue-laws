@@ -1,0 +1,11 @@
+georust-geo-1605	abd_0	not evaluable	not evaluable	not evaluable	checks 1	line 21 same_as:"simplify_vw","simplify_vw_idx" (kept by A and A2)
+
+PARENT build exit 101
+E src/bin/abd_0.rs:10:212  E0308  mismatched types
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/abd_0.rs:10:212  E0308  mismatched types
+FAIL build: 1 error, 0 warnings
+

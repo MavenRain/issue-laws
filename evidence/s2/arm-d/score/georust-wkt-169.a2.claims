@@ -1,0 +1,1 @@
+8␟fails␟wkt::Wkt::<f64>::from_str␟"POINT(1 2),POINT(3 4)"␞9␟fails␟wkt::Wkt::<f64>::from_str␟"POINT(1 2))"␞10␟fails␟wkt::Wkt::<f64>::from_str␟"POINT(1 2) foo"␞

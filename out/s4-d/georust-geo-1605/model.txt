@@ -1,0 +1,3 @@
+{"claims":[{"line":21,"kind":"same_as","function":"simplify_vw","other":"simplify_vw_idx"}]} [end of text]
+
+

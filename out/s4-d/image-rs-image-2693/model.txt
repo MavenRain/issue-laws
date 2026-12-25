@@ -1,0 +1,3 @@
+{"claims":[{"line":18,"kind":"returns","call":"ImageFormat::from_mime_type(\"IMAGE/PNG\")","value":"Some(ImageFormat::Png)"}]} [end of text]
+
+

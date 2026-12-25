@@ -1,0 +1,4 @@
+before: 13:20  1 user, load averages: 9.94 12.79 18.93
+after:  13:21  1 user, load averages: 26.85 16.79 20.08
+start 1798230044
+end   1798230092

@@ -1,0 +1,25 @@
+-- Check the six Arm D runs, report command changes from A3, score D and confirm A3 and B stayed unchanged.
+-- Start: `langc run s4-d-after.lang after`, in the sandbox, after `s4-d-run.lang runs`. It stops at the first failure with exit 1. Exit 0 = each step passed.
+-- The preflight checks complete commands. Show differing arguments in order for inspection.
+import "s4-d-after-rules.lang" (Words, onlyIn, wordsOf, isClean)
+import "s4-e-session.lang" (WorkPath, command, onInt, readText, withWrite, runCommand, told)
+import "s4-run-guards.lang" (IssueName)
+import "s4-d-verify.lang" (issues)
+
+def w : Text := "/Users/oobi/Documents/issue-laws-work"
+def langc : Text := "/Users/oobi/Documents/errand-lang/build/langc"
+def git : Text := "/usr/bin/git"
+def twentyMinutes : Duration := durationOf 1200000000000
+
+def put : Bytes -> Script ExitCode -> Script ExitCode := fun (b : Bytes) => withWrite (writeStdout b)
+def stopAt : Text -> Text -> Script ExitCode := fun (why label : Text) => told "STOP at {label}: {why}" (scriptPure ExitCode (exitCodeOf 1))
+def must : Text -> List Text -> Script ExitCode -> Script ExitCode := fun (label : Text) (xs : List Text) (next : Script ExitCode) => option (stopAt "bad command" label) (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => told "== {label}: exit {intToText (natToInt code)}" (put out (put err (boolIf (intEq (natToInt code) 0) next (stopAt "exit is not 0" label))))) (fun (_ : Nat) (_ _ : Bytes) => stopAt "signal" label) (fun (_ : FsErr) => stopAt "did not start" label) (fun (_ _ : Bytes) => stopAt "time limit" label) (stopAt "output over the cap" label) r)) (cmdSpec (map textToBytes xs) twentyMinutes 2000000 200000)
+
+def count : Words -> Text := fun (xs : Words) => intToText (natToInt (listLen xs))
+def difference : Words -> Words -> Text := fun (d a : Words) => "words {count d} and {count a}. Differing arguments in D [{textJoin " " (onlyIn d a)}], in A3 [{textJoin " " (onlyIn a d)}]"
+def withWords : WorkPath -> (Words -> Script ExitCode) -> Script ExitCode := fun (p : WorkPath) (k : Words -> Script ExitCode) => readText p (fun (raw : Text) => boolIf (textEq (textTrim raw) "") (stopAt "empty command" p) (k (wordsOf raw)))
+def compared : IssueName -> Script ExitCode -> Script ExitCode := fun (i : IssueName) (next : Script ExitCode) => withWords "{w}/out/s4-d/{i}/command.txt" (fun (d : Words) => withWords "{w}/out/s4-a3/{i}/command.txt" (fun (a : Words) => told "command {i}: {difference d a}" next))
+
+def unchanged : Script ExitCode := runCommand (command [git, "-C", w, "status", "--short", "--", "out/s4-a3", "out/s4-b", "evidence/s2/arm-a3", "evidence/s2/arm-b"]) (fun (code : Nat) (out _ : Text) => boolIf (isClean code out) (told "A3 and B: no change" (scriptPure ExitCode (exitCodeOf 0))) (told out (stopAt "A3 or B changed, or git failed" "git status")))
+def scoring : Script ExitCode := must "decide d" [langc, "run", "{w}/s4-ab-decide.lang", "decide", "d"] (must "verifyD" [langc, "run", "{w}/s4-ab-decide.lang", "verifyD"] (must "score d" [langc, "run", "{w}/s4-ab-decide.lang", "score", "d"] unchanged))
+def after : Entry := entryOf 64000000 0 (must "check" [langc, "run", "{w}/s4-ab-d.lang", "check"] (fold compared scoring issues)) onInt

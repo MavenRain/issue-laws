@@ -1,0 +1,6 @@
+| ron-rs-ron-599 | complete | 1 | 1 | 0 | 1 | 1 | 0 |
+items of `fails` that are not in `calls`: none
+filter of arm A: 1 of 1 decoded claims kept
+KEPT: line 37: fails: ron::from_str::<u32>("0xAu32") must return Err or None, and must not panic
+filter A2: 1 of 1 decoded claims kept
+KEPT: line 37: fails: ron::from_str::<u32>("0xAu32") must return Err or None, and must not panic

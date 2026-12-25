@@ -1,0 +1,13 @@
+georust-wkt-169	abd_0	fail	pass	useful	checks 1	line 8 fails:"wkt::Wkt::<f64>::from_str","\"POINT(1 2),POINT(3 4)\"" (kept by A and A2)
+
+PARENT exit 1
+ready
+fails: IsValue
+case: Broken
+
+
+FIX exit 0
+ready
+fails: IsErr
+case: Holds
+

@@ -1,0 +1,6 @@
+| georust-geo-1605 | complete | 1 | 1 | 0 | 1 | 1 | 0 |
+items of `fails` that are not in `calls`: none
+filter of arm A: 1 of 1 decoded claims kept
+KEPT: line 21: same_as: simplify_vw and simplify_vw_idx must give the same result on every input
+filter A2: 1 of 1 decoded claims kept
+KEPT: line 21: same_as: simplify_vw and simplify_vw_idx must give the same result on every input

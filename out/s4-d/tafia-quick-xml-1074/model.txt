@@ -1,0 +1,11 @@
+{
+  "claims": [
+    {
+      "line": 28,
+      "kind": "never_panics",
+      "function": "Text::from"
+    }
+  ]
+} [end of text]
+
+

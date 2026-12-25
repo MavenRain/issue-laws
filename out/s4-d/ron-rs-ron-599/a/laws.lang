@@ -1,0 +1,40 @@
+-- issue-laws output. Open laws: obligations on the fixed code. They are not proved for the real code.
+-- source: https://github.com/ron-rs/ron/issues/599
+-- model: qwen3:4b-instruct-2507-q4_K_M sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 (frozen; it selects from per-issue enums)
+-- prelude: issue-laws prelude v1
+
+-- issue-laws prelude v1. Observed behaviour of a Rust codebase, as source text.
+-- The type names are transparent aliases of Bytes: repair-lang refuses a guest `family` (REFUSE_DATA).
+def RustPath : Type 0 := Bytes
+def ArgSource : Type 0 := Bytes
+def RustExpr : Type 0 := Bytes
+def Call : Type 0 := Prod RustPath ArgSource
+def Observation : Type 0 := Sum RustExpr (Sum Unit Unit)
+def returned : RustExpr -> Observation := fun v => inl v
+def failed : Observation := inr (inl unit)
+def panicked : Observation := inr (inr unit)
+def Codebase : Type 0 := Call -> Observation
+def survives : Observation -> Flag := fun o =>
+  either (fun (v : RustExpr) => flagYes)
+    (fun (r : Sum Unit Unit) => either (fun (u : Unit) => flagYes) (fun (u : Unit) => flagNo) r) o
+def andThen : Codebase -> RustPath -> Observation -> Observation := fun run g o =>
+  either (fun (v : RustExpr) => run (pair g v)) (fun (r : Sum Unit Unit) => inr r) o
+
+def Returns : Call -> RustExpr -> Codebase -> Type 0 := fun c v run => Path Observation (run c) (returned v)
+def Fails : Call -> Codebase -> Type 0 := fun c run => Path Observation (run c) failed
+def NeverPanics : RustPath -> Codebase -> Type 0 := fun f run =>
+  (args : ArgSource) -> Path Flag (survives (run (pair f args))) flagYes
+def Coincide : RustPath -> RustPath -> Codebase -> Type 0 := fun f g run =>
+  (args : ArgSource) -> Path Observation (run (pair f args)) (run (pair g args))
+def RoundTrip : RustPath -> RustPath -> Codebase -> Type 0 := fun f g run =>
+  (x : RustExpr) -> Path Observation (andThen run g (run (pair f x))) (returned x)
+
+def alwaysFails : Codebase := fun c => failed
+def alwaysPanics : Codebase := fun c => panicked
+def echo : Codebase := fun c => returned (second c)
+def ownName : Codebase := fun c => returned (first c)
+
+-- line 37:   left: Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })
+-- claim: fails: ron::from_str::<u32>("0xAu32") must return Err or None, and must not panic
+def issueLaw0 : Codebase -> Type 0 := Fails (pair (bytes (cons 114 (cons 111 (cons 110 (cons 58 (cons 58 (cons 102 (cons 114 (cons 111 (cons 109 (cons 95 (cons 115 (cons 116 (cons 114 (cons 58 (cons 58 (cons 60 (cons 117 (cons 51 (cons 50 (cons 62 nil))))))))))))))))))))) (bytes (cons 34 (cons 48 (cons 120 (cons 65 (cons 117 (cons 51 (cons 50 (cons 34 nil))))))))))
+def issueLaw0Sat : issueLaw0 alwaysFails := refl

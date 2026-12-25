@@ -5,7 +5,7 @@ This repository records development experiments on laws generated from Rust issu
 - [A2](evidence/s2/arm-a2/MARKS.md) replayed six saved outputs with a revised contradiction filter. Two of its three additional laws were useful. The filter was designed after inspecting these cases.
 - [A3](evidence/s2/arm-a3/MARKS.md) changed candidate extraction. Six of [13 laws](evidence/s2/arm-a3/useful/USEFUL.md) were useful.
 - [Arm B](evidence/s2/arm-b/MARKS.md) ranked candidates. It completed five issues and produced the same laws as A3 on those issues. Four of [ten laws](evidence/s2/arm-b/useful/USEFUL.md) were useful. WKT never ran in B and is excluded from this comparison.
-- [Arm D](evidence/s2/arm-d/compare/table.md) adds three worked examples to each A3 prompt. The six requests are ready. This snapshot contains no D model results.
+- [Arm D](evidence/s2/arm-d/COMPARE.md) added [three worked examples](evidence/s2/arm-d/compare/table.md) to each A3 prompt. Both filters kept the same eight laws, [five of which were useful](evidence/s2/arm-d/useful/USEFUL.md). Arm D [found five of twelve expected laws](evidence/s2/arm-d/MARKS.md). A3 found four with the original filter and six with A2. Each arm ran once per development issue.
 
 ## Arm E diagnostics
 
@@ -36,6 +36,8 @@ Run from the repository root with Errand and `/usr/bin/shasum`.
 ```
 
 The verifier checks all 36 frozen files in each snapshot and all six request manifests. It also compares each schema with A3 and checks that removing one example block restores the A3 prompt. It reads only checkout files.
+
+The [six run directories](out/s4-d) preserve the model output byte for byte. Even `model.json` includes the completion marker and trailing newlines. Use the [decoded claims](evidence/s2/arm-d/score/SCORE.md) for the comparison. The full workspace check below also verifies the saved run and score hashes.
 
 The [original manifest](evidence/s2/arm-d/pre-review/FROZEN.txt) and [original runner](evidence/s2/arm-d/pre-review/s4-d-run.lang.txt) belong to the recorded rehearsal. The [active manifest](evidence/s2/arm-d/FROZEN.txt) changes only the runner digest. The reviewed runner recomputes the complete list of expected hashes before starting a run. The examples, order, rankings, prompts and schemas are unchanged.
 

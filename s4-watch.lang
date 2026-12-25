@@ -1,0 +1,28 @@
+-- Wait for two quiet observations 20 seconds apart. Only uptime, ps and sleep run.
+-- Start: `langc run s4-watch.lang wait`, outside the sandbox, because `ps` does not start in it.
+-- Exit 0 signals quiet, 3 means all observations were used, and 1 reports a startup or output error.
+-- A failed pause resets the streak. A successful pause may produce no text.
+-- A look with no result (time limit, signal, error, too much output) is not quiet, and the wait goes on. Before this rule, one `ps` that did not end in 220 s stopped two helpers (2026-12-25, 01:39).
+-- Control: `rehearse` has a process list that cannot end in its time limit. It must show two looks with "no process list" and end with exit 3.
+import "s4-watch-rules.lang" (Reason, PsText, UptimeText, lookOf, reasonsOf, Streak, fresh, oneQuiet, noResult, observed, afterPause, Step, trace)
+import "s4-e-session.lang" (Command, command, onInt, failed, told, finish, ended)
+
+def Watch : Type 0 := Streak -> Script ExitCode
+def Nap : Type 0 := Watch -> Watch
+def Reader : Type 0 := Prod Command Duration
+def oneMinute : Duration := durationOf 60000000000
+def uptime : Reader := pair (command ["/usr/bin/uptime"]) oneMinute
+
+-- A successful sleep has empty stdout. Keep it distinct from a failed read or pause.
+def seen : Reader -> (Option Text -> Script ExitCode) -> Script ExitCode := fun (c : Reader) (k : Option Text -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out _ : Bytes) => k (observed code out)) (fun (_ : Nat) (_ _ : Bytes) => k noResult) (fun (_ : FsErr) => failed "cannot start: {textJoin " " (first c)}") (fun (_ _ : Bytes) => k noResult) (k noResult) r)) (cmdSpec (map textToBytes (first c)) (second c) 400000 100000)
+
+def napOf : Text -> Nap := fun (secs : Text) (rest : Watch) (q : Streak) => seen (pair (command ["/bin/sleep", secs]) oneMinute) (fun (out : Option Text) => rest (afterPause q out))
+def reading : Reader -> (Text -> Script ExitCode) -> Script ExitCode := fun (c : Reader) (k : Text -> Script ExitCode) => seen c (fun (out : Option Text) => k (option "" (fun (s : Text) => s) out))
+def afterQuiet : Watch -> Streak -> Script ExitCode := fun (rest : Watch) (quiet : Streak) => either (fun (_ : Unit) => told "quiet look 1" (rest oneQuiet)) (fun (_ : Unit) => told "QUIET: start the runs now" finish) quiet
+def judged : Watch -> Streak -> UptimeText -> List Reason -> Script ExitCode := fun (rest : Watch) (quiet : Streak) (u : UptimeText) (rs : List Reason) => boolIf (intEq (natToInt (listLen rs)) 0) (afterQuiet rest quiet) (told (textSlice "busy at {textTrim u}: {textJoin ", " rs}" 0 600) (rest fresh))
+def oneLook : Reader -> Reader -> Watch -> Watch := fun (up list : Reader) (rest : Watch) (quiet : Streak) => reading up (fun (u : UptimeText) => reading list (fun (p : PsText) => judged rest quiet u (reasonsOf (lookOf u p))))
+def giveUp : Watch := fun (_ : Streak) => told "NOT QUIET: the looks are used" (ended (exitCodeOf 3))
+def watching : Nap -> Reader -> Reader -> Nat -> Watch := fun (nap : Nap) (up list : Reader) (n : Nat) => fold (fun (step : Step) (rest : Watch) => either (fun (_ : Unit) => oneLook up list rest) (fun (_ : Unit) => nap rest) step) giveUp (trace n)
+
+def wait : Entry := entryOf 64000000 0 (watching (napOf "20") uptime (pair (command ["/bin/ps", "-axo", "pcpu=,comm="]) oneMinute) 500 fresh) onInt
+def rehearse : Entry := entryOf 64000000 0 (watching (napOf "0") uptime (pair (command ["/bin/sleep", "5"]) (durationOf 1000000000)) 2 fresh) onInt

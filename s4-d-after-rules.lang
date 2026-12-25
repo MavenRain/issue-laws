@@ -1,0 +1,26 @@
+-- The words of a saved command, and the verdict on `git status --short`. Word and StatusText are aliases of Text, because raw program text has no more precise type here.
+def Word : Type 0 := Text
+def Words : Type 0 := List Word
+def StatusText : Type 0 := Text
+def noWords : Words := nil
+
+-- Compare each argument with the one at its position. A missing counterpart differs.
+def sameAt : Words -> Int -> Word -> Bool := fun (ys : Words) (i : Int) (x : Word) => option false (fun (y : Word) => textEq x y) (bind (intToNat i) (fun (n : Nat) => listGet ys n))
+def onlyIn : Words -> Words -> Words := fun (xs ys : Words) => fold (fun (x : Word) (rest : Int -> Words) (i : Int) => listAppend (boolIf (sameAt ys i x) noWords (cons x noWords)) (rest (intAdd i 1))) (fun (_ : Int) => noWords) xs 0
+def wordsOf : Text -> Words := fun (t : Text) => filter (fun (word : Word) => boolNot (textEq word "")) (textSplit " " (textReplace "\n" " " (textTrim t)))
+def isClean : Nat -> StatusText -> Bool := fun (code : Nat) (t : StatusText) => boolAnd (intEq (natToInt code) 0) (textEq (textTrim t) "")
+
+def commandD : Words := ["llama", "-f", "out/s4-d/x/prompt.txt", "--seed", "1"]
+def commandA3 : Words := ["llama", "-f", "out/s4-a3/x/prompt.txt", "--seed", "1"]
+
+-- The differing words of each command, in order.
+def lawOnlyIn : Path (Prod Words Words) (pair (onlyIn commandD commandA3) (onlyIn commandA3 commandD)) (pair ["out/s4-d/x/prompt.txt"] ["out/s4-a3/x/prompt.txt"]) := refl
+
+-- Each changed value is visible in argument order, even if it also occurs elsewhere.
+def flagsD : Words := wordsOf "--temp 1 --seed 0 -n 1 1\n"
+def flagsA3 : Words := wordsOf "--temp 0 --seed 1 -n 1\n"
+def lawArgumentOrder : Path (Prod Words Words) (pair (onlyIn flagsD flagsA3) (onlyIn flagsA3 flagsD)) (pair ["1", "0", "1"] ["0", "1"]) := refl
+
+def lawCommandInput : Path (Prod Words Words) (pair (wordsOf "   \n") (wordsOf "m  -f\nx\n")) (pair noWords ["m", "-f", "x"]) := refl
+-- Clean = git ended with 0 and wrote no line. A git failure is not clean.
+def lawClean : Path (Prod Bool (Prod Bool Bool)) (pair (isClean 0 "") (pair (isClean 0 " M out/s4-a3/x\n") (isClean 128 ""))) (pair true (pair false false)) := refl

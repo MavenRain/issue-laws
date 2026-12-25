@@ -1,0 +1,90 @@
+import "s4-run-guards.lang" (CentiLoad, ExitNo, acceptsExit, success)
+
+def UptimeText : Type 0 := Text
+def CpuShare : Type 0 := Int
+def field : List Text -> Nat -> Text := fun (xs : List Text) (n : Nat) => option "" (fun (s : Text) => s) (listGet xs n)
+def missingNumber : Option Int := none
+def unsigned : Text -> Option Int := fun (s : Text) => resultCase JsonErr Json (Option Int) (fun (_ : JsonErr) => missingNumber) (fun (j : Json) => bind (jsonAsInt j) (fun (n : Int) => boolIf (boolAnd (intLe 0 n) (textEq s (intToText n))) (some n) missingNumber)) (jsonParse s)
+
+-- Prefix the fraction with 1 to preserve leading zeroes while reading an integer.
+def hundredths : List Text -> Option Int := fun (parts : List Text) => boolIf (boolAnd (intEq (natToInt (listLen parts)) 2) (intEq (natToInt (textLen (field parts 1))) 2)) (bind (unsigned (field parts 0)) (fun (whole : Int) => map (fun (fraction : Int) => intAdd (intMul whole 100) (intSub fraction 100)) (unsigned "1{field parts 1}"))) missingNumber
+def centiOf : Text -> Option Int := fun (v : Text) => hundredths (textSplit "." v)
+def firstLoad : List Text -> Option CentiLoad := fun (xs : List Text) => boolIf (intEq (natToInt (listLen xs)) 3) (bind (centiOf (field xs 2)) (fun (_ : CentiLoad) => bind (centiOf (field xs 1)) (fun (_ : CentiLoad) => centiOf (field xs 0)))) missingNumber
+def loadOf : UptimeText -> Option CentiLoad := fun (u : UptimeText) => firstLoad (filter (fun (x : Text) => boolNot (textEq x "")) (textSplit " " (textTrim (field (textSplit "load averages:" u) 1))))
+
+-- One look at the machine: the output of `uptime` and of `ps -axo pcpu=,comm=`. The names are aliases of Text, because raw program output has no more precise type here.
+def PsText : Type 0 := Text
+def PsLine : Type 0 := Text
+def Program : Type 0 := Text
+def Reason : Type 0 := Text
+def Look : Type 0 := Prod UptimeText PsText
+def idle : Option Program := none
+def noReasons : List Reason := nil
+def psLines : List PsLine -> List PsLine := fun (xs : List PsLine) => xs
+def programs : List (Option Program) -> List (Option Program) := fun (xs : List (Option Program)) => xs
+def reasons : List Reason -> List Reason := fun (xs : List Reason) => xs
+def looks : List Look -> List Look := fun (xs : List Look) => xs
+def lookOf : UptimeText -> PsText -> Look := fun (u : UptimeText) (p : PsText) => pair u p
+def upAt : Text -> UptimeText := fun (load : Text) => "22:43  up 3 days, 13:24, 38 users, load averages: {load} 25.24 38.72\n"
+
+-- A load of 10.00 or a CPU share of 10.0 percent blocks a quiet observation. Both use hundredths.
+def loadLimit : CentiLoad := 1000
+def busyFrom : CpuShare := 1000
+
+-- Programs of the desktop, and the agent programs (claude, codex) themselves. The programs that an agent starts are not in these lists.
+def desktopFolders : List Text := ["/System/", "/usr/libexec/", "/usr/sbin/", "/Library/", "/sbin/"]
+def desktopNames : List Text := ["claude", "kernel_task", "ps", "/bin/ps", "-zsh", "/bin/zsh", "uptime"]
+def desktopParts : List Text := ["MTGA", "/share/claude/versions/", "/.codex/packages/", "/Applications/"]
+def anyOf : (Text -> Bool) -> List Text -> Bool := fun (p : Text -> Bool) (xs : List Text) => fold (fun (x : Text) (rest : Bool) => boolOr (p x) rest) false xs
+def contains : Text -> Text -> Bool := fun (t part : Text) => intLt 1 (natToInt (listLen (textSplit part t)))
+def isDesktop : Program -> Bool := fun (p : Program) => boolAnd (boolNot (contains p "/Developer/")) (boolOr (anyOf (contains p) desktopParts) (boolOr (anyOf (fun (f : Text) => textStartsWith f p) desktopFolders) (anyOf (textEq p) desktopNames)))
+
+def shareText : PsLine -> Text := fun (l : PsLine) => field (textSplit " " (textTrim l)) 0
+def shareOf : PsLine -> Option CpuShare := fun (l : PsLine) => centiOf "{shareText l}0"
+def programOf : PsLine -> Program := fun (l : PsLine) => textTrim (textSlice (textTrim l) (textLen (shareText l)) (textLen l))
+def busyAt : CpuShare -> Program -> Option Program := fun (s : CpuShare) (p : Program) => boolIf (boolOr (intLt s busyFrom) (isDesktop p)) idle (some p)
+def unknownProcess : Option Reason := some "process unknown"
+def busyOf : PsLine -> Option Reason := fun (l : PsLine) => boolIf (textEq (textTrim l) "") idle (option unknownProcess (fun (s : CpuShare) => boolIf (textEq (programOf l) "") unknownProcess (busyAt s (programOf l))) (shareOf l))
+
+def loadReasons : UptimeText -> List Reason := fun (u : UptimeText) => option (reasons ["load unknown"]) (fun (l : CentiLoad) => boolIf (intLt l loadLimit) noReasons (reasons ["load"])) (loadOf u)
+def programReasons : PsText -> List Reason := fun (p : PsText) => boolIf (textEq (textTrim p) "") (reasons ["no process list"]) (fold (fun (l : PsLine) (rest : List Reason) => option rest (fun (x : Reason) => cons x rest) (busyOf l)) noReasons (psLines (textSplit "\n" p)))
+def reasonsOf : Look -> List Reason := fun (x : Look) => listAppend (loadReasons (first x)) (programReasons (second x))
+
+-- CPU at or above the limit counts as work, except for desktop programs. Developer tools count as work.
+def lawBusy : Path (List (Option Program)) (map busyOf (psLines [" 28.2 ./s14-langc-loop", "  9.9 ./s14-langc-loop", " 10.0 langc", "106.0 /Applications/iTerm.app/Contents/MacOS/iTerm2", " 55.0 /Users/x/Applications/iTerm.app/Contents/MacOS/iTerm2", " 14.0 /Users/x/.codex/packages/app-server-daemon/releases/1/bin/codex", " 59.3 /System/Library/Frameworks/CoreServices.framework/mds_stores", " 45.0 /Library/Developer/CommandLineTools/usr/bin/clang", " 45.0 /Applications/Xcode.app/Contents/Developer/usr/bin/ld", " 12.5 claude", " 12.5 /private/tmp/claude-501/s/1/scratchpad/test", " 33.1 /Users/x/Games/MTGA.app/Contents/MacOS/MTGA", "", " 99.0 llama-completion"])) (programs [some "./s14-langc-loop", idle, some "langc", idle, idle, idle, idle, some "/Library/Developer/CommandLineTools/usr/bin/clang", some "/Applications/Xcode.app/Contents/Developer/usr/bin/ld", idle, some "/private/tmp/claude-501/s/1/scratchpad/test", idle, idle, some "llama-completion"]) := refl
+-- The machine is quiet when there is no reason. A load that is not known and an empty process list are reasons.
+def lawReasons : Path (List (List Reason)) (map reasonsOf (looks [lookOf (upAt "9.99") " 28.2 /System/x\n  0.0 langc\n", lookOf (upAt "10.00") " 28.2 /System/x\n", lookOf (upAt "9.99") " 28.2 ./t\n 50.0 langc\n", lookOf "" " 28.2 /System/x\n", lookOf (upAt "9.99") ""])) [noReasons, reasons ["load"], reasons ["./t", "langc"], reasons ["load unknown"], reasons ["no process list"]] := refl
+
+-- Check the measured values themselves as well as the resulting quiet or busy decision.
+def lawReadings : Path (Prod (Option CentiLoad) (Option CpuShare)) (pair (loadOf (upAt "10.01")) (shareOf " 10.1 cc")) (pair (some 1001) (some 1010)) := refl
+
+def lawProgramName : Path (Option Program) (busyOf " 10.0 ./tool 10.0 worker") (some "./tool 10.0 worker") := refl
+
+def loadsToCheck : List UptimeText := [upAt "0.00", upAt "10.00", upAt "123.45", upAt "9.9", upAt "-2.00", upAt "9.99.1", "load averages: 1.00 2.00", "load averages: 1.00 2.00 bad", "load averages: 2.00 unknown 3.00"]
+def unknownLoad : List Reason := reasons ["load unknown"]
+def lawLoadSamples : Path (List (List Reason)) (map loadReasons loadsToCheck) [noReasons, reasons ["load"], reasons ["load"], unknownLoad, unknownLoad, unknownLoad, unknownLoad, unknownLoad, unknownLoad] := refl
+
+-- Ignore empty separators. A nonempty row must identify both the CPU share and the program.
+def samples : List PsText := ["  0.0 ./ok\n\n", "unavailable langc\n", "  0.1 ./ok\ninvalid\n 11.0 cc\n", "  0.1   \n", " -2.0 cc", "  9.9.0 cc", "  4.5 /path/with spaces/bin"]
+
+def lawProcessRows : Path (List (List Reason)) (map programReasons samples) [noReasons, reasons ["process unknown"], reasons ["process unknown", "cc"], reasons ["process unknown"], reasons ["process unknown"], reasons ["process unknown"], noReasons] := refl
+
+-- One previous quiet look is useful only if the intervening pause succeeded.
+def Streak : Type 0 := Sum Unit Unit
+def fresh : Streak := inl unit
+def oneQuiet : Streak := inr unit
+def noResult : Option Text := none
+def observed : ExitNo -> Bytes -> Option Text := fun (code : ExitNo) (out : Bytes) => boolIf (acceptsExit success code) (bytesToText out) noResult
+def lawObservation : Path (Prod (Option Text) (Option Text)) (pair (observed 0 b"") (observed 1 b"")) (pair (some "") noResult) := refl
+def afterPause : Streak -> Option Text -> Streak := fun (q : Streak) (out : Option Text) => option fresh (fun (_ : Text) => q) out
+def lawPause : Path (Prod Streak Streak) (pair (afterPause oneQuiet (some "")) (afterPause oneQuiet noResult)) (pair oneQuiet fresh) := refl
+
+-- Insert a pause only when another observation follows.
+def Step : Type 0 := Sum Unit Unit
+def lookStep : Step := inl unit
+def napStep : Step := inr unit
+def Trace : Type 0 := List Step
+def noSteps : Trace := nil
+def noTrace : Option Trace := none
+def trace : Nat -> Trace := fun (n : Nat) => option noSteps (fun (xs : Trace) => xs) (fold (fun (rest : Option Trace) => some (cons lookStep (option noSteps (fun (xs : Trace) => cons napStep xs) rest))) noTrace n)
+def lawSpacing : Path (List Trace) (map trace [0, 1, 2, 3]) [noSteps, [lookStep], [lookStep, napStep, lookStep], [lookStep, napStep, lookStep, napStep, lookStep]] := refl

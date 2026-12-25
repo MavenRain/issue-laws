@@ -1,0 +1,2 @@
+gate, filter of arm A: exit 0, accepted by repair-lang, or no law to check
+gate, filter A2: exit 0, accepted by repair-lang, or no law to check
