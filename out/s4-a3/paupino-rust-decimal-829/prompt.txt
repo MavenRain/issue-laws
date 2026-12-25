@@ -1,0 +1,45 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+1: `to_f32` double-rounds through `f64`
+2:
+3: `Decimal` has no `to_f32` of its own. It takes the `num_traits::ToPrimitive` default, which is `self.to_f64().as_ref().and_then(ToPrimitive::to_f32)`, i.e. `to_f64()` followed by `as f32`. `f32::try_from(Decimal)` goes through the same path. Two roundings in a row are not a correctly rounded conversion: when the decimal value lies just past an `f32` rounding boundary, the first rounding can land exactly on that boundary, and the second then resolves the tie to the wrong neighbour.
+4:
+5: | Source | `to_f32` | `str::parse::<f32>` |
+6: | --- | --- | --- |
+7: | `16777217.000000001` | `16777216.0` | `16777218.0` |
+8: | `-16777217.000000001` | `-16777216.0` | `-16777218.0` |
+9: | `33554434.000000001` | `33554432.0` | `33554436.0` |
+10: | `1.0000000596046447753906250001` | `1.0` | `1.0000001` |
+11:
+12: ```rust
+13: #[test]
+14: fn to_f32_is_correctly_rounded() {
+15:     for s in [
+16:         "16777217.000000001",
+17:         "-16777217.000000001",
+18:         "33554434.000000001",
+19:         "1.0000000596046447753906250001",
+20:     ] {
+21:         let d = Decimal::from_str(s).unwrap();
+22:         assert_eq!(d.to_f32(), Some(s.parse::<f32>().unwrap()), "{s}");
+23:     }
+24: }
+25: ```
+26:
+27: rust_decimal 1.43.0, rustc 1.98.1, aarch64-apple-darwin. All four assertions fail.
+28:
+29: Taking the first row: the two `f32` neighbours are `16777216` and `16777218`, and the value is above their midpoint `16777217`, so the nearest `f32` is `16777218`. `to_f64` returns `16777217.0`, which is correct: the value is within half an `f64` ulp of the midpoint, so the midpoint is the nearest `f64`. `16777217.0 as f32` is then an exact tie, and ties-to-even picks `16777216`.
+30:
+31: This is independent of #828: for every row above, `to_f64` already returns the nearest `f64`, so fixing `to_f64` does not change any of these results. It is also independent of the strategy used there. Any conversion that goes through `f64` will keep this defect for values within half an `f64` ulp of an `f32` midpoint.
+32:
+33: Happy to open a PR.
+34:<|im_end|>
+<|im_start|>assistant

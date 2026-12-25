@@ -1,0 +1,127 @@
+== k1 | lost 5: paupino-rust-decimal-829 | E1 |  ; paupino-rust-decimal-829 | E5 |  ; georust-wkt-169 | E2 |  ; georust-wkt-169 | E3 |  ; paupino-rust-decimal-829 | Some("16777217.000000001".parse::<f32>().unwrap())
+ron-rs-ron-599 k = 1: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 5, functions 0
+
+paupino-rust-decimal-829 k = 1: A3 fails 16, calls 21, values 40, functions 13; ranked fails 13, calls 14, values 15, functions 8
+
+tafia-quick-xml-1074 k = 1: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 8, functions 10
+
+georust-geo-1605 k = 1: A3 fails 7, calls 7, values 15, functions 7; ranked fails 6, calls 6, values 7, functions 6
+
+image-rs-image-2693 k = 1: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 3, functions 1
+
+georust-wkt-169 k = 1: A3 fails 5, calls 8, values 6, functions 4; ranked fails 2, calls 5, values 4, functions 3
+
+
+== k2 | lost 1: paupino-rust-decimal-829 | E5 | 
+ron-rs-ron-599 k = 2: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 6, functions 0
+
+paupino-rust-decimal-829 k = 2: A3 fails 16, calls 21, values 40, functions 13; ranked fails 16, calls 19, values 23, functions 9
+
+tafia-quick-xml-1074 k = 2: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 9, functions 11
+
+georust-geo-1605 k = 2: A3 fails 7, calls 7, values 15, functions 7; ranked fails 6, calls 6, values 11, functions 7
+
+image-rs-image-2693 k = 2: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 4, functions 1
+
+georust-wkt-169 k = 2: A3 fails 5, calls 8, values 6, functions 4; ranked fails 4, calls 6, values 4, functions 4
+
+
+== k3 | lost 0: 
+ron-rs-ron-599 k = 3: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 6, functions 0
+
+paupino-rust-decimal-829 k = 3: A3 fails 16, calls 21, values 40, functions 13; ranked fails 16, calls 21, values 27, functions 12
+
+tafia-quick-xml-1074 k = 3: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 9, functions 12
+
+georust-geo-1605 k = 3: A3 fails 7, calls 7, values 15, functions 7; ranked fails 6, calls 6, values 11, functions 7
+
+image-rs-image-2693 k = 3: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 4, functions 1
+
+georust-wkt-169 k = 3: A3 fails 5, calls 8, values 6, functions 4; ranked fails 4, calls 6, values 4, functions 4
+
+
+== k4 | lost 0: 
+ron-rs-ron-599 k = 4: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 7, functions 0
+
+paupino-rust-decimal-829 k = 4: A3 fails 16, calls 21, values 40, functions 13; ranked fails 16, calls 21, values 31, functions 13
+
+tafia-quick-xml-1074 k = 4: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 9, functions 12
+
+georust-geo-1605 k = 4: A3 fails 7, calls 7, values 15, functions 7; ranked fails 7, calls 7, values 12, functions 7
+
+image-rs-image-2693 k = 4: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 5, functions 1
+
+georust-wkt-169 k = 4: A3 fails 5, calls 8, values 6, functions 4; ranked fails 4, calls 7, values 4, functions 4
+
+
+== k6 | lost 0: 
+ron-rs-ron-599 k = 6: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 8, functions 0
+
+paupino-rust-decimal-829 k = 6: A3 fails 16, calls 21, values 40, functions 13; ranked fails 16, calls 21, values 34, functions 13
+
+tafia-quick-xml-1074 k = 6: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 9, functions 12
+
+georust-geo-1605 k = 6: A3 fails 7, calls 7, values 15, functions 7; ranked fails 7, calls 7, values 12, functions 7
+
+image-rs-image-2693 k = 6: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 5, functions 1
+
+georust-wkt-169 k = 6: A3 fails 5, calls 8, values 6, functions 4; ranked fails 5, calls 7, values 6, functions 4
+
+
+== k8 | lost 0: 
+ron-rs-ron-599 k = 8: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 8, functions 0
+
+paupino-rust-decimal-829 k = 8: A3 fails 16, calls 21, values 40, functions 13; ranked fails 16, calls 21, values 36, functions 13
+
+tafia-quick-xml-1074 k = 8: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 10, functions 12
+
+georust-geo-1605 k = 8: A3 fails 7, calls 7, values 15, functions 7; ranked fails 7, calls 7, values 12, functions 7
+
+image-rs-image-2693 k = 8: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 5, functions 1
+
+georust-wkt-169 k = 8: A3 fails 5, calls 8, values 6, functions 4; ranked fails 5, calls 8, values 6, functions 4
+
+
+== k12 | lost 0: 
+ron-rs-ron-599 k = 12: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 8, functions 0
+
+paupino-rust-decimal-829 k = 12: A3 fails 16, calls 21, values 40, functions 13; ranked fails 16, calls 21, values 39, functions 13
+
+tafia-quick-xml-1074 k = 12: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 12, functions 12
+
+georust-geo-1605 k = 12: A3 fails 7, calls 7, values 15, functions 7; ranked fails 7, calls 7, values 15, functions 7
+
+image-rs-image-2693 k = 12: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 5, functions 1
+
+georust-wkt-169 k = 12: A3 fails 5, calls 8, values 6, functions 4; ranked fails 5, calls 8, values 6, functions 4
+
+
+== k16 | lost 0: 
+ron-rs-ron-599 k = 16: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 8, functions 0
+
+paupino-rust-decimal-829 k = 16: A3 fails 16, calls 21, values 40, functions 13; ranked fails 16, calls 21, values 40, functions 13
+
+tafia-quick-xml-1074 k = 16: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 12, functions 12
+
+georust-geo-1605 k = 16: A3 fails 7, calls 7, values 15, functions 7; ranked fails 7, calls 7, values 15, functions 7
+
+image-rs-image-2693 k = 16: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 5, functions 1
+
+georust-wkt-169 k = 16: A3 fails 5, calls 8, values 6, functions 4; ranked fails 5, calls 8, values 6, functions 4
+
+
+== k24 | lost 0: 
+ron-rs-ron-599 k = 24: A3 fails 3, calls 3, values 8, functions 0; ranked fails 3, calls 3, values 8, functions 0
+
+paupino-rust-decimal-829 k = 24: A3 fails 16, calls 21, values 40, functions 13; ranked fails 16, calls 21, values 40, functions 13
+
+tafia-quick-xml-1074 k = 24: A3 fails 6, calls 6, values 12, functions 12; ranked fails 6, calls 6, values 12, functions 12
+
+georust-geo-1605 k = 24: A3 fails 7, calls 7, values 15, functions 7; ranked fails 7, calls 7, values 15, functions 7
+
+image-rs-image-2693 k = 24: A3 fails 2, calls 2, values 5, functions 1; ranked fails 2, calls 2, values 5, functions 1
+
+georust-wkt-169 k = 24: A3 fails 5, calls 8, values 6, functions 4; ranked fails 5, calls 8, values 6, functions 4
+
+
+chosen: k3

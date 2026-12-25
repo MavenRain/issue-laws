@@ -1,0 +1,65 @@
+-- issue-laws S4, scores of A3 and arm B: the claims of a saved model output with the A3 candidates, and what happens to each one. Pure.
+-- The laws are in s4-ab-claims-laws.lang. No runtime file imports them, because a process checks the laws of its imports in its own arena.
+-- `decodeClaimsA3` reads a `fails` claim with the `fails` list, and each other kind with the lists of that kind.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (Returns, CallSite, FnPath, Pairing, CallText, LineNo, Body, Claim, Filtered, ModelText, SourceText, texts, noTexts, noClaims, noClaim, claimReturns, claimFails, claimNeverPanics, claimSameAs, claimRoundTrip, member, informative, keyOf, bodyKey, callText, cleanOutput, dropLast, readable)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3.lang" (CandidatesA3, decodeClaimsA3, itemClaimsA3)
+
+-- 1. The items of the output, and the claims that the candidates accept.
+def ModelItem : Type 0 := Json
+def noItems : List ModelItem := nil
+def decodedA3 : CandidatesA3 -> ModelText -> List Claim := fun (_ : CandidatesA3) (_ : ModelText) => noClaims
+def itemsOf : ModelText -> List ModelItem := fun (s : ModelText) => option noItems (fun (t : ModelText) => option noItems (fun (xs : List Json) => xs) (bind (bind (jsonDecode (textTrim t)) (fun (j : Json) => jsonField j "claims")) jsonAsArray)) (cleanOutput s)
+def isUndecoded : CandidatesA3 -> ModelItem -> Bool := fun (c : CandidatesA3) (j : ModelItem) => intEq (natToInt (listLen (itemClaimsA3 c j))) 0
+def undecodedIn : CandidatesA3 -> ModelText -> List ModelItem := fun (c : CandidatesA3) (s : ModelText) => filter (isUndecoded c) (itemsOf s)
+-- The calls of the `fails` list that are not in the `calls` list. The cap of 40 is on each list alone, so this can occur (`finishA3`).
+def notInCalls : CandidatesA3 -> List CallText := fun (c : CandidatesA3) => filter (fun (t : CallText) => boolNot (member (map callText (first (second c))) t)) (map callText (first c))
+
+-- 2. What a filter does with each decoded claim: it stays, or it is lost for one reason.
+def LossReason : Type 0 := Sum Unit (Sum Unit Unit)
+def saysNothing : LossReason := inl unit
+def isRepeated : LossReason := inr (inl unit)
+def inConflict : LossReason := inr (inr unit)
+def ClaimFate : Type 0 := Option LossReason
+def staysFate : ClaimFate := none
+def lostFor : LossReason -> ClaimFate := fun (r : LossReason) => some r
+def FateRow : Type 0 := Prod Claim ClaimFate
+def noFates : List FateRow := nil
+def ClaimKey : Type 0 := Text
+def SeenLedger : Type 0 := Prod (List ClaimKey) (List FateRow)
+def ClaimFilter : Type 0 := List Claim -> Filtered
+def fateOf : Filtered -> List ClaimKey -> Claim -> ClaimFate := fun (f : Filtered) (seen : List ClaimKey) (c : Claim) => boolIf (boolNot (informative c)) (lostFor saysNothing) (boolIf (member seen (keyOf c)) (lostFor isRepeated) (boolIf (member (map keyOf (second f)) (keyOf c)) (lostFor inConflict) staysFate))
+def fateStep : Filtered -> SeenLedger -> Claim -> SeenLedger := fun (f : Filtered) (l : SeenLedger) (c : Claim) => pair (cons (keyOf c) (first l)) (listAppend (second l) (cons (pair c (fateOf f (first l) c)) noFates))
+def fatesOf : ClaimFilter -> List Claim -> List FateRow := fun (g : ClaimFilter) (xs : List Claim) => second (fold (fun (c : Claim) (k : SeenLedger -> SeenLedger) (l : SeenLedger) => k (fateStep (g xs) l c)) (fun (l : SeenLedger) => l) xs (pair noTexts noFates))
+def staysIn : List FateRow -> List Claim := fun (rows : List FateRow) => bind rows (fun (r : FateRow) => option (cons (first r) noClaims) (fun (_ : LossReason) => noClaims) (second r))
+
+-- 3. The text of a claim, and a file form that gives the same claims again. The rate reads this file, so it does not make the candidates.
+def claimLabel : Claim -> Text := fun (c : Claim) => "line {intToText (first c)} {bodyKey (second c)}"
+def fieldMark : Text := "␟"
+def rowMark : Text := "␞"
+def bodyFields : Body -> List Text := fun (b : Body) => either (fun (r : Returns) => texts ["returns", first (first r), second (first r), second r]) (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (s : CallSite) => texts ["fails", first s, second s]) (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (f : FnPath) => texts ["never_panics", f]) (fun (b3 : Sum Pairing Pairing) => either (fun (p : Pairing) => texts ["same_as", first p, second p]) (fun (p : Pairing) => texts ["round_trip", first p, second p]) b3) b2) b1) b
+def showClaims : List Claim -> Text := fun (xs : List Claim) => textJoin "" (map (fun (c : Claim) => textConcat (textJoin fieldMark (cons (intToText (first c)) (bodyFields (second c)))) rowMark) xs)
+def fieldAt : List Text -> Nat -> Text := fun (xs : List Text) (i : Nat) => option "" (fun (t : Text) => t) (listGet xs i)
+def siteAt : List Text -> CallSite := fun (xs : List Text) => pair (fieldAt xs 2) (fieldAt xs 3)
+def claimAt : List Text -> LineNo -> Option Claim := fun (xs : List Text) (n : LineNo) => boolIf (textEq (fieldAt xs 1) "returns") (some (claimReturns n (siteAt xs) (fieldAt xs 4))) (boolIf (textEq (fieldAt xs 1) "fails") (some (claimFails n (siteAt xs))) (boolIf (textEq (fieldAt xs 1) "never_panics") (some (claimNeverPanics n (fieldAt xs 2))) (boolIf (textEq (fieldAt xs 1) "same_as") (some (claimSameAs n (fieldAt xs 2) (fieldAt xs 3))) (boolIf (textEq (fieldAt xs 1) "round_trip") (some (claimRoundTrip n (fieldAt xs 2) (fieldAt xs 3))) noClaim))))
+def readRow : Text -> Option Claim := fun (t : Text) => bind (bind (jsonDecode (fieldAt (textSplit fieldMark t) 0)) jsonAsInt) (claimAt (textSplit fieldMark t))
+def readClaims : Text -> List Claim := fun (t : Text) => bind (dropLast (textSplit rowMark t)) (fun (r : Text) => option noClaims (fun (c : Claim) => cons c noClaims) (readRow r))
+def areSame : List Claim -> List Claim -> Bool := fun (xs ys : List Claim) => textEq (showClaims xs) (showClaims ys)
+
+-- 4. The account of one issue. Row: issue, answer, items, decoded, not decoded, kept by each filter, items of `fails` not in `calls`.
+def AccountLine : Type 0 := Text
+def IssueLabel : Type 0 := Text
+def FilterLabel : Type 0 := Text
+def NamedFilter : Type 0 := Prod FilterLabel ClaimFilter
+def filtersOf : List NamedFilter -> List NamedFilter := fun (xs : List NamedFilter) => xs
+def shownSize : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def reasonText : LossReason -> Text := fun (r : LossReason) => either (fun (_ : Unit) => "it says nothing") (fun (b : Sum Unit Unit) => either (fun (_ : Unit) => "it repeats an earlier claim") (fun (_ : Unit) => "it contradicts a different claim on the same call") b) r
+def fateText : ClaimFate -> Text := fun (f : ClaimFate) => option "KEPT" (fun (r : LossReason) => "LOST, {reasonText r}") f
+def fateLine : FateRow -> AccountLine := fun (r : FateRow) => "{fateText (second r)}: line {intToText (first (first r))}: {textReplace "\n" "\\n" (readable (second (first r)))}"
+def filterLines : List Claim -> NamedFilter -> List AccountLine := fun (xs : List Claim) (g : NamedFilter) => cons "{first g}: {shownSize (listLen (staysIn (fatesOf (second g) xs)))} of {shownSize (listLen xs)} decoded claims kept" (map fateLine (fatesOf (second g) xs))
+def itemLine : ModelItem -> AccountLine := fun (j : ModelItem) => "NOT DECODED, a text or the line is not in the A3 lists of its kind: {jsonPrint j}"
+def listedText : List CallText -> Text := fun (xs : List CallText) => boolIf (intEq (natToInt (listLen xs)) 0) "none" (textJoin " ; " xs)
+def answerText : ModelText -> Text := fun (s : ModelText) => option "NOT COMPLETE JSON" (fun (_ : ModelText) => "complete") (cleanOutput s)
+def keptSizes : List Claim -> List NamedFilter -> List Text := fun (xs : List Claim) (gs : List NamedFilter) => map (fun (g : NamedFilter) => shownSize (listLen (first ((second g) xs)))) gs
+def rowOf : IssueLabel -> List Text -> AccountLine := fun (n : IssueLabel) (cells : List Text) => "| {textJoin " | " (cons n cells)} |"
+def accountWith : IssueLabel -> List NamedFilter -> ModelText -> List ModelItem -> List Claim -> List CallText -> List AccountLine := fun (n : IssueLabel) (gs : List NamedFilter) (s : ModelText) (undecoded : List ModelItem) (xs : List Claim) (absent : List CallText) => cons (rowOf n (listAppend (texts [answerText s, shownSize (listLen (itemsOf s)), shownSize (listLen xs), shownSize (listLen undecoded)]) (listAppend (keptSizes xs gs) (texts [shownSize (listLen absent)])))) (cons "items of `fails` that are not in `calls`: {listedText absent}" (listAppend (map itemLine undecoded) (bind gs (filterLines xs))))
+def accountOf : IssueLabel -> List NamedFilter -> CandidatesA3 -> ModelText -> List AccountLine := fun (n : IssueLabel) (gs : List NamedFilter) (c : CandidatesA3) (s : ModelText) => accountWith n gs s (undecodedIn c s) (decodedA3 c s) (notInCalls c)

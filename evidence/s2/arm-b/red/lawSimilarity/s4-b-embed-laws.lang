@@ -1,0 +1,40 @@
+-- issue-laws S2 step 4, arm B: the laws of s4-b-embed.lang. Only `langc check` reads this file. No runtime file imports it.
+import "s4-b-embed.lang" (ModelInput, Hex, Sent, Embedded, Vector, Similarity, Candidate, Scored, Shortlist, ShasumOutput, asQuery, asDocument, inputOf, query, document, sendable, sentAs, notSent, noInput, tooMany, blankInput, separatorInside, tooLong, hexTable, decoded, accepted, refused, notVectors, wrongCount, wrongWidth, badCell, similarity, isUnitOf, rankOf, topK, shortlists, digestsMatch)
+
+-- Samples. `bytesOfHex` gives the empty vector for a bad text, and no expected value below is empty.
+def bytesOfHex : Hex -> Vector := fun (t : Hex) => option b"" (fun (v : Vector) => v) (hexDecode t)
+def hexDigits : List Hex := ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+def noHex : List Hex := nil
+def manyOf : Nat -> List Hex := fun (n : Nat) => fold (fun (xs : List Hex) => cons "0080" xs) noHex n
+-- 768 components of -32768, the largest magnitude of a signed 16-bit number.
+def widest : Vector := bytesOfHex (textJoin "" (manyOf 768))
+def onePlusTwo : Vector := bytesOfHex "0100feff"
+def threeFour : Vector := bytesOfHex "03000400"
+def minusFive : Similarity := intNeg 5
+def east : Vector := bytesOfHex "ff7f0000"
+def north : Vector := bytesOfHex "0000ff7f"
+def someScore : Similarity -> Option Similarity := fun (s : Similarity) => some s
+def noScore : Option Similarity := none
+
+-- Each role has its own prefix.
+
+-- The texts keep their order and their newlines. No text, too many texts, a blank text, a text with the separator and a text over the limit are refused.
+
+-- The table has the 256 bytes in order.
+
+-- 1 is 32767. -0.5 is -16383.5 and becomes -16384. 0.0000153 is 0.501 and becomes 1. 0.0000152 is 0.498 and becomes 0.
+-- Then the refusals: too narrow, too wide, wrong count, not JSON, no inner lists, 1 decimal, more than 1, and an exponent.
+
+-- The same value in the two orders, the exact sum at 768 components (more than 32 bits), and none for different lengths.
+def lawSimilarity : Path (List (Option Similarity)) [similarity onePlusTwo threeFour, similarity threeFour onePlusTwo, similarity widest widest, similarity onePlusTwo widest] [someScore minusFive, someScore minusFive, someScore 824633720832, noScore] := refl
+
+-- A vector of length 1 passes. Vectors of length 0.5 and 0.99 (32440 of 32767) and a vector of the wrong width do not.
+
+-- The highest score first. Equal scores keep the order of the list: b before d, and a before c.
+
+-- At most k candidates, in the same order.
+
+-- The first vectors are those of the queries. The document vectors come after them. A missing vector gives none.
+
+-- Only the two pinned digests, each with its file, pass.
+def pinnedText : ShasumOutput := "970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6  /Users/oobi/.ollama/models/blobs/sha256-970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6\n141430e20621ea202f7e0d9676b96187e8be38e736773f392ccf7ed6275c61c1  /opt/homebrew/bin/llama-embedding\n"

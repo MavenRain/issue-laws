@@ -1,0 +1,6 @@
+issue-laws arm B, ranking step: the rule is frozen (2026-12-24).
+The rule is the section "The rule" of HANDOFF-S4-B-RANK.md. The value of k is not selected here, and it is not a part of the rule.
+These are the SHA256 of the code and of the laws at the last GREEN (green-rank.json) and at the red table (red-table.txt, 8 of 8 rows as expected).
+
+28957878f0392330efe34955dc276d70e89f39161e1a2d751367a21241c00f95  /Users/oobi/Documents/issue-laws-work/s4-b-rank.lang
+567e4e9b93e70549b3a12d2e0dca043387bf4ab1fc6518d6833f06044004fee2  /Users/oobi/Documents/issue-laws-work/s4-b-rank-laws.lang

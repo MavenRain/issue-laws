@@ -1,0 +1,7 @@
+pass (c) the decoder reads a hand-written fixture and refuses a broken one
+pass (a) the same input in two program calls gives the same 9 vectors
+pass (b) near before far: Parsing a duration of zero seconds returns an error instead of an empty period (near 721073495, far 534251575, 1073676289 = 1)
+pass (b) near before far: The moving average is wrong when the window is larger than the list (near 786323172, far 492178710, 1073676289 = 1)
+pass (b) near before far: Removing the last key from the tree map leaves a stale node (near 797098917, far 512235107, 1073676289 = 1)
+pass (d) each vector has 768 components and the square of its length is 1 within 0.001
+probe: 6 of 6

@@ -1,0 +1,79 @@
+-- Compare recorded lines with fresh shasum output. Order may vary between directory scans.
+def Manifest : Type 0 := Text
+def DigestLine : Type 0 := Text
+def HashStatus : Type 0 := Nat
+def noManifest : Option Manifest := none
+def manifests : List (Option Manifest) -> List (Option Manifest) := fun (xs : List (Option Manifest)) => xs
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+def complete : Manifest -> Bool := fun (out : Manifest) =>
+  boolAnd (boolNot (textEq (textTrim out) "")) (textEndsWith "\n" out)
+def checkedScan : Bool -> HashStatus -> Manifest -> Option Manifest := fun (done : Bool) (code : HashStatus) (out : Manifest) =>
+  boolIf (boolAnd done (boolAnd (intEq (natToInt code) 0) (complete out))) (some out) noManifest
+def Records : Type 0 := Map DigestLine Bool
+def emptyRecords : Records := mapEmpty
+def recordsOf : List DigestLine -> Records := fun (ls : List DigestLine) =>
+  fold (fun (l : DigestLine) (rs : Records) => mapInsert rs l true) emptyRecords ls
+def uniqueLines : List DigestLine -> Records -> Bool := fun (ls : List DigestLine) (rs : Records) =>
+  boolAnd (intEq (natToInt (mapSize rs)) (natToInt (listLen ls))) (boolNot (option false (fun (v : Bool) => v) (mapLookup rs "")))
+def allPresent : List DigestLine -> Records -> Bool := fun (ls : List DigestLine) (rs : Records) =>
+  fold (fun (l : DigestLine) (ok : Bool) => boolAnd ok (option false (fun (v : Bool) => v) (mapLookup rs l))) true ls
+def coveredLines : List DigestLine -> List DigestLine -> Records -> Bool := fun (before current : List DigestLine) (rs : Records) =>
+  boolAnd (uniqueLines before (recordsOf before)) (boolAnd (uniqueLines current rs) (allPresent before rs))
+def covers : Manifest -> Manifest -> Bool := fun (previous current : Manifest) =>
+  boolAnd (boolAnd (complete previous) (complete current)) (coveredLines (textLines previous) (textLines current) (recordsOf (textLines current)))
+def sameRecords : Manifest -> Manifest -> Bool := fun (previous current : Manifest) =>
+  boolAnd (intEq (natToInt (listLen (textLines previous))) (natToInt (listLen (textLines current)))) (covers previous current)
+def ab : Manifest := "11  /a\n22  /b\n"
+def ba : Manifest := "22  /b\n11  /a\n"
+def justA : Manifest := "11  /a\n"
+-- A failed decision can be repeated for the same issue, or replaced by a full replay.
+def Selection : Type 0 := Text
+def pendingDecision : Selection -> Manifest := fun (name : Selection) => "pending {name}\n"
+-- Only the selected child may replace its outputs. Use directory suffixes
+-- because fd may resolve a symbolic link in the site root.
+def OutputSuffix : Type 0 := Text
+def suffixes : List OutputSuffix -> List OutputSuffix := fun (xs : List OutputSuffix) => xs
+def reportSuffixes : OutputSuffix -> List OutputSuffix := fun (root : OutputSuffix) =>
+  suffixes ["{root}/report.txt", "{root}/laws.lang", "{root}/laws.tmp.lang", "{root}/laws.rejected.lang"]
+def selectedSuffixes : Selection -> List OutputSuffix := fun (name : Selection) =>
+  listAppend (suffixes ["/evidence/s2/arm-d/score/{name}.account.txt", "/evidence/s2/arm-d/score/{name}.gate.txt",
+    "/evidence/s2/arm-d/score/{name}.a.claims", "/evidence/s2/arm-d/score/{name}.a2.claims"])
+    (listAppend (reportSuffixes "/out/s4-d/{name}/a") (reportSuffixes "/out/s4-d/{name}/a2"))
+def selectedOutput : List OutputSuffix -> DigestLine -> Bool := fun (ends : List OutputSuffix) (line : DigestLine) =>
+  fold (fun (suffix : OutputSuffix) (ok : Bool) => boolOr ok (textEndsWith suffix line)) false ends
+def pendingWith : Selection -> Manifest -> Manifest := fun (name : Selection) (out : Manifest) =>
+  textConcat (pendingDecision name) (boolIf (textEq name "all") ""
+    (textJoin "" (map (fun (l : DigestLine) => boolIf (selectedOutput (selectedSuffixes name) l) "" "{l}\n") (textLines out))))
+def mayResume : Selection -> Manifest -> Bool := fun (wanted : Selection) (prior : Manifest) =>
+  boolAnd (textStartsWith "pending " prior)
+    (boolAnd (textEndsWith "\n" prior)
+      (boolAnd (boolNot (textEq (textTrim prior) "pending"))
+        (boolAnd (intEq (natToInt (listLen (textLines prior))) 1)
+          (boolOr (textEq wanted "all") (textEq prior (pendingDecision wanted))))))
+def resumable : Selection -> Manifest -> Bool := fun (wanted : Selection) (prior : Manifest) =>
+  option false (fun (header : DigestLine) => boolAnd (complete prior) (mayResume wanted "{header}\n"))
+    (listGet (textLines prior) 0)
+def retainedExample : Manifest := "aa  /p/evidence/s2/arm-d/score/ij.gate.txt\nbb  /p/out/s4-d/j/a2/laws.lang\n"
+def retryExample : Manifest := "cc  /p/evidence/s2/arm-d/score/i.a.claims\n{retainedExample}dd  /p/out/s4-d/i/a/report.txt\nee  /p/out/s4-d/i/a2/laws.lang\n"
+def lawUntouched : Path (Prod Manifest (Prod Manifest Manifest))
+  (pair (pendingWith "i" retryExample) (pair (pendingWith "all" retryExample) (pendingWith "i" "")))
+  (pair "pending i\n{retainedExample}" (pair "pending all\n" "pending i\n")) := refl
+def lawRetry : Path (List Bool)
+  (flags [resumable "i" "pending i\n{retainedExample}", resumable "j" "pending i\n{retainedExample}",
+    resumable "all" "pending i\n{retainedExample}", resumable "i" "pending i\n", resumable "i" "pending i",
+    resumable "i" "pending ij\n", resumable "i" "pending i\nbad", resumable "all" ab,
+    resumable "all" "", resumable "all" "pending \n"])
+  (flags [true, false, true, true, false, false, false, false, false, false]) := refl
+def lawResume : Path (List Bool)
+  (flags [mayResume "i" (pendingDecision "i"), mayResume "j" (pendingDecision "i"),
+    mayResume "all" (pendingDecision "i"), mayResume "i" (pendingDecision "all"), mayResume "all" ab,
+    mayResume "all" "", mayResume "all" "pending i\nmore\n", mayResume "all" "pending \n"])
+  (flags [true, false, true, false, false, false, false, false]) := refl
+def lawPublication : Path (List (Option Manifest))
+  (manifests [checkedScan true 0 ab, checkedScan false 0 ab, checkedScan true 1 justA, checkedScan true 0 "", checkedScan true 0 "11  /a"])
+  (manifests [some ab, noManifest, noManifest, noManifest, noManifest]) := refl
+def comparison : Manifest -> Manifest -> Prod Bool Bool := fun (previous current : Manifest) => pair (covers previous current) (sameRecords previous current)
+def comparisons : List (Prod Bool Bool) -> List (Prod Bool Bool) := fun (xs : List (Prod Bool Bool)) => xs
+def lawCoverage : Path (List (Prod Bool Bool))
+  (comparisons [comparison ab ba, comparison justA ab, comparison ab justA, comparison "" ab, comparison ab "11  /a\n33  /b\n", comparison "11  /a\n11  /a\n" ab, comparison "  /a\n22  /b\n" ab, comparison "11  /a\n\n" ab, comparison "11  /a" justA])
+  (comparisons [pair true true, pair true false, pair false false, pair false false, pair false false, pair false false, pair false false, pair false false, pair false false]) := refl

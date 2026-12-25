@@ -1,0 +1,155 @@
+-- issue-laws S2, candidate extractor A3, unit 1. The laws are in s4-a3-laws.lang.
+-- It keeps the scan of each line from issue-laws.lang. It adds the calls without a final `.unwrap()` or `.expect(..)`,
+-- the names before `(` in code, and the additional expressions that the parameter `Forms` gives for a code block.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, SourceText, CallText, FnPath, ValueText, LineNo, CallSite, Claim, Candidates, KindName, PromptText, InCode, Stretch, texts, noSites, noTexts, noClaims, noClaim, noSite, missingText, has, chars, single, differs, anyTrue, allTrue, member, dedup, dedupSites, callText, sanitize, linesOf, lineStretchs, exprsOf, unwrapAll, literalsIn, isLiteral, isName, reserved, startsWithDigit, nameChars, digitChars, exprCall, accepted, acceptedCall, exprValues, calleeName, dropLast, takeSites, takeTexts, takeLines, someSites, someTexts, kindsOf, kindSchema, knownLine, textField, decodeKind, kindLine, systemHead, systemRules, numbered)
+
+-- The first part has the calls of `fails`. The second part has the lists of the other kinds.
+def CandidatesA3 : Type 0 := Prod (List CallSite) Candidates
+-- The text of one fenced code block, without its output lines, to additional expressions.
+def Forms : Type 0 := SourceText -> List SourceText
+def noForms : Forms := fun (_ : SourceText) => noTexts
+
+-- Rule 1. The final `.unwrap()` or `.expect(..)` of a call.
+def withoutSuffix : Text -> SourceText -> SourceText := fun (x : Text) (t : SourceText) => textJoin x (dropLast (textSplit x t))
+def endsUnwrap : CallSite -> Bool := fun (c : CallSite) => boolAnd (textEndsWith ".unwrap" (first c)) (textEq (textTrim (second c)) "")
+def endsExpect : CallSite -> Bool := fun (c : CallSite) => textEndsWith ".expect" (first c)
+def noEnding : CallSite -> Bool := fun (c : CallSite) => boolNot (boolOr (endsUnwrap c) (endsExpect c))
+-- `boolIf` computes its two arms. So in this file a costly arm is a function that gets its argument after the choice.
+def stripped : Text -> CallSite -> Option CallSite := fun (x : Text) (c : CallSite) => exprCall (withoutSuffix x (first c))
+def notStripped : CallSite -> Option CallSite := fun (_ : CallSite) => noSite
+def withoutEnding : CallSite -> Option CallSite := fun (c : CallSite) => boolIf (endsUnwrap c) (stripped ".unwrap") (boolIf (endsExpect c) (stripped ".expect") notStripped) c
+def siteList : Option CallSite -> List CallSite := fun (o : Option CallSite) => option noSites (fun (c : CallSite) => cons c noSites) o
+def nextEnding : List CallSite -> List CallSite := fun (xs : List CallSite) => bind xs (fun (c : CallSite) => siteList (withoutEnding c))
+def endingRun : List CallSite -> List CallSite := fun (xs : List CallSite) => listAppend xs (listAppend (nextEnding xs) (nextEnding (nextEnding xs)))
+-- At most three endings, one after the other.
+def withoutEndings : CallSite -> List CallSite := fun (c : CallSite) => endingRun (siteList (withoutEnding c))
+
+-- Rule 3. The names directly before `(` or before a turbofish and `(`, outside strings.
+-- State: current name, turbofish depth, in string, escape, names.
+def NameScan : Type 0 := Prod FnPath (Prod Int (Prod Bool (Prod Bool (List FnPath))))
+def nameScanOf : FnPath -> Int -> Bool -> Bool -> List FnPath -> NameScan := fun (w : FnPath) (angle : Int) (str esc : Bool) (out : List FnPath) => pair w (pair angle (pair str (pair esc out)))
+def nWord : NameScan -> FnPath := fun (s : NameScan) => first s
+def nAngle : NameScan -> Int := fun (s : NameScan) => first (second s)
+def nStr : NameScan -> Bool := fun (s : NameScan) => first (second (second s))
+def nEsc : NameScan -> Bool := fun (s : NameScan) => first (second (second (second s)))
+def nOut : NameScan -> List FnPath := fun (s : NameScan) => second (second (second (second s)))
+def lastText : List Text -> Text := fun (xs : List Text) => fold (fun (x : Text) (k : Text -> Text) (_ : Text) => k x) (fun (st : Text) => st) xs ""
+-- `field:make` in a struct literal is the name `make`.
+def afterColon : FnPath -> FnPath := fun (w : FnPath) => textReplace "/" "::" (lastText (textSplit ":" (textReplace "::" "/" w)))
+def nameOf : FnPath -> List FnPath := fun (w : FnPath) => filter isName (single (afterColon w))
+def nameTop : NameScan -> Text -> NameScan := fun (s : NameScan) (c : Text) => boolIf (has nameChars c) (nameScanOf (textConcat (nWord s) c) 0 false false (nOut s)) (boolIf (boolAnd (textEq c "<") (textEndsWith "::" (nWord s))) (nameScanOf (withoutSuffix "::" (nWord s)) 1 false false (nOut s)) (boolIf (textEq c "(") (nameScanOf "" 0 false false (listAppend (nOut s) (nameOf (nWord s)))) (nameScanOf "" 0 false false (nOut s))))
+def nameString : NameScan -> Text -> NameScan := fun (s : NameScan) (c : Text) => nameScanOf "" 0 (boolOr (nEsc s) (differs c "\"")) (boolAnd (boolNot (nEsc s)) (textEq c "\\")) (nOut s)
+def nameAngle : NameScan -> Text -> NameScan := fun (s : NameScan) (c : Text) => nameScanOf (nWord s) (boolIf (textEq c "<") (intAdd (nAngle s) 1) (boolIf (textEq c ">") (intSub (nAngle s) 1) (nAngle s))) false false (nOut s)
+def nameQuote : NameScan -> Text -> NameScan := fun (s : NameScan) (_ : Text) => nameScanOf "" 0 true false (nOut s)
+def nameStep : NameScan -> Text -> NameScan := fun (s : NameScan) (c : Text) => boolIf (nStr s) nameString (boolIf (intLt 0 (nAngle s)) nameAngle (boolIf (textEq c "\"") nameQuote nameTop)) s c
+def isAttribute : SourceText -> Bool := fun (t : SourceText) => boolOr (textStartsWith "#[" (textTrim t)) (textStartsWith "#![" (textTrim t))
+def namesIn : SourceText -> List FnPath := fun (t : SourceText) => boolIf (isAttribute t) noTexts (nOut (fold (fun (c : Text) (k : NameScan -> NameScan) (st : NameScan) => k (nameStep st c)) (fun (st : NameScan) => st) (chars t) (nameScanOf "" 0 false false noTexts)))
+-- `reserved` names and macros do not pass `isName`.
+def notFunctions : List FnPath := texts ["unwrap", "expect", "if", "match", "for", "in", "while", "return", "fn", "pub", "let", "else", "loop", "move", "as", "mut", "ref", "break", "where", "dyn", "impl", "unsafe", "async", "await"]
+def isFunctionName : FnPath -> Bool := fun (f : FnPath) => boolNot (member notFunctions f)
+
+-- Rule 3. A fenced line of cargo or compiler output.
+-- A status word needs a plain second word, thus `Running => f(1)` is code. `1 | 2 => f(1)` is not the gutter form.
+def statusWords : List Text := texts ["Compiling", "Checking", "Finished", "Running", "Updating", "Downloading", "Downloaded", "Locking", "Fresh", "Building", "Documenting", "Doc-tests", "Blocking", "Installing"]
+def outputStarts : List Text := texts ["error:", "error[", "warning:", "-->", "= note:", "= help:", "note: run with", "thread '", "stack backtrace:"]
+def plainChars : Text := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`"
+def wordsOf : SourceText -> List Text := fun (t : SourceText) => filter (differs "") (textSplit " " t)
+def startsPlain : Text -> Bool := fun (w : Text) => option false (has plainChars) (listGet (chars w) 0)
+def isStatus : SourceText -> Bool := fun (t : SourceText) => boolAnd (option false (member statusWords) (listGet (wordsOf t) 0)) (option false startsPlain (listGet (wordsOf t) 1))
+def partAt : SourceText -> Nat -> Text := fun (t : SourceText) (n : Nat) => option "" (fun (x : Text) => textTrim x) (listGet (textSplit "|" t) n)
+def isDigits : Text -> Bool := fun (t : Text) => boolAnd (differs t "") (allTrue (map (has digitChars) (chars t)))
+def isGutter : SourceText -> Bool := fun (t : SourceText) => boolAnd (has t "|") (boolAnd (isDigits (partAt t 0)) (boolNot (startsWithDigit (partAt t 1))))
+def isOutputText : SourceText -> Bool := fun (t : SourceText) => boolOr (isStatus t) (boolOr (isGutter t) (anyTrue (map (fun (p : Text) => textStartsWith p t) outputStarts)))
+def isOutputLine : SourceText -> Bool := fun (l : SourceText) => isOutputText (textTrim l)
+
+-- The lists of one part of the issue: calls, values, functions. Finds: the old items, then the new items.
+def Lists : Type 0 := Prod (List CallSite) (Prod (List ValueText) (List FnPath))
+def listsOf : List CallSite -> List ValueText -> List FnPath -> Lists := fun (cs : List CallSite) (vs : List ValueText) (fs : List FnPath) => pair cs (pair vs fs)
+def lCalls : Lists -> List CallSite := fun (l : Lists) => first l
+def lValues : Lists -> List ValueText := fun (l : Lists) => first (second l)
+def lFns : Lists -> List FnPath := fun (l : Lists) => second (second l)
+def emptyLists : Lists := listsOf noSites noTexts noTexts
+def onlyFns : List FnPath -> Lists := fun (fs : List FnPath) => listsOf noSites noTexts fs
+def joinLists : Lists -> Lists -> Lists := fun (a b : Lists) => listsOf (listAppend (lCalls a) (lCalls b)) (listAppend (lValues a) (lValues b)) (listAppend (lFns a) (lFns b))
+def Finds : Type 0 := Prod Lists Lists
+def foundOf : Lists -> Lists -> Finds := fun (old new : Lists) => pair old new
+def emptyFinds : Finds := foundOf emptyLists emptyLists
+def joinFinds : Finds -> Finds -> Finds := fun (a b : Finds) => foundOf (joinLists (first a) (first b)) (joinLists (second a) (second b))
+def flat : Finds -> Lists := fun (f : Finds) => joinLists (first f) (second f)
+
+-- One expression. The old items are the items of issue-laws.lang.
+def shorter : InCode -> SourceText -> List CallSite := fun (code : InCode) (e : SourceText) => filter (accepted code) (bind (siteList (acceptedCall code e)) withoutEndings)
+def exprFinds : InCode -> SourceText -> Finds := fun (code : InCode) (e : SourceText) => foundOf (listsOf (siteList (acceptedCall code e)) (exprValues code e) (calleeName code e)) (listsOf (shorter code e) noTexts noTexts)
+def exprsFinds : InCode -> List SourceText -> Finds := fun (code : InCode) (es : List SourceText) => fold (fun (e : SourceText) (acc : Finds) => joinFinds (exprFinds code e) acc) emptyFinds es
+-- One piece: a prose part, a backtick span or a fenced line.
+def wholeName : Stretch -> List FnPath := fun (p : Stretch) => boolIf (boolAnd (first p) (isName (textTrim (second p)))) (single (textTrim (second p))) noTexts
+def noNames : SourceText -> List FnPath := fun (_ : SourceText) => noTexts
+def codeNames : Stretch -> List FnPath := fun (p : Stretch) => boolIf (first p) namesIn noNames (second p)
+def stretchFinds : Stretch -> Finds := fun (p : Stretch) => joinFinds (foundOf (onlyFns (wholeName p)) (onlyFns (codeNames p))) (exprsFinds (first p) (exprsOf (second p)))
+def literalsOnly : SourceText -> List ValueText := fun (e : SourceText) => option (boolIf (isLiteral e) (single e) noTexts) (fun (c : CallSite) => literalsIn (second c)) (exprCall e)
+def outputFinds : SourceText -> Finds := fun (l : SourceText) => foundOf (listsOf noSites (bind (exprsOf l) literalsOnly) noTexts) emptyLists
+def codeFinds : SourceText -> Finds := fun (l : SourceText) => stretchFinds (pair true l)
+def lineFinds : SourceText -> Finds := fun (l : SourceText) => boolIf (isOutputLine l) outputFinds codeFinds l
+-- The additional expressions. Each one is a full expression, so it is not scanned again, but a wrapper macro is opened.
+def formExprs : List SourceText -> List SourceText := fun (es : List SourceText) => unwrapAll (unwrapAll (unwrapAll es))
+-- `Some(..)`, `Ok(..)` and `Err(..)` of an additional expression are values, not calls. An old item of this form stays.
+def withoutReserved : Lists -> Lists := fun (l : Lists) => listsOf (filter (fun (c : CallSite) => boolNot (member reserved (first c))) (lCalls l)) (lValues l) (lFns l)
+def formFinds : List SourceText -> Finds := fun (es : List SourceText) => foundOf emptyLists (joinLists (withoutReserved (flat (exprsFinds true es))) (onlyFns (bind es namesIn)))
+
+-- The parts of the issue: each line with its fence flag, and each fenced block (its lines) after its last line.
+-- A line is a part of its own, because a full block in one fold step reached the arena limit.
+def Block : Type 0 := List SourceText
+def IssuePart : Type 0 := Sum Block Stretch
+def noParts : List IssuePart := nil
+def PartScan : Type 0 := Prod InCode (Prod Block (List IssuePart))
+def partScanOf : InCode -> Block -> List IssuePart -> PartScan := fun (code : InCode) (b : Block) (out : List IssuePart) => pair code (pair b out)
+def pBlock : PartScan -> Block := fun (s : PartScan) => first (second s)
+def pOut : PartScan -> List IssuePart := fun (s : PartScan) => second (second s)
+def addPart : List IssuePart -> IssuePart -> List IssuePart := fun (ps : List IssuePart) (p : IssuePart) => listAppend ps (cons p noParts)
+def partFence : PartScan -> PartScan := fun (s : PartScan) => boolIf (first s) (partScanOf false noTexts (addPart (pOut s) (inl (pBlock s)))) (partScanOf true noTexts (pOut s))
+def partLine : PartScan -> SourceText -> PartScan := fun (s : PartScan) (l : SourceText) => partScanOf (first s) (boolIf (first s) (listAppend (pBlock s) (single l)) noTexts) (addPart (pOut s) (inr (pair (first s) l)))
+def partStep : PartScan -> SourceText -> PartScan := fun (s : PartScan) (l : SourceText) => boolIf (textStartsWith "```" (textTrim l)) (partFence s) (partLine s l)
+def partsEnd : PartScan -> List IssuePart := fun (s : PartScan) => boolIf (first s) (addPart (pOut s) (inl (pBlock s))) (pOut s)
+def partsOf : IssueText -> List IssuePart := fun (s : IssueText) => partsEnd (fold (fun (l : SourceText) (k : PartScan -> PartScan) (st : PartScan) => k (partStep st l)) (fun (st : PartScan) => st) (textLines s) (partScanOf false noTexts noParts))
+
+-- The results are the accumulator of a fold, because the runner reclaims its arena only at a fold step.
+def blockCode : Block -> SourceText := fun (b : Block) => textJoin "\n" (filter (fun (l : SourceText) => boolNot (isOutputLine l)) b)
+def blockFinds : Forms -> Block -> Finds := fun (fs : Forms) (b : Block) => formFinds (formExprs (fs (blockCode b)))
+def proseFinds : SourceText -> Finds := fun (l : SourceText) => fold (fun (p : Stretch) (acc : Finds) => joinFinds (stretchFinds p) acc) emptyFinds (lineStretchs l)
+def rowFinds : Stretch -> Finds := fun (r : Stretch) => boolIf (first r) lineFinds proseFinds (second r)
+def partFinds : Forms -> IssuePart -> Finds := fun (fs : Forms) (p : IssuePart) => either (blockFinds fs) rowFinds p
+def foundIn : Forms -> IssueText -> Finds := fun (fs : Forms) (s : IssueText) => fold (fun (p : IssuePart) (acc : Finds) => joinFinds (partFinds fs p) acc) emptyFinds (partsOf s)
+
+-- Rule 2, on the lists. A text that starts with `.` has lost its receiver.
+-- `m(args)` is a method call without its receiver when the issue has `RECEIVER.m(args)` too.
+def startsDot : SourceText -> Bool := fun (t : SourceText) => textStartsWith "." t
+def headOf : FnPath -> FnPath := fun (f : FnPath) => option "" (fun (x : FnPath) => x) (listGet (textSplit "(" f) 0)
+def isBare : CallSite -> Bool := fun (c : CallSite) => boolNot (has (headOf (first c)) ".")
+def showsReceiver : CallSite -> CallSite -> Bool := fun (c r : CallSite) => textEndsWith ".{first c}" (first r)
+def lostReceiver : List CallSite -> CallSite -> Bool := fun (all : List CallSite) (c : CallSite) => boolIf (isBare c) (anyTrue (map (showsReceiver c) all)) false
+def keptSites : List CallSite -> List CallSite := fun (all : List CallSite) => fold (fun (c : CallSite) (acc : List CallSite) => boolIf (lostReceiver all c) acc (cons c acc)) noSites all
+def droppedCalls : List CallSite -> List CallText := fun (all : List CallSite) => fold (fun (c : CallSite) (acc : List CallText) => boolIf (lostReceiver all c) (cons (callText c) acc) acc) noTexts all
+def keptValues : List CallText -> List ValueText -> List ValueText := fun (dropped : List CallText) (vs : List ValueText) => dedup (fold (fun (v : ValueText) (acc : List ValueText) => boolIf (boolOr (startsDot v) (member dropped v)) acc (cons v acc)) noTexts vs)
+
+-- The caps of 40 are after the join, so a cap removes a new item before an old item.
+def finishA3 : IssueText -> List CallSite -> List ValueText -> List FnPath -> CandidatesA3 := fun (s : IssueText) (cs : List CallSite) (vs : List ValueText) (fs : List FnPath) => pair (takeSites (filter noEnding cs)) (pair (takeSites cs) (pair (takeTexts vs) (pair (takeTexts fs) (takeLines (linesOf s)))))
+def assembleWith : IssueText -> Lists -> List CallSite -> CandidatesA3 := fun (s : IssueText) (l : Lists) (all : List CallSite) => finishA3 s (keptSites all) (keptValues (droppedCalls all) (lValues l)) (dedup (filter isFunctionName (lFns l)))
+def assemble : IssueText -> Lists -> CandidatesA3 := fun (s : IssueText) (l : Lists) => assembleWith s l (dedupSites (filter (fun (c : CallSite) => boolNot (startsDot (first c))) (lCalls l)))
+def candidatesFromClean : Forms -> IssueText -> CandidatesA3 := fun (fs : Forms) (s : IssueText) => assemble s (flat (foundIn fs s))
+def candidatesFrom : Forms -> IssueText -> CandidatesA3 := fun (fs : Forms) (s : IssueText) => candidatesFromClean fs (sanitize s)
+
+-- The candidates of one kind, in the type that `kindSchema` and `decodeKind` read.
+def viewFor : CandidatesA3 -> KindName -> Candidates := fun (c : CandidatesA3) (k : KindName) => boolIf (textEq k "fails") (pair (first c) (second (second c))) (second c)
+def kindsA3 : CandidatesA3 -> List KindName := fun (c : CandidatesA3) => filter (fun (k : KindName) => boolOr (differs k "fails") (someSites (first c))) (kindsOf (second c))
+-- The outer JSON text is a copy of the text in `schemaText`, because that text has no definition of its own.
+def schemaTextA3 : CandidatesA3 -> Text := fun (c : CandidatesA3) => textJoin "" (texts ["\{\"type\":\"object\",\"properties\":\{\"claims\":\{\"type\":\"array\",\"minItems\":0,\"maxItems\":12,\"items\":\{\"oneOf\":[", textJoin "," (map (fun (k : KindName) => kindSchema (viewFor c k) k) (kindsA3 c)), "]}}},\"required\":[\"claims\"],\"additionalProperties\":false}"])
+def schemaA3 : CandidatesA3 -> Option Text := fun (c : CandidatesA3) => boolIf (someTexts (kindsA3 c)) (some (schemaTextA3 c)) missingText
+
+-- Each field is checked again against the candidates of its kind.
+def decodeItemA3 : CandidatesA3 -> Json -> Option Claim := fun (c : CandidatesA3) (j : Json) => bind (bind (jsonField j "line") jsonAsInt) (fun (n : Int) => boolIf (knownLine (second c) n) (bind (textField j "kind") (fun (k : KindName) => decodeKind (viewFor c k) j n k)) noClaim)
+def itemClaimsA3 : CandidatesA3 -> Json -> List Claim := fun (c : CandidatesA3) (j : Json) => option noClaims (fun (cl : Claim) => cons cl noClaims) (decodeItemA3 c j)
+def arrayClaimsA3 : CandidatesA3 -> List Json -> List Claim := fun (c : CandidatesA3) (items : List Json) => bind items (itemClaimsA3 c)
+def decodeClaimsA3 : CandidatesA3 -> Text -> List Claim := fun (c : CandidatesA3) (s : Text) => option noClaims (arrayClaimsA3 c) (bind (bind (jsonDecode (textTrim s)) (fun (j : Json) => jsonField j "claims")) jsonAsArray)
+
+-- The prompt has the instructions of the same kinds as the schema.
+def promptA3 : CandidatesA3 -> IssueText -> PromptText := fun (c : CandidatesA3) (s : IssueText) => textJoin "" (texts ["<|im_start|>system\n", systemHead, textJoin "\n" (map kindLine (kindsA3 c)), "\n", systemRules, "<|im_end|>\n<|im_start|>user\n", numbered s, "<|im_end|>\n<|im_start|>assistant\n"])

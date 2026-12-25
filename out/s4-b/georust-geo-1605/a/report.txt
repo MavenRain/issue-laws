@@ -1,0 +1,14 @@
+issue-laws report
+source: https://github.com/georust/geo/issues/1605
+model: qwen3:4b-instruct-2507-q4_K_M sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9
+status: no checkable law stated
+kinds in schema: returns | fails | never_panics | same_as | round_trip
+calls: main() | LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]) | line_string.simplify_vw(0.0) | line_string.simplify_vw_idx(0.0) | LINESTRING(0.0 0.0,1.0 0.0,2.0 0.0) | LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw(0.0) | LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw_idx(0.0)
+values: main() | vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)] | LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]) | "simplify_vw(0.0):     {:?}" | 0.0 | line_string.simplify_vw(0.0) | "simplify_vw_idx(0.0): {:?}" | line_string.simplify_vw_idx(0.0) | 1.0 | 2.0 | LINESTRING(0.0 0.0,1.0 0.0,2.0 0.0) | [0, 2] | [0, 1, 2] | LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw(0.0) | LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw_idx(0.0)
+functions: simplify_vw_idx | epsilon | main | LineString::from | simplify_vw | LINESTRING | SimplifyVw
+lines: 1 | 3 | 4 | 5 | 7 | 8 | 9 | 10 | 11 | 12 | 14 | 16 | 17 | 18 | 19 | 21 | 23 | 25
+claims decoded from the model (each field is a candidate): 2
+kept after the filter:
+contradictory on one call (reported, not emitted):
+  line 1: fails: line_string.simplify_vw_idx(0.0) must return Err or None, and must not panic
+  line 18: returns: line_string.simplify_vw_idx(0.0) must return [0, 1, 2]

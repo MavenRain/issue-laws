@@ -1,0 +1,95 @@
+dense0: exit 0
+0 lines, 0 characters, 0 forms
+real 0.33
+user 0.22
+sys 0.09
+
+dense10: exit 0
+10 lines, 369 characters, 17 forms
+real 0.36
+user 0.24
+sys 0.11
+
+dense30: exit 0
+30 lines, 1107 characters, 17 forms
+real 0.42
+user 0.29
+sys 0.12
+
+dense60: exit 125
+langc: RUN_OOM: dense60: the arena limit is reached
+real 0.44
+user 0.30
+sys 0.13
+
+dense120: exit 125
+langc: RUN_OOM: dense120: the arena limit is reached
+real 0.45
+user 0.30
+sys 0.14
+
+dense240: exit 125
+langc: RUN_OOM: dense240: the arena limit is reached
+real 0.53
+user 0.33
+sys 0.16
+
+rows30: exit 125
+langc: RUN_OOM: rows30: the arena limit is reached
+real 0.47
+user 0.30
+sys 0.14
+
+rows90: exit 0
+94 lines, 1683 characters, 3 forms
+real 0.33
+user 0.23
+sys 0.09
+
+show10: exit 0
+make_a("abc", 10).unwrap().scale(2).to_text()
+make_a("abc", 10).unwrap().part(3, 4)
+make_a("abc", 10).unwrap().part(3, 4).size(a1, 7)
+[("1.5", 2), ("-2.5", 3), ("1e3", 4)].iter()
+"1.5"
+2
+"-2.5"
+3
+"1e3"
+4
+parse_it("1.5").unwrap().scale(2)
+parse_it("-2.5").unwrap().scale(3)
+parse_it("1e3").unwrap().scale(4)
+other_d("1.5", "x y")
+other_d("-2.5", "x y")
+other_d("1e3", "x y")
+join_c(a1, "some text", 12).finish()
+real 0.34
+user 0.24
+sys 0.09
+
+showEdges: exit 0
+read_d(r#"
+<a> (
+"#, '(', '"')
+read_d(r#"
+<a> (
+"#, '(', '"').size('\\', "a\"b")
+Some(1)
+None
+take_v(Some(1))
+take_v(None)
+1
+2
+make_e(1)
+make_e(2)
+make_e(w).show()
+make_e(1).show()
+make_e(2).show()
+read_d(r#"
+<a> (
+"#, '(', '"').last()
+real 0.33
+user 0.22
+sys 0.10
+

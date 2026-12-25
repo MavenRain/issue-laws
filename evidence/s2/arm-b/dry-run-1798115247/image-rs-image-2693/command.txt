@@ -1,0 +1,1 @@
+/bin/cat /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/image-rs-image-2693/prompt.txt

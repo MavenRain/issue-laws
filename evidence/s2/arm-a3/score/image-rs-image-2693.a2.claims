@@ -1,0 +1,1 @@
+18␟returns␟ImageFormat::from_mime_type␟"IMAGE/PNG"␟Some(ImageFormat::Png)␞13␟never_panics␟ImageFormat::from_mime_type␞

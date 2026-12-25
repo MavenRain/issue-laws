@@ -1,0 +1,1 @@
+["ImageFormat::from_mime_type(\"IMAGE/PNG\")","Some(ImageFormat::Png)","8","\"IMAGE/PNG\"","None","ImageFormat::from_mime_type"]

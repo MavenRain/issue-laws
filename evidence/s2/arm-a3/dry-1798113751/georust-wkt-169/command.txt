@@ -1,0 +1,1 @@
+/bin/cat /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/dry-1798113751/georust-wkt-169/prompt.txt

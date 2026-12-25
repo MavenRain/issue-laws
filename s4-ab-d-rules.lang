@@ -1,0 +1,107 @@
+-- issue-laws S4, arm D: the rules of the check before the score. No entry, no effect. The check is s4-ab-d.lang and the test is s4-ab-d-test.lang.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (texts, cleanOutput)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, Folder)
+
+-- 1. The command rule. The A3 command with the D run directory in place of the A3 run directory must be the D command.
+def CommandText : Type 0 := Text
+def CommandVerdict : Type 0 := Sum Unit (Sum Unit Unit)
+def onlyPaths : CommandVerdict := inl unit
+def otherCommand : CommandVerdict := inr (inl unit)
+def noPath : CommandVerdict := inr (inr unit)
+def movedCommand : Folder -> Folder -> CommandText -> CommandText := fun (a3 d : Folder) (c : CommandText) => textReplace "{a3}/" "{d}/" c
+def commandVerdict : Folder -> Folder -> CommandText -> CommandText -> CommandVerdict := fun (a3 d : Folder) (old new : CommandText) => boolIf (textEq (movedCommand a3 d old) old) noPath (boolIf (textEq (movedCommand a3 d old) new) onlyPaths otherCommand)
+
+-- 2. The files of one run directory and the faults.
+def FileName : Type 0 := Text
+def FileText : Type 0 := Text
+def RunText : Type 0 := Text
+def AnswerText : Type 0 := Text
+def commandFile : FileName := "command.txt"
+def promptFile : FileName := "prompt.txt"
+def schemaFile : FileName := "schema.json"
+def runFile : FileName := "run.txt"
+def answerFile : FileName := "model.json"
+def expectedFiles : List FileName := texts [commandFile, promptFile, schemaFile, runFile, answerFile, "model.txt", "model.hex.txt", "model.stderr.txt", "load.txt"]
+def Fault : Type 0 := Sum FileName (Sum CommandVerdict (Sum FileName (Sum RunText Unit)))
+def missingFile : FileName -> Fault := fun (n : FileName) => inl n
+def wrongCommand : CommandVerdict -> Fault := fun (v : CommandVerdict) => inr (inl v)
+def otherFile : FileName -> Fault := fun (n : FileName) => inr (inr (inl n))
+def badRun : RunText -> Fault := fun (t : RunText) => inr (inr (inr (inl t)))
+def noClaims : Fault := inr (inr (inr (inr unit)))
+def noFaults : List Fault := nil
+
+-- 3. The verdict for one issue. A time limit and a cut answer are results of the model: 0 claims, and no second run.
+def ClaimCount : Type 0 := Int
+def NoAnswer : Type 0 := Sum Unit Unit
+def timeLimit : NoAnswer := inl unit
+def cutAnswer : NoAnswer := inr unit
+def Faults : Type 0 := Prod Fault (List Fault)
+def IssueVerdict : Type 0 := Sum ClaimCount (Sum NoAnswer Faults)
+def answered : ClaimCount -> IssueVerdict := fun (n : ClaimCount) => inl n
+def noAnswer : NoAnswer -> IssueVerdict := fun (r : NoAnswer) => inr (inl r)
+def faulty : Fault -> List Fault -> IssueVerdict := fun (f : Fault) (fs : List Fault) => inr (inr (pair f fs))
+def noClaimsArray : Option (List Json) := none
+def claimsArray : AnswerText -> Option (List Json) := fun (t : AnswerText) => resultCase JsonErr Json (Option (List Json)) (fun (_ : JsonErr) => noClaimsArray) (fun (j : Json) => option noClaimsArray jsonAsArray (jsonField j "claims")) (jsonParse (textTrim t))
+def completeAnswer : AnswerText -> IssueVerdict := fun (t : AnswerText) => option (faulty noClaims noFaults) (fun (xs : List Json) => answered (natToInt (listLen xs))) (claimsArray t)
+def answerVerdict : RunText -> AnswerText -> IssueVerdict := fun (r : RunText) (t : AnswerText) => boolIf (textEq r "exit 0\n") (option (noAnswer cutAnswer) completeAnswer (cleanOutput t)) (boolIf (textEq r "timed out\n") (noAnswer timeLimit) (faulty (badRun (textTrim r)) noFaults))
+
+-- The text given to the decoder and any reason it was withheld.
+def ScoringAnswer : Type 0 := Prod (Option NoAnswer) AnswerText
+def completed : AnswerText -> ScoringAnswer := fun (t : AnswerText) => pair none t
+def noScore : Option ScoringAnswer := none
+def scoredAnswer : RunText -> AnswerText -> Option ScoringAnswer := fun (r : RunText) (t : AnswerText) =>
+  either (fun (_ : ClaimCount) => some (completed t))
+    (fun (v : Sum NoAnswer Faults) => either (fun (why : NoAnswer) => some (pair (some why) "")) (fun (_ : Faults) => noScore) v)
+    (answerVerdict r t)
+def answerList : List (Option ScoringAnswer) -> List (Option ScoringAnswer) := fun (xs : List (Option ScoringAnswer)) => xs
+def completeSample : AnswerText := "\{\"claims\":[1]}"
+def lawScoringAnswer : Path (List (Option ScoringAnswer))
+  (answerList [scoredAnswer "exit 0\n" completeSample, scoredAnswer "exit 0\n" "\{\"claims\":[]}", scoredAnswer "timed out\n" completeSample, scoredAnswer "exit 0\n" "\{\"claims\":[", scoredAnswer "exit 0\n" "\{}", scoredAnswer "exit 0\n" "\{\"claims\":1}", scoredAnswer "exit 1\n" completeSample])
+  (answerList [some (completed completeSample), some (completed "\{\"claims\":[]}"), some (pair (some timeLimit) ""), some (pair (some cutAnswer) ""), noScore, noScore, noScore]) := refl
+def withFault : Fault -> IssueVerdict -> IssueVerdict := fun (f : Fault) (v : IssueVerdict) => either (fun (_ : ClaimCount) => faulty f noFaults) (fun (q : Sum NoAnswer Faults) => either (fun (_ : NoAnswer) => faulty f noFaults) (fun (g : Faults) => faulty f (cons (first g) (second g))) q) v
+
+-- 4. All files of one run directory against the A3 command, the prompt of the D request and the A3 schema.
+def RunFacts : Type 0 := Prod FileName (Option FileText)
+def Source : Type 0 := Prod CommandText (Prod FileText FileText)
+def sourceOf : CommandText -> FileText -> FileText -> Source := fun (c : CommandText) (prompt schema : FileText) => pair c (pair prompt schema)
+def sameText : FileName -> FileText -> FileText -> List Fault := fun (n : FileName) (want t : FileText) => boolIf (textEq want t) noFaults (cons (otherFile n) noFaults)
+def commandFaults : CommandVerdict -> List Fault := fun (v : CommandVerdict) => either (fun (_ : Unit) => noFaults) (fun (_ : Sum Unit Unit) => cons (wrongCommand v) noFaults) v
+def textFaults : Folder -> Folder -> Source -> FileName -> FileText -> List Fault := fun (a3 d : Folder) (s : Source) (n : FileName) (t : FileText) => boolIf (textEq n commandFile) (commandFaults (commandVerdict a3 d (first s) t)) (boolIf (textEq n promptFile) (sameText n (first (second s)) t) (boolIf (textEq n schemaFile) (sameText n (second (second s)) t) noFaults))
+def faultsIn : Folder -> Folder -> Source -> List RunFacts -> List Fault := fun (a3 d : Folder) (s : Source) (fs : List RunFacts) => fold (fun (f : RunFacts) (rest : List Fault) => listAppend (option (cons (missingFile (first f)) noFaults) (textFaults a3 d s (first f)) (second f)) rest) noFaults fs
+def textIn : FileName -> List RunFacts -> FileText := fun (n : FileName) (fs : List RunFacts) => fold (fun (f : RunFacts) (rest : FileText) => boolIf (textEq (first f) n) (option "" (fun (t : FileText) => t) (second f)) rest) "" fs
+def issueVerdict : Folder -> Folder -> Source -> List RunFacts -> IssueVerdict := fun (a3 d : Folder) (s : Source) (fs : List RunFacts) => fold withFault (answerVerdict (textIn runFile fs) (textIn answerFile fs)) (faultsIn a3 d s fs)
+
+-- 5. The total. A fault of one issue, a wrong hash, or a number of issues that is not 6 stops the score.
+def SiteVerdict : Type 0 := Sum Unit Unit
+def sitePass : SiteVerdict := inl unit
+def siteFault : SiteVerdict := inr unit
+def passes : SiteVerdict -> Bool := fun (v : SiteVerdict) => either (fun (_ : Unit) => true) (fun (_ : Unit) => false) v
+def issuePart : IssueVerdict -> SiteVerdict := fun (v : IssueVerdict) => either (fun (_ : ClaimCount) => sitePass) (fun (q : Sum NoAnswer Faults) => either (fun (_ : NoAnswer) => sitePass) (fun (_ : Faults) => siteFault) q) v
+def allPass : List SiteVerdict -> SiteVerdict := fun (vs : List SiteVerdict) => fold (fun (v rest : SiteVerdict) => boolIf (passes v) rest siteFault) sitePass vs
+def siteVerdict : List IssueVerdict -> List SiteVerdict -> SiteVerdict := fun (vs : List IssueVerdict) (hashes : List SiteVerdict) => boolIf (intEq (natToInt (listLen vs)) 6) (allPass (listAppend (map issuePart vs) hashes)) siteFault
+def commandVerdicts : List CommandVerdict -> List CommandVerdict := fun (xs : List CommandVerdict) => xs
+def verdicts : List IssueVerdict -> List IssueVerdict := fun (xs : List IssueVerdict) => xs
+def siteVerdicts : List SiteVerdict -> List SiteVerdict := fun (xs : List SiteVerdict) => xs
+def founds : List RunFacts -> List RunFacts := fun (xs : List RunFacts) => xs
+def faultList : List Fault -> List Fault := fun (xs : List Fault) => xs
+def noText : Option FileText := none
+def six : IssueVerdict -> List IssueVerdict := fun (v : IssueVerdict) => verdicts [answered 0, answered 3, noAnswer timeLimit, noAnswer cutAnswer, answered 1, v]
+def selectedVerdict : List IssueVerdict -> List SiteVerdict -> SiteVerdict := fun (vs : List IssueVerdict) (hashes : List SiteVerdict) =>
+  boolIf (intEq (natToInt (listLen vs)) 1) (allPass (listAppend (map issuePart vs) hashes)) (siteVerdict vs hashes)
+def lawSelected : Path (List SiteVerdict)
+  (siteVerdicts [selectedVerdict (verdicts []) (siteVerdicts [sitePass]), selectedVerdict (verdicts [noAnswer timeLimit]) (siteVerdicts [sitePass]), selectedVerdict (verdicts [faulty noClaims noFaults]) (siteVerdicts [sitePass]), selectedVerdict (verdicts [answered 0]) (siteVerdicts [siteFault]), selectedVerdict (six (answered 1)) (siteVerdicts [sitePass])])
+  (siteVerdicts [siteFault, sitePass, siteFault, siteFault, sitePass]) := refl
+
+-- 6. The text of one line.
+def commandName : CommandVerdict -> Text := fun (v : CommandVerdict) => either (fun (_ : Unit) => "only the paths are different") (fun (q : Sum Unit Unit) => either (fun (_ : Unit) => "another command") (fun (_ : Unit) => "no run directory in the A3 command") q) v
+def faultName : Fault -> Text := fun (f : Fault) => either (fun (n : FileName) => "{n} is missing") (fun (q : Sum CommandVerdict (Sum FileName (Sum RunText Unit))) => either commandName (fun (r : Sum FileName (Sum RunText Unit)) => either (fun (n : FileName) => "{n} is another text") (fun (u : Sum RunText Unit) => either (fun (t : RunText) => "the run did not end correctly: '{t}'") (fun (_ : Unit) => "the answer has no claims array") u) r) q) f
+def verdictName : IssueVerdict -> Text := fun (v : IssueVerdict) => either (fun (n : ClaimCount) => "answered {intToText n}") (fun (q : Sum NoAnswer Faults) => either (fun (r : NoAnswer) => either (fun (_ : Unit) => "noAnswer, the time limit (0 claims)") (fun (_ : Unit) => "noAnswer, the answer is cut (0 claims)") r) (fun (g : Faults) => "FAULT {textJoin "; " (map faultName (cons (first g) (second g)))}") q) v
+
+-- 7. The laws.
+-- Only the paths; another seed; the A3 command as it is; an A3 command with no path; one path of two is moved.
+def lawCommand : Path (List CommandVerdict) (commandVerdicts [commandVerdict "/a/i" "/d/i" "m --seed 1 -jf /a/i/s -f /a/i/p" "m --seed 1 -jf /d/i/s -f /d/i/p", commandVerdict "/a/i" "/d/i" "m --seed 1 -f /a/i/p" "m --seed 2 -f /d/i/p", commandVerdict "/a/i" "/d/i" "m -f /a/i/p" "m -f /a/i/p", commandVerdict "/a/i" "/d/i" "m -f /x/p" "m -f /x/p", commandVerdict "/a/i" "/d/i" "m -jf /a/i/s -f /a/i/p" "m -jf /a/i/s -f /d/i/p"]) (commandVerdicts [onlyPaths, otherCommand, otherCommand, noPath, otherCommand]) := refl
+def lawAnswer : Path (List IssueVerdict) (verdicts [answerVerdict "exit 0\n" "\{\"claims\":[1,2]} [end of text]\n", answerVerdict "exit 0\n" "\{\"claims\":[]}", answerVerdict "exit 0\n" "\{\"claims\":[1,", answerVerdict "timed out\n" "\{\"cl", answerVerdict "exit 0\n" "\{}", answerVerdict "exit 0\n" "\{\"claims\":1}", answerVerdict "exit 1\n" "\{\"claims\":[]}", answerVerdict "killed by signal 9\n" "", answerVerdict "cannot start\n" "", answerVerdict "" ""]) (verdicts [answered 2, answered 0, noAnswer cutAnswer, noAnswer timeLimit, faulty noClaims noFaults, faulty noClaims noFaults, faulty (badRun "exit 1") noFaults, faulty (badRun "killed by signal 9") noFaults, faulty (badRun "cannot start") noFaults, faulty (badRun "") noFaults]) := refl
+-- A good directory, then a directory with a fault in each file, then no file that was read.
+def lawIssue : Path (List IssueVerdict) (verdicts [issueVerdict "/a" "/d" (sourceOf "m /a/p" "P" "S") (founds [pair commandFile (some "m /d/p"), pair promptFile (some "P"), pair schemaFile (some "S"), pair runFile (some "exit 0\n"), pair answerFile (some "\{\"claims\":[7]}")]), issueVerdict "/a" "/d" (sourceOf "m /a/p" "P" "S") (founds [pair commandFile (some "m /a/p"), pair promptFile (some "Q"), pair schemaFile (some "T"), pair runFile (some "exit 0\n"), pair answerFile noText]), issueVerdict "/a" "/d" (sourceOf "m /a/p" "P" "S") (founds [])]) (verdicts [answered 1, faulty (wrongCommand otherCommand) (faultList [otherFile promptFile, otherFile schemaFile, missingFile answerFile]), faulty (badRun "") noFaults]) := refl
+-- 6 results pass. One fault, one wrong hash, or 1 issue in place of 6 is a stop.
+def lawSite : Path (List SiteVerdict) (siteVerdicts [siteVerdict (six (answered 2)) (siteVerdicts [sitePass]), siteVerdict (six (faulty noClaims noFaults)) (siteVerdicts [sitePass]), siteVerdict (six (answered 2)) (siteVerdicts [sitePass, siteFault]), siteVerdict (verdicts [answered 2]) (siteVerdicts [sitePass])]) (siteVerdicts [sitePass, siteFault, siteFault, siteFault]) := refl

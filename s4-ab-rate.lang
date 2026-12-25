@@ -1,9 +1,10 @@
--- issue-laws S4: useful rate of the laws that the filter of arm A or the filter A2 kept, for the runs A3 and B. Builds only, in the sandbox, offline. No model run.
--- Entries: dry ARM [NAME] (the plan, no build), rate ARM [NAME] (one child process for each issue, then USEFUL.md), one ARM NAME (the child), sums ARM (SHA256.txt). ARM is a3 or b.
--- Input: the .claims files of s4-ab-decide.lang. The A3 candidates are not made again. Output: evidence/s2/arm-a3/useful/ or evidence/s2/arm-b/useful/, and new bins in the harness crates.
+-- issue-laws S4: useful rate of the laws kept by the two filters in A3, B and D.
+-- Entries: dry ARM [NAME] (no build), rate ARM [NAME], one ARM NAME (the child),
+-- sums ARM (SHA256.txt). ARM is a3, b or d. Builds are sandboxed and offline.
+-- Read the saved .claims and write useful/ under the selected arm. No model run.
 -- "useful", the positive control and the disk limit are those of s4-c-rate.lang. New here: a step that reaches its time limit and a build that was stopped have their own results, and a law with no check is not built.
 import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, utf8)
-import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, cell, withLong)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, cell, withLong, langc)
 import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (Claim, argText)
 import "/Users/oobi/Documents/issue-laws-work/s3-adapter.lang" (RustProgram, Check, checks, checkFails, ExitNo, Outcome, notEvaluable, held, broken, outcomeOf, exited, signalled, onBoth, meaningOf)
 import "/Users/oobi/Documents/issue-laws-work/s3-run.lang" (Revision, harnessOf, inCargo, withRows, lawRows, outcomeText)
@@ -17,7 +18,7 @@ import "/Users/oobi/Documents/issue-laws-work/s4-a2-gate.lang" (checkedOutput)
 import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (hashesFor)
 import "/Users/oobi/Documents/issue-laws-work/s4-a2-fresh.lang" (freshIn)
 import "/Users/oobi/Documents/issue-laws-work/s4-ab-claims.lang" (readClaims)
-import "/Users/oobi/Documents/issue-laws-work/s4-ab-arm.lang" (ScoredArm, armA3, armB, armsOf, armOf, armName, runsOf, scoresOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-arm.lang" (ScoredArm, armA3, armB, armD, byArm, armsOf, armOf, armName, runsOf, scoresOf)
 import "/Users/oobi/Documents/issue-laws-work/s4-c-rate.lang" (diskOk)
 
 -- 1. The places of an arm: its output directory, and its bin prefixes (control, laws).
@@ -25,11 +26,12 @@ def UsefulDir : Type 0 := Text
 def usefulDirs : List UsefulDir -> List UsefulDir := fun (xs : List UsefulDir) => xs
 def Bins : Type 0 := Prod BinPrefix BinPrefix
 def binsList : List Bins -> List Bins := fun (xs : List Bins) => xs
-def usefulOf : ScoredArm -> UsefulDir := fun (a : ScoredArm) => either (fun (_ : Unit) => "{work}/evidence/s2/arm-a3/useful") (fun (_ : Unit) => "{work}/evidence/s2/arm-b/useful") a
+def usefulOf : ScoredArm -> UsefulDir := byArm UsefulDir "{work}/evidence/s2/arm-a3/useful" "{work}/evidence/s2/arm-b/useful" "{work}/evidence/s2/arm-d/useful"
 def binsA3 : Bins := pair "kab3_" "ab3_"
 def binsB : Bins := pair "kabb_" "abb_"
-def binsOf : ScoredArm -> Bins := fun (a : ScoredArm) => either (fun (_ : Unit) => binsA3) (fun (_ : Unit) => binsB) a
-def lawPlaces : Path (Prod (List UsefulDir) (List Bins)) (pair (map usefulOf (armsOf [armA3, armB])) (map binsOf (armsOf [armA3, armB]))) (pair (usefulDirs ["{work}/evidence/s2/arm-a3/useful", "{work}/evidence/s2/arm-b/useful"]) (binsList [binsA3, binsB])) := refl
+def binsD : Bins := pair "kabd_" "abd_"
+def binsOf : ScoredArm -> Bins := byArm Bins binsA3 binsB binsD
+def lawPlaces : Path (Prod (List UsefulDir) (List Bins)) (pair (map usefulOf (armsOf [armA3, armB, armD])) (map binsOf (armsOf [armA3, armB, armD]))) (pair (usefulDirs ["{work}/evidence/s2/arm-a3/useful", "{work}/evidence/s2/arm-b/useful", "{work}/evidence/s2/arm-d/useful"]) (binsList [binsA3, binsB, binsD])) := refl
 
 -- 2. The end of one step (build, then run): a limit, or an outcome. The limits are the time limit and a stopped build (for example, the memory limit stopped rustc).
 -- A limit on a revision gives a result with the name of that limit, never a meaning. The first limit counts, parent before fix.
@@ -70,9 +72,9 @@ def notRunPlan : Plan := inl unit
 def copyPlan : Plan := inr (inl unit)
 def buildPlan : Plan := inr (inr unit)
 def plans : List Plan -> List Plan := fun (xs : List Plan) => xs
-def isArmB : ScoredArm -> Bool := fun (a : ScoredArm) => either (fun (_ : Unit) => false) (fun (_ : Unit) => true) a
-def planOf : ScoredArm -> Facts -> Plan := fun (a : ScoredArm) (f : Facts) => boolIf (first f) (boolIf (boolAnd (isArmB a) (second f)) copyPlan buildPlan) notRunPlan
-def lawPlan : Path (List Plan) (plans [planOf armA3 (pair true true), planOf armB (pair true true), planOf armB (pair true false), planOf armB (pair false true), planOf armA3 (pair false false)]) (plans [buildPlan, copyPlan, buildPlan, notRunPlan, notRunPlan]) := refl
+def copiesA3 : ScoredArm -> Bool := byArm Bool false true true
+def planOf : ScoredArm -> Facts -> Plan := fun (a : ScoredArm) (f : Facts) => boolIf (first f) (boolIf (boolAnd (copiesA3 a) (second f)) copyPlan buildPlan) notRunPlan
+def lawPlan : Path (List Plan) (plans [planOf armA3 (pair true true), planOf armB (pair true true), planOf armB (pair true false), planOf armB (pair false true), planOf armA3 (pair false false), planOf armD (pair true true), planOf armD (pair true false), planOf armD (pair false true)]) (plans [buildPlan, copyPlan, buildPlan, notRunPlan, notRunPlan, copyPlan, buildPlan, notRunPlan]) := refl
 
 -- 5. The rows of USEFUL.md. A copied row has the counts of A3 and says that nothing was built.
 def Note : Type 0 := Text
@@ -297,14 +299,25 @@ def partsOf : TableRow -> BarParts := fun (r : TableRow) => listLen (textSplit "
 def lawColumns : Path (List BarParts) (map partsOf (tableRows [headNames, headRule, emptyRow "x" "not run", rowFor "x" noResults builtNote])) (barParts [11, 11, 11, 11]) := refl
 def checkedArmA : Script ExitCode := checkArmA (diskOk (ended (exitCodeOf 0)))
 def usefulTable : ScoredArm -> Script ExitCode := fun (a : ScoredArm) => fold (fun (n : CrateName) (rest : Text -> Script ExitCode) (acc : Text) => withLong (command ["/bin/cat", rowFile a n]) (fun (code : Nat) (out _ : Text) => rest "{acc}{boolIf (isZero code) out "{emptyRow n "not measured"}\n"}")) (fun (t : Text) => save "{usefulOf a}/USEFUL.md" "# Useful rate, arm {armName a}\n\nMade by s4-ab-rate.lang. A law with the result \"time limit\" or \"build stopped\" has no verdict: it is not a law that does not compile, and not a law that is not useful. \"build stopped\": the build ended without an error of the compiler for the law, for example at the memory limit.\n\n{t}" (told t checkedArmA)) sixIssues tableHead
-def scoresSame : ScoredArm -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) (next : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{scoresOf a}/SHA256.txt"]) next
+def oldScores : ScoredArm -> Command := fun (a : ScoredArm) =>
+  command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{scoresOf a}/SHA256.txt"]
+def scoresCommand : ScoredArm -> Command := fun (a : ScoredArm) =>
+  byArm Command (oldScores armA3) (oldScores armB)
+    (command [langc, "run", "{work}/s4-ab-decide.lang", "verifyD"]) a
+def lawScoresCommand : Path (Prod Command Command)
+  (pair (scoresCommand armB) (scoresCommand armD))
+  (pair (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{scoresOf armB}/SHA256.txt"])
+    (command [langc, "run", "{work}/s4-ab-decide.lang", "verifyD"])) := refl
+def scoresSame : ScoredArm -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) => mustPass (scoresCommand a)
+def beforeOne : ScoredArm -> Script ExitCode -> Script ExitCode := fun (a : ScoredArm) (next : Script ExitCode) =>
+  byArm (Script ExitCode) next next (scoresSame a next) a
 
 -- 14. The entries.
 def withArm : Text -> (ScoredArm -> List Bytes -> Script ExitCode) -> Script ExitCode := fun (usage : Text) (k : ScoredArm -> List Bytes -> Script ExitCode) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed usage) (fun (a : ScoredArm) => k a args) (bind (argText args 0) armOf))
 def someIssues : List Bytes -> (List CrateName -> Script ExitCode) -> Script ExitCode := fun (args : List Bytes) (k : List CrateName -> Script ExitCode) => boolIf (intEq (natToInt (listLen (issuesFor (argText args 1)))) 0) (failed "not one of the 6 development issues") (k (issuesFor (argText args 1)))
-def dry : Entry := entryOf 64000000 0 (withArm "usage: dry a3|b [NAME]" (fun (a : ScoredArm) (args : List Bytes) => someIssues args (fun (ns : List CrateName) => makeDir "{usefulOf a}/dry" (option (fold (dryChild a) (ended (exitCodeOf 0)) ns) (fun (_ : CrateName) => fold (fun (n : CrateName) (_ : Script ExitCode) => dryIssue a n) (ended (exitCodeOf 0)) ns) (argText args 1))))) onInt
-def one : Entry := entryOf 64000000 0 (withArm "usage: one a3|b NAME" (fun (a : ScoredArm) (args : List Bytes) => option (failed "usage: one a3|b NAME") (fun (_ : CrateName) => someIssues args (fun (ns : List CrateName) => inSandbox (makeDir "{usefulOf a}/saved" (fold (fun (n : CrateName) (_ : Script ExitCode) => oneIssue a n) (ended (exitCodeOf 0)) ns)))) (argText args 1))) onInt
-def rate : Entry := entryOf 64000000 0 (withArm "usage: rate a3|b [NAME]" (fun (a : ScoredArm) (args : List Bytes) => someIssues args (fun (ns : List CrateName) => inSandbox (hashesOk (compilerOk (scoresSame a (diskOk (makeDir (usefulOf a) (fold (buildChild a) (usefulTable a) ns)))))))) ) onInt
+def dry : Entry := entryOf 64000000 0 (withArm "usage: dry a3|b|d [NAME]" (fun (a : ScoredArm) (args : List Bytes) => someIssues args (fun (ns : List CrateName) => makeDir "{usefulOf a}/dry" (option (fold (dryChild a) (ended (exitCodeOf 0)) ns) (fun (_ : CrateName) => fold (fun (n : CrateName) (_ : Script ExitCode) => dryIssue a n) (ended (exitCodeOf 0)) ns) (argText args 1))))) onInt
+def one : Entry := entryOf 64000000 0 (withArm "usage: one a3|b|d NAME" (fun (a : ScoredArm) (args : List Bytes) => option (failed "usage: one a3|b|d NAME") (fun (_ : CrateName) => someIssues args (fun (ns : List CrateName) => inSandbox (beforeOne a (makeDir "{usefulOf a}/saved" (fold (fun (n : CrateName) (_ : Script ExitCode) => oneIssue a n) (ended (exitCodeOf 0)) ns))))) (argText args 1))) onInt
+def rate : Entry := entryOf 64000000 0 (withArm "usage: rate a3|b|d [NAME]" (fun (a : ScoredArm) (args : List Bytes) => someIssues args (fun (ns : List CrateName) => inSandbox (hashesOk (compilerOk (scoresSame a (diskOk (makeDir (usefulOf a) (fold (buildChild a) (usefulTable a) ns)))))))) ) onInt
 def saveHashes : ScoredArm -> Command -> Script ExitCode := fun (a : ScoredArm) (c : Command) => checkedOutput c (fun (out : Text) => save "{usefulOf a}/SHA256.txt" out (mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{usefulOf a}/SHA256.txt"]) checkedArmA))
 def writeHashes : ScoredArm -> Script ExitCode := fun (a : ScoredArm) => withLong (command ["/usr/bin/find", usefulOf a, "-type", "f", "!", "-name", "SHA256.txt"]) (fun (code : Nat) (files err : Text) => option (failed "STOP: missing or empty file listing for {usefulOf a}, exit {shownNat code} {err}") (saveHashes a) (hashesFor code files))
-def sums : Entry := entryOf 64000000 0 (withArm "usage: sums a3|b" (fun (a : ScoredArm) (_ : List Bytes) => writeHashes a)) onInt
+def sums : Entry := entryOf 64000000 0 (withArm "usage: sums a3|b|d" (fun (a : ScoredArm) (_ : List Bytes) => writeHashes a)) onInt

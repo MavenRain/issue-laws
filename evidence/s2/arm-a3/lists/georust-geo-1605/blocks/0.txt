@@ -1,0 +1,8 @@
+#![allow(deprecated)]
+use geo::{LineString, SimplifyVw, SimplifyVwIdx};
+
+fn main() {
+    let line_string = LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]);
+    println!("simplify_vw(0.0):     {:?}", line_string.simplify_vw(0.0));
+    println!("simplify_vw_idx(0.0): {:?}", line_string.simplify_vw_idx(0.0));
+}

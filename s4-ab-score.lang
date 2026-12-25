@@ -1,0 +1,86 @@
+-- A3, B and D share the A3 candidate lists and both filters. No model run.
+import "s4-ab-manifest.lang" (reportSuffixes)
+-- Entry decideOne NAME URL ARM [SITE] is the child of decide in s4-ab-decide.lang.
+-- It reads model.json first and makes no directory before that, so an issue with no run gets no directory.
+-- It writes only `a` and `a2` of the run directory, and the records of this issue in the score directory of the arm.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, RepairText, ModelText, SourceLabel, OutDir, Candidates, Claim, texts, member, sanitize, cleanOutput, readText, preludePath, argText, decided, filterClaims)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (command, save, makeDir, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (withLong)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3.lang" (CandidatesA3, candidatesFrom)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-lists.lang" (development, jsonA3, issueFile, folder, told)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (FormTable, reading, withTable, allSaved, lookUp)
+import "/Users/oobi/Documents/issue-laws-work/s4-a2.lang" (filterFixed)
+import "s4-ab-arm.lang" (ScoredArm, armOf, GateVerdict, verdictOf, worstOf, armA3, armB, armD, SiteRoot, siteArgument, runsIn, scoresIn, byArm, lackMark)
+import "s4-ab-d-rules.lang" (NoAnswer, ScoringAnswer, completed, scoredAnswer, timeLimit, cutAnswer)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-claims.lang" (ClaimFilter, NamedFilter, IssueLabel, filtersOf, decodedA3, fatesOf, staysIn, showClaims, readClaims, areSame, accountOf, itemsOf, shownSize, undecodedIn)
+
+def ScoreJob : Type 0 := Prod (Prod SiteRoot ScoredArm) (Prod IssueLabel SourceLabel)
+def FilePrefix : Type 0 := Text
+def nameIn : ScoreJob -> IssueLabel := fun (j : ScoreJob) => first (second j)
+def labelIn : ScoreJob -> SourceLabel := fun (j : ScoreJob) => second (second j)
+def armIn : ScoreJob -> ScoredArm := fun (j : ScoreJob) => second (first j)
+def runIn : ScoreJob -> OutDir := fun (j : ScoreJob) => "{runsIn (first (first j)) (armIn j)}/{nameIn j}"
+def scoreDirIn : ScoreJob -> OutDir := fun (j : ScoreJob) => scoresIn (first (first j)) (armIn j)
+def recordIn : ScoreJob -> FilePrefix := fun (j : ScoreJob) => "{scoreDirIn j}/{nameIn j}"
+def scoreJob : SiteRoot -> ScoredArm -> IssueLabel -> SourceLabel -> ScoreJob := fun (s : SiteRoot) (a : ScoredArm) (n : IssueLabel) (u : SourceLabel) => pair (pair s a) (pair n u)
+def destinations : ScoreJob -> Prod OutDir FilePrefix := fun (j : ScoreJob) => pair (runIn j) (recordIn j)
+def places : List (Prod OutDir FilePrefix) -> List (Prod OutDir FilePrefix) := fun (xs : List (Prod OutDir FilePrefix)) => xs
+def lawDestinations : Path (List (Prod OutDir FilePrefix))
+  (places [destinations (scoreJob "/trial" armA3 "n" "u"), destinations (scoreJob "/trial" armB "n" "u"), destinations (scoreJob "/trial" armD "n" "u")])
+  (places [pair "/trial/out/s4-a3/n" "/trial/evidence/s2/arm-a3/score/n", pair "/trial/out/s4-b/n" "/trial/evidence/s2/arm-b/score/n", pair "/trial/out/s4-d/n" "/trial/evidence/s2/arm-d/score/n"]) := refl
+def namedFilters : List NamedFilter := filtersOf [pair "filter of arm A" filterClaims, pair "filter A2" filterFixed]
+def good : Script ExitCode := ended (exitCodeOf 0)
+def lackLines : Option NoAnswer -> List Text := fun (r : Option NoAnswer) =>
+  option (texts []) (fun (why : NoAnswer) =>
+    texts ["{lackMark}{either (fun (_ : Unit) => "the run ended at its time limit") (fun (_ : Unit) => "the answer is not complete JSON") why}"]) r
+def lawLackLines : Path (List Text)
+  (listAppend (lackLines none) (listAppend (lackLines (some timeLimit)) (lackLines (some cutAnswer))))
+  (texts ["NO COMPLETE ANSWER: the run ended at its time limit", "NO COMPLETE ANSWER: the answer is not complete JSON"]) := refl
+
+-- 1. The two reports. The files of an older score of this issue are removed first, and no other file.
+def reportFiles : OutDir -> List Text := reportSuffixes
+def cleared : ScoreJob -> Script ExitCode -> Script ExitCode := fun (j : ScoreJob) (next : Script ExitCode) => withLong (listAppend (command ["/bin/rm", "-f"]) (listAppend (reportFiles "{runIn j}/a") (reportFiles "{runIn j}/a2"))) (fun (code : Nat) (_ err : Text) => boolIf (intEq (natToInt code) 0) next (failed "STOP: {err}"))
+def verdictText : ExitCode -> Text := fun (c : ExitCode) => "exit {intToText (natToInt (exitCodeNat c))}, {option "NOT A VERDICT" (fun (v : GateVerdict) => either (fun (_ : Unit) => "accepted by repair-lang, or no law to check") (fun (_ : Unit) => "REFUSED by repair-lang") v) (verdictOf c)}"
+def concluded : ScoreJob -> ExitCode -> ExitCode -> Script ExitCode := fun (j : ScoreJob) (a b : ExitCode) => save "{recordIn j}.gate.txt" "gate, filter of arm A: {verdictText a}\ngate, filter A2: {verdictText b}\n" (told "decideOne: arm A {verdictText a}; A2 {verdictText b}" (ended (worstOf a b)))
+def judged : ScoreJob -> RepairText -> IssueText -> Candidates -> List Claim -> Script ExitCode := fun (j : ScoreJob) (vocab : RepairText) (s : IssueText) (c : Candidates) (xs : List Claim) => cleared j (makeDir "{runIn j}/a" (makeDir "{runIn j}/a2" (scriptBind ExitCode ExitCode (decided "{runIn j}/a" (labelIn j) vocab s c xs (filterClaims xs)) (fun (a : ExitCode) => scriptBind ExitCode ExitCode (decided "{runIn j}/a2" (labelIn j) vocab s c xs (filterFixed xs)) (fun (b : ExitCode) => concluded j a b)))))
+
+-- 2. The records. The fates must give the claims of the filter, and the file of the claims must give the same claims again.
+def keptBy : ClaimFilter -> List Claim -> List Claim := fun (g : ClaimFilter) (xs : List Claim) => first (g xs)
+def isExact : ClaimFilter -> List Claim -> Bool := fun (g : ClaimFilter) (xs : List Claim) => boolAnd (areSame (staysIn (fatesOf g xs)) (keptBy g xs)) (areSame (readClaims (showClaims (keptBy g xs))) (keptBy g xs))
+def recorded : ScoreJob -> CandidatesA3 -> ScoringAnswer -> List Claim -> Script ExitCode -> Script ExitCode :=
+  fun (j : ScoreJob) (c : CandidatesA3) (out : ScoringAnswer) (xs : List Claim) (next : Script ExitCode) =>
+    boolIf (boolAnd (isExact filterClaims xs) (isExact filterFixed xs))
+      (makeDir (scoreDirIn j)
+        (save "{recordIn j}.account.txt" "{textJoin "\n" (listAppend (accountOf (nameIn j) namedFilters c (second out)) (lackLines (first out)))}\n"
+          (save "{recordIn j}.a.claims" (showClaims (keptBy filterClaims xs))
+            (save "{recordIn j}.a2.claims" (showClaims (keptBy filterFixed xs))
+              (told "decideOne: {shownSize (listLen (itemsOf (second out)))} claims in model.json, {shownSize (listLen xs)} decoded, {shownSize (listLen (undecodedIn c (second out)))} not decoded" next)))))
+      (failed "STOP: {nameIn j}: the account does not give the claims of the filter")
+def withoutReport : ScoreJob -> Script ExitCode := fun (j : ScoreJob) =>
+  cleared j (save "{recordIn j}.gate.txt" "gate skipped because there is no complete answer\n" (told "decideOne: no complete answer, no report" good))
+def scored : ScoreJob -> IssueText -> ScoringAnswer -> CandidatesA3 -> List Claim -> Script ExitCode :=
+  fun (j : ScoreJob) (s : IssueText) (out : ScoringAnswer) (c : CandidatesA3) (xs : List Claim) =>
+    recorded j c out xs (option (withoutReport j)
+      (fun (_ : ModelText) => readText preludePath 20000 (fun (vocab : RepairText) => judged j vocab s (second c) xs))
+      (cleanOutput (second out)))
+
+-- 3. The A3 candidates, made again from the saved forms. They must be the frozen a3.json.
+def withA3 : ScoreJob -> IssueText -> ScoringAnswer -> CandidatesA3 -> Script ExitCode :=
+  fun (j : ScoreJob) (s : IssueText) (out : ScoringAnswer) (c : CandidatesA3) =>
+    reading "{folder (nameIn j)}/blocks/a3.json" (fun (t : Text) =>
+      boolIf (textEq t "{jsonA3 c}\n") (scored j s out c (decodedA3 c (second out)))
+        (failed "STOP: {nameIn j}: the candidates are not equal to the frozen a3.json"))
+def withAnswer : ScoreJob -> ScoringAnswer -> Script ExitCode := fun (j : ScoreJob) (out : ScoringAnswer) =>
+  reading (issueFile (nameIn j)) (fun (s : IssueText) => withTable (nameIn j) s (fun (t : FormTable) =>
+    boolIf (allSaved t s) (withA3 j (sanitize s) out (candidatesFrom (lookUp t) s)) (failed "STOP: a block text is not in the saved forms")))
+def answerIn : ScoreJob -> ModelText -> Script ExitCode := fun (j : ScoreJob) (t : ModelText) =>
+  byArm (Script ExitCode) (withAnswer j (completed t)) (withAnswer j (completed t))
+    (reading "{runIn j}/run.txt" (fun (r : Text) =>
+      option (failed "STOP: {nameIn j}: invalid run or no claims array") (withAnswer j) (scoredAnswer r t))) (armIn j)
+def started : ScoreJob -> Script ExitCode := fun (j : ScoreJob) =>
+  boolIf (member development (nameIn j)) (reading "{runIn j}/model.json" (answerIn j)) (failed "not a development issue")
+def usage : Script ExitCode := failed "usage: decideOne NAME URL a3|b|d [SITE]"
+def decideOne : Entry := entryOf 64000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) =>
+  option usage (fun (n : Text) => option usage (fun (u : Text) => option usage (fun (a : ScoredArm) =>
+    option usage (fun (s : SiteRoot) => started (scoreJob s a n u)) (siteArgument args 3))
+    (bind (argText args 2) armOf)) (argText args 1)) (argText args 0))) onInt

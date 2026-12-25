@@ -1,0 +1,16 @@
+| tafia-quick-xml-1074 | complete | 6 | 6 | 0 | 4 | 4 | 0 |
+items of `fails` that are not in `calls`: none
+filter of arm A: 4 of 6 decoded claims kept
+KEPT: line 1: never_panics: Text::from must not panic on any input
+KEPT: line 3: fails: Text::from("café").trimmed() must return Err or None, and must not panic
+LOST, it says nothing: line 10: returns: Text::from("café").trimmed() must return Text::from("café").trimmed()
+LOST, it repeats an earlier claim: line 16: fails: Text::from("café").trimmed() must return Err or None, and must not panic
+KEPT: line 18: same_as: Text::new and Text::from must give the same result on every input
+KEPT: line 30: same_as: Text::from and Text::new must give the same result on every input
+filter A2: 4 of 6 decoded claims kept
+KEPT: line 1: never_panics: Text::from must not panic on any input
+KEPT: line 3: fails: Text::from("café").trimmed() must return Err or None, and must not panic
+LOST, it says nothing: line 10: returns: Text::from("café").trimmed() must return Text::from("café").trimmed()
+LOST, it repeats an earlier claim: line 16: fails: Text::from("café").trimmed() must return Err or None, and must not panic
+KEPT: line 18: same_as: Text::new and Text::from must give the same result on every input
+KEPT: line 30: same_as: Text::from and Text::new must give the same result on every input

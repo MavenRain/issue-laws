@@ -1,0 +1,347 @@
+search_query: Non-decimal ints with suffixes fail to parse
+
+<table>
+<thead>
+<tr>
+<th><code>Cargo.toml</code></th>
+<th><code>src/main.rs</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><pre><code>[package]
+name = "rontest"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ron = "0.12"</code></pre></td>
+<td><pre><code>fn main() {
+  assert_eq!(
+    ron::from_str::<u32>("0xAu32"),
+    Ok(0xAu32)
+  );
+}</code></pre></td>
+</tr>
+</tbody>
+</table>
+
+Result:
+```
+$ cargo r
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running `target/debug/rontest`
+
+thread 'main' (741474) panicked at src/main.rs:2:3:
+assertion `left == right` failed
+  left: Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })
+ right: Ok(10)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+```
+<#sep#>search_query: `to_f32` double-rounds through `f64`
+
+`Decimal` has no `to_f32` of its own. It takes the `num_traits::ToPrimitive` default, which is `self.to_f64().as_ref().and_then(ToPrimitive::to_f32)`, i.e. `to_f64()` followed by `as f32`. `f32::try_from(Decimal)` goes through the same path. Two roundings in a row are not a correctly rounded conversion: when the decimal value lies just past an `f32` rounding boundary, the first rounding can land exactly on that boundary, and the second then resolves the tie to the wrong neighbour.
+
+| Source | `to_f32` | `str::parse::<f32>` |
+| --- | --- | --- |
+| `16777217.000000001` | `16777216.0` | `16777218.0` |
+| `-16777217.000000001` | `-16777216.0` | `-16777218.0` |
+| `33554434.000000001` | `33554432.0` | `33554436.0` |
+| `1.0000000596046447753906250001` | `1.0` | `1.0000001` |
+
+```rust
+#[test]
+fn to_f32_is_correctly_rounded() {
+    for s in [
+        "16777217.000000001",
+        "-16777217.000000001",
+        "33554434.000000001",
+        "1.0000000596046447753906250001",
+    ] {
+        let d = Decimal::from_str(s).unwrap();
+        assert_eq!(d.to_f32(), Some(s.parse::<f32>().unwrap()), "{s}");
+    }
+}
+```
+
+rust_decimal 1.43.0, rustc 1.98.1, aarch64-apple-darwin. All four assertions fail.
+
+Taking the first row: the two `f32` neighbours are `16777216` and `16777218`, and the value is above their midpoint `16777217`, so the nearest `f32` is `16777218`. `to_f64` returns `16777217.0`, which is correct: the value is within half an `f64` ulp of the midpoint, so the midpoint is the nearest `f64`. `16777217.0 as f32` is then an exact tie, and ties-to-even picks `16777216`.
+<#sep#>search_query: de::Text::trimmed() panics when the text ends with a multi-byte UTF-8 character
+
+`quick_xml::de::Text::trimmed()` panics whenever the last
+non-whitespace character is multi-byte:
+
+```rust
+use quick_xml::de::Text;
+
+fn main() {
+    println!("{:?}", Text::from("café").trimmed());
+    // panics: end byte index 4 is not a char boundary;
+    // it is inside 'é' (bytes 3..5 of string)
+}
+```
+
+`"日本語"` and `"🦀"` panic the same way. ASCII endings work.
+
+The cause is in `Text::new` (src/de/mod.rs): the end of the
+trimmed range is computed as
+
+```rust
+let end = text.rfind(is_non_whitespace).map_or(0, |i| i + 1);
+```
+
+`str::rfind` returns the *starting* byte index of the last matching
+char, so `i + 1` is the char's end only for ASCII. For a multi-byte
+char it lands inside the char, and `trimmed()` then slices
+`&text[self.content.clone()]` at a non-boundary index.
+
+Would you accept a fix that computes the end as
+`i + c.len_utf8()` (using `char_indices` or `rfind` on a pattern
+that yields the char)? Happy to send a PR with tests and a
+changelog entry if that direction sounds right.
+
+<#sep#>search_query: `simplify_vw_idx` drops points when `epsilon` is zero
+
+```rust
+#![allow(deprecated)]
+use geo::{LineString, SimplifyVw, SimplifyVwIdx};
+
+fn main() {
+    let line_string = LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]);
+    println!("simplify_vw(0.0):     {:?}", line_string.simplify_vw(0.0));
+    println!("simplify_vw_idx(0.0): {:?}", line_string.simplify_vw_idx(0.0));
+}
+```
+
+Output:
+
+```
+simplify_vw(0.0):     LINESTRING(0.0 0.0,1.0 0.0,2.0 0.0)
+simplify_vw_idx(0.0): [0, 2]
+```
+
+`SimplifyVw`'s docs say "An epsilon less than or equal to zero will return an unaltered version of the geometry", and `simplify_vw_idx` is documented as returning the indices of the points `simplify_vw` retains. It leaves out the middle coordinate that `simplify_vw` keeps; I'd expect `[0, 1, 2]`. Negative epsilons behave the same way, and any positive epsilon agrees with `simplify_vw`.
+
+Tested on geo 0.33.1 and current main, where both methods are on `SimplifyVw` and the deprecation allow is unnecessary.
+
+(Another bug found while getting the hegel tests ready)
+<#sep#>search_query: `ImageFormat::from_mime_type` does not respect that MIME types are (mostly) case-insensitive
+
+Quoting [Wikipedia](https://en.wikipedia.org/wiki/Media_type#Structure):
+
+> Types, subtypes, and parameter names are case-insensitive. Parameter values are usually case-sensitive, but may be interpreted in a case-insensitive fashion depending on the intended use.[[6]](https://en.wikipedia.org/wiki/Media_type#cite_note-RFC2045-6)
+
+E.g. for `text/plain;charset=UTF-8` everything but `UTF-8` is case-insensitive and `UTF-8` *might* be treated case-insensitive.
+
+Unfortunately, `ImageFormat::from_mime_type` does not respect this and uses a case-sensitive comparison.
+
+https://github.com/image-rs/image/blob/4c05148eda02c8619dd864a827cad39f47be1ead/src/io/format.rs#L150-L157
+
+It would probably be easiest to just lower-case everything and treat everything as case-insensitive.
+
+## Expected
+
+```rust
+assert_eq!(ImageFormat::from_mime_type("IMAGE/PNG"), Some(ImageFormat::Png));
+```
+
+## Actual behaviour
+
+```rust
+assert_eq!(ImageFormat::from_mime_type("IMAGE/PNG"), None);
+```
+
+
+<#sep#>search_query: Text after the geometry is ignored: POINT(1 2),POINT(3 4) parses as POINT(1 2)
+
+Parsing stops once the geometry is complete. Any text after it is ignored without an error:
+
+```rust
+use std::str::FromStr;
+let w = wkt::Wkt::<f64>::from_str("POINT(1 2),POINT(3 4)").unwrap();
+assert_eq!(w.to_string(), "POINT(1 2)"); // second point dropped
+wkt::Wkt::<f64>::from_str("POINT(1 2))").unwrap();   // Ok
+wkt::Wkt::<f64>::from_str("POINT(1 2) foo").unwrap(); // Ok
+```
+
+GEOS (`shapely.from_wkt`) and PostGIS reject these ("Unexpected text after end of geometry"). I hit it while comparing the parser with GEOS on random WKT: 151 of 20k inputs had trailing text and all were accepted.
+
+The fix is a check for leftover tokens at the end of `Wkt::from_tokens`. I have a PR ready. The `visit_wkt` in #163 ends the same way, so it would need the same check.
+<#sep#>search_document: Wrap-around is off by one in slot_after
+
+loopring 0.3.1, rustc 1.79, Linux
+
+I step a cursor round a ring of 8 slots. When the cursor is on the last slot, it walks off the end:
+
+```rust
+use loopring::slot_after;
+
+let next = slot_after(7, 8);
+// next is 8, so buf[next] is out of range
+```
+
+The second argument is the number of slots, so the last valid slot is 7. `slot_after(7, 8)` should return `0`.
+
+I think the comparison in there is `>` where it needs `>=`.
+<#sep#>search_document: Wrong week count for a long year
+
+The ISO calendar has 52 weeks in most years and 53 in a long one. `almanacle` seems to miss the case of a leap year that starts on a Wednesday.
+
+```rust
+let weeks = almanacle::iso_weeks_in(2020);
+// 52 today
+```
+
+What I expect, checked against a printed calendar:
+
+- `iso_weeks_in(2020)` is `53`, because 1 January 2020 was a Wednesday and 2020 is a leap year.
+- `iso_weeks_in(2021)` is `52`. This one is already correct, so a fix has to keep it.
+
+Our payroll run skips a week at the end of the year because of this, so a point release would be very welcome.
+<#sep#>search_document: dice_pool accepts dice with no sides
+
+`dice_pool(3, 0)` must return an error: a die with zero sides cannot be rolled. Today it hands back a pool of three such dice and the mistake only shows up later.
+
+```rust
+let pool = tumblebone::dice_pool(3, 0)?; // no error here
+let total = pool.roll(&mut rng); // hangs
+```
+<#sep#>search_document: Panic when marking the bit just past the end
+
+Hi, and thanks for flagrow! I hit a crash while I was porting a small scheduler to it.
+
+```rust
+fn main() {
+    // first argument: the bit, second argument: how many bits the set has
+    let set = flagrow::mark_bit(64, 64);
+    dbg!(set.is_ok());
+}
+```
+
+The `dbg!` line is never reached. The output is:
+
+```text
+thread 'main' panicked at src/row.rs:41:
+index out of bounds: the len is 64 but the index is 64
+```
+
+Bits are numbered from zero, so bit 64 is one too far for this set. The function already has a `Result` in its signature, so I expected `mark_bit(64, 64)` to give an `Err` here, not a panic.
+
+Seen on the current main branch.
+<#sep#>search_document: Divide by zero when the column width is 0
+
+Version: foldcolumn 1.2.0
+
+Our terminal pane can shrink to nothing while the user drags the divider. We then pass a width of zero:
+
+```rust
+let rows = foldcolumn::fold_columns(text, 0);
+// attempt to divide by zero
+```
+
+I do not mind what comes back in that case. An empty list is fine, and so is one long row. What matters to us is that `fold_columns` never panics, whatever text and width it is given.
+
+For now we check the width before each call.
+<#sep#>search_document: Is an empty slice allowed?
+
+The docs of sumnibble do not say, and right now an empty slice takes our whole process down:
+
+```rust
+use sumnibble::nibble_sum;
+
+let frame: Vec<u8> = Vec::new();
+nibble_sum(&frame);
+// index out of bounds: the len is 0 but the index is 0
+```
+
+I had a quick look at the source. The sum starts from `data[0]`, which explains it.
+
+We read frames from a serial port and cannot promise anything about what is in them. No input should make `nibble_sum` panic. The result for an empty frame is your choice, we throw those away anyway.
+<#sep#>search_document: Parallel peel shuffles jobs of equal rank
+
+I moved a job runner to the parallel function in heapling and some of our snapshot tests began to fail. After some digging, this is the smallest case I have:
+
+```rust
+use heapling::{peel_ranked, peel_ranked_par};
+
+// (rank, job id)
+let jobs = vec![(2, 10), (1, 11), (2, 12), (1, 13)];
+let a = peel_ranked(&jobs);
+let b = peel_ranked_par(&jobs);
+// a and b differ, but not on every run
+```
+
+What I found so far:
+
+- With one thread I see no difference.
+- With two or more threads, about one run in five is different.
+- It looks like the chunks are merged in the order in which the threads finish.
+
+The README calls the parallel function a drop-in replacement, and I read that literally: `peel_ranked` and `peel_ranked_par` should give the same result for each input, ties included.
+
+I can send a patch that tags each job with its index before the split. Would you take that?
+<#sep#>search_document: Lane version of the trace drops the last cells
+
+The lanes are only there for speed. For every grid, `trace_sum` and `trace_sum_lanes` should return the same number.
+
+They do not when the side of the grid is not a multiple of 4. The lane code adds the diagonal four cells at a time and never comes back for the rest.
+
+```rust
+let grid = gridlet::Grid::filled(6, 1);
+let plain = gridlet::trace_sum(&grid);
+let lanes = gridlet::trace_sum_lanes(&grid);
+assert_eq!(plain, lanes); // fails, the lane sum is too small
+```
+
+A scalar loop over the remainder would fix it.
+<#sep#>search_document: Furlongs to rods and back loses one
+
+```rust
+use oldmeasure::{furlongs_to_rods, rods_to_furlongs};
+
+let rods = furlongs_to_rods(3);
+let back = rods_to_furlongs(rods);
+// back is 2, I started with 3
+```
+
+A furlong is 40 rods and both functions work on integers, so nothing can get lost on the way out. Whatever number of furlongs I start with, `furlongs_to_rods` followed by `rods_to_furlongs` should give me that number back.
+
+I ask this for one direction only. A length of 50 rods is not a whole number of furlongs, so the reverse trip has to round.
+<#sep#>search_document: Green channel is damaged by packing
+
+I use swatchbox for the palette of a small LED panel. A colour there is three channels of five bits each, packed in one `u16`.
+
+Any colour that goes through `pack_rgb5` and then `unpack_rgb5` should come back unchanged. Red and blue survive, but green does not once it is above 15:
+
+```rust
+let word = pack_rgb5((4, 20, 9));
+let (r, g, b) = unpack_rgb5(word);
+// g is 4 now
+```
+
+My guess: the mask for the middle channel is `0x0f` and should be `0x1f`. I have not tried a fix yet.
+<#sep#>search_document: Feature request: async support
+
+Would you consider an async version of the limiter? At the moment `Bucket::take` blocks the thread until a drip is available. That is fine in a command line tool, but not inside a tokio task.
+
+Something like this would be enough for us:
+
+```rust
+let bucket = dripbucket::Bucket::new(20);
+bucket.take_async().await;
+```
+
+It could sit behind a cargo feature named `async`, so that nobody else pays for the extra dependency.
+
+I am happy to work on a PR. Do you have a runtime in mind, or do you prefer to stay neutral?
+<#sep#>search_document: Docs: what does with_spans change?
+
+I am writing a small calculator on top of sumlexer, and I cannot work out from the docs what `Lexer::with_spans` is for. The page has one sentence about it and no example.
+
+Two things I would like to read there:
+
+- Are the offsets relative to the current line or to the whole input?
+- Is there a cost when I leave it off?
+
+I looked in the tests too, but they all use the default lexer. A short example in the module docs would help a lot. Thanks for the crate, the rest was easy to pick up!

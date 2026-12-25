@@ -1,0 +1,3 @@
+{"claims":[{"line":1,"kind":"never_panics","function":"Text::from"},{"line":3,"kind":"fails","call":"Text::from(\"café\").trimmed()"},{"line":10,"kind":"returns","call":"Text::from(\"café\").trimmed()","value":"Text::from(\"café\").trimmed()"},{"line":16,"kind":"fails","call":"Text::from(\"café\").trimmed()"},{"line":18,"kind":"same_as","function":"Text::new","other":"Text::from"},{"line":30,"kind":"same_as","function":"Text::from","other":"Text::new"}]} [end of text]
+
+

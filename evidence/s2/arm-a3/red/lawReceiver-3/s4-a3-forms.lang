@@ -1,0 +1,216 @@
+-- issue-laws S4, extractor A3, unit 2: the additional expression forms of one fenced code block (hand-off rules 2 and 4).
+-- `formsOf` gives the joined statements, the receiver forms and the case forms, in the order of the text, without duplicates.
+-- The laws are in s4-a3-forms-laws.lang. `boolIf` computes its two arms, so a costly arm is a function that gets its argument after the choice.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (SourceText, noTexts, texts, has, differs, anyTrue, allTrue, single, dropFirst, dropLast, dedup, scanExprs, exprsOf, nameChars, isName, isLiteral)
+
+-- Limits. One scan of 832 characters passed, and one scan of 3328 characters stopped with RUN_DEPTH. The exact limit is not known.
+-- So a statement of more than `scanCap` characters gives no form.
+def Budget : Type 0 := Int
+def caseBudget : Budget := 64
+def rowCap : Int := 64
+def scanCap : Int := 1200
+def lineCap : Int := 400
+
+-- An encoded text has one marker in place of each escape and of each character literal of a quote or a bracket. So `"` always
+-- starts or ends a string. The last row of a table is applied first.
+def Encoded : Type 0 := SourceText
+def Marker : Type 0 := Text
+def Escape : Type 0 := Prod SourceText Marker
+def escapes : List Escape -> List Escape := fun (xs : List Escape) => xs
+def escapeTable : List Escape := escapes [pair "'}'" "␈", pair "'\{'" "␇", pair "']'" "␆", pair "'['" "␅", pair "')'" "␄", pair "'('" "␃", pair "'\"'" "␂", pair "\\\"" "␁", pair "\\\\" "␀"]
+def lineMark : Marker := "␤"
+def glueTable : List Escape := escapes [pair "\n" " ", pair "\n]" "]", pair "\n)" ")", pair ",\n]" "]", pair ",\n)" ")", pair "[\n" "[", pair "(\n" "(", pair "\n." ".", pair "␤\n" "␤"]
+def rewrite : List Escape -> Encoded -> Encoded := fun (table : List Escape) (t : Encoded) => fold (fun (e : Escape) (acc : Encoded) => textReplace (first e) (second e) acc) t table
+def encode : SourceText -> Encoded := fun (t : SourceText) => rewrite escapeTable t
+def decode : Encoded -> SourceText := fun (t : Encoded) => textReplace lineMark "\n" (fold (fun (e : Escape) (acc : Encoded) => textReplace (second e) (first e) acc) t escapeTable)
+
+-- Text helpers.
+def sizeOf : List Encoded -> Int := fun (xs : List Encoded) => natToInt (listLen xs)
+def isEmpty : List Encoded -> Bool := fun (xs : List Encoded) => intEq (sizeOf xs) 0
+def several : List Encoded -> Bool := fun (xs : List Encoded) => intLt 1 (sizeOf xs)
+def reversed : List Encoded -> List Encoded := fun (xs : List Encoded) => fold (fun (x : Encoded) (k : List Encoded -> List Encoded) (acc : List Encoded) => k (cons x acc)) (fun (acc : List Encoded) => acc) xs noTexts
+def firstOf : List Encoded -> Encoded := fun (xs : List Encoded) => option "" (fun (x : Encoded) => x) (listGet xs 0)
+def before : Text -> Encoded -> Encoded := fun (sep : Text) (t : Encoded) => firstOf (textSplit sep t)
+def after : Text -> Encoded -> Encoded := fun (sep : Text) (t : Encoded) => textJoin sep (dropFirst (textSplit sep t))
+def upToLast : Text -> Encoded -> Encoded := fun (sep : Text) (t : Encoded) => textJoin sep (dropLast (textSplit sep t))
+def withoutPrefix : Text -> Encoded -> Encoded := fun (p : Text) (t : Encoded) => boolIf (textStartsWith p t) (after p t) t
+def withoutSuffix : Text -> Encoded -> Encoded := fun (s : Text) (t : Encoded) => boolIf (textEndsWith s t) (upToLast s t) t
+def withoutSuffixes : List Text -> Encoded -> Encoded := fun (ss : List Text) (t : Encoded) => fold withoutSuffix t ss
+def startsAny : List Text -> Encoded -> Bool := fun (ps : List Text) (t : Encoded) => anyTrue (map (fun (p : Text) => textStartsWith p t) ps)
+def lastChar : Encoded -> Text := fun (t : Encoded) => option "" (fun (n : Nat) => textSlice t n (textLen t)) (intToNat (intSub (natToInt (textLen t)) 1))
+
+-- A line is split at `"`. Its parts are code and string in turn. `first` of Halves is for a line that starts in code.
+def InString : Type 0 := Bool
+def Halves : Type 0 := Prod (List Encoded) (List Encoded)
+def half : InString -> Halves -> List Encoded := fun (s : InString) (h : Halves) => boolIf s (second h) (first h)
+def quoteParts : Encoded -> List Encoded := fun (l : Encoded) => textSplit "\"" l
+def codeOf : InString -> Encoded -> Encoded := fun (s : InString) (l : Encoded) => textJoin " " (half s (fold (fun (x : Encoded) (acc : Halves) => pair (cons x (second acc)) (first acc)) (pair noTexts noTexts) (quoteParts l)))
+def opens : InString -> Encoded -> InString := fun (s : InString) (l : Encoded) => fold (fun (_ : Encoded) (b : Bool) => boolNot b) (boolNot s) (quoteParts l)
+def cutParts : List Encoded -> Halves := fun (xs : List Encoded) => fold (fun (p : Encoded) (acc : Halves) => pair (boolIf (has p "//") (single (before "//" p)) (cons p (second acc))) (cons p (first acc))) (pair noTexts noTexts) xs
+def cutComment : InString -> Encoded -> Encoded := fun (s : InString) (l : Encoded) => boolIf (has l "//") (textJoin "\"" (half s (cutParts (quoteParts l)))) l
+def Depth : Type 0 := Int
+def tally : Text -> Encoded -> Depth := fun (c : Text) (code : Encoded) => intSub (sizeOf (textSplit c code)) 1
+def groupDepth : Encoded -> Depth := fun (code : Encoded) => intSub (intAdd (tally "(" code) (tally "[" code)) (intAdd (tally ")" code) (tally "]" code))
+def braceDepth : Encoded -> Depth := fun (code : Encoded) => intSub (tally "\{" code) (tally "}" code)
+def allDepth : Encoded -> Depth := fun (code : Encoded) => intAdd (groupDepth code) (braceDepth code)
+
+-- Statements: the lines of one statement, and its text. A statement with a group that does not close gives its lines one by one.
+def Statement : Type 0 := Prod (List Encoded) Encoded
+def statements : List Statement -> List Statement := fun (xs : List Statement) => xs
+def noStatements : List Statement := nil
+-- Group depth, in string, and the parts that are not complete, last part first.
+def OpenParts : Type 0 := Prod Depth (Prod InString (List Encoded))
+def noParts : OpenParts := pair 0 (pair false noTexts)
+def oDepth : OpenParts -> Depth := fun (o : OpenParts) => first o
+def oString : OpenParts -> InString := fun (o : OpenParts) => first (second o)
+def oParts : OpenParts -> List Encoded := fun (o : OpenParts) => second (second o)
+def JoinScan : Type 0 := Prod OpenParts (List Statement)
+def statementOf : List Encoded -> Statement := fun (ls : List Encoded) => pair ls (rewrite glueTable (textJoin "\n" ls))
+def closeLines : OpenParts -> List Statement := fun (o : OpenParts) => boolIf (intLt 0 (oDepth o)) (map (fun (l : Encoded) => statementOf (single l)) (oParts o)) (boolIf (isEmpty (oParts o)) noStatements (statements [statementOf (reversed (oParts o))]))
+def startsFn : Encoded -> Bool := fun (l : Encoded) => startsAny (texts ["fn ", "pub fn ", "async fn ", "pub async fn "]) (textTrim l)
+def isChain : Encoded -> Bool := fun (l : Encoded) => boolAnd (textStartsWith "." l) (boolNot (textStartsWith ".." l))
+def continues : OpenParts -> Encoded -> Bool := fun (o : OpenParts) (l : Encoded) => boolOr (oString o) (boolOr (boolAnd (intLt 0 (oDepth o)) (boolNot (startsFn l))) (boolAnd (boolNot (isEmpty (oParts o))) (isChain (textTrim l))))
+-- White space in a string that goes on to the next line is kept.
+def storedLine : InString -> InString -> Encoded -> Encoded := fun (s e : InString) (l : Encoded) => boolIf s (boolIf e (textConcat l lineMark) l) (textTrim (boolIf e (textConcat l lineMark) l))
+def putLine : Depth -> InString -> OpenParts -> Encoded -> OpenParts := fun (d : Depth) (e : InString) (o : OpenParts) (l : Encoded) => pair d (pair e (cons (storedLine (oString o) e l) (oParts o)))
+def lineAt : Depth -> OpenParts -> Encoded -> OpenParts := fun (d : Depth) (o : OpenParts) (l : Encoded) => putLine (boolIf (intLt d 0) 0 d) (boolAnd (intLt 0 d) (opens (oString o) l)) o l
+def addLine : OpenParts -> Encoded -> OpenParts := fun (o : OpenParts) (l : Encoded) => lineAt (intAdd (oDepth o) (groupDepth (codeOf (oString o) l))) o l
+def joinSkip : JoinScan -> Encoded -> JoinScan := fun (st : JoinScan) (_ : Encoded) => st
+def joinMore : JoinScan -> Encoded -> JoinScan := fun (st : JoinScan) (l : Encoded) => pair (addLine (first st) l) (second st)
+def joinNew : JoinScan -> Encoded -> JoinScan := fun (st : JoinScan) (l : Encoded) => pair (addLine noParts l) (listAppend (closeLines (first st)) (second st))
+def joinCut : JoinScan -> Encoded -> JoinScan := fun (st : JoinScan) (l : Encoded) => boolIf (boolAnd (boolNot (oString (first st))) (textEq (textTrim l) "")) joinSkip (boolIf (continues (first st) l) joinMore joinNew) st l
+def joinStep : JoinScan -> Encoded -> JoinScan := fun (st : JoinScan) (l : Encoded) => joinCut st (cutComment (oString (first st)) l)
+def joinEnd : JoinScan -> List Statement := fun (st : JoinScan) => fold (fun (s : Statement) (k : List Statement -> List Statement) (acc : List Statement) => k (cons s acc)) (fun (acc : List Statement) => acc) (listAppend (closeLines (first st)) (second st)) noStatements
+def statementsOf : Encoded -> List Statement := fun (t : Encoded) => joinEnd (fold (fun (l : Encoded) (k : JoinScan -> JoinScan) (st : JoinScan) => k (joinStep st l)) (fun (st : JoinScan) => st) (textLines t) (pair noParts noStatements))
+
+-- Split a text at a separator that is not in a string and not in a group. `measure` counts the groups.
+def SplitScan : Type 0 := Prod OpenParts (List Encoded)
+def splitPut : Text -> SplitScan -> OpenParts -> SplitScan := fun (sep : Text) (st : SplitScan) (o : OpenParts) => boolIf (boolOr (intLt 0 (oDepth o)) (oString o)) (pair o (second st)) (pair noParts (cons (textJoin sep (reversed (oParts o))) (second st)))
+def splitStep : (Encoded -> Depth) -> Text -> SplitScan -> Encoded -> SplitScan := fun (measure : Encoded -> Depth) (sep : Text) (st : SplitScan) (p : Encoded) => splitPut sep st (pair (intAdd (oDepth (first st)) (measure (codeOf (oString (first st)) p))) (pair (opens (oString (first st)) p) (cons p (oParts (first st)))))
+def splitEnd : Text -> SplitScan -> List Encoded := fun (sep : Text) (st : SplitScan) => reversed (boolIf (isEmpty (oParts (first st))) (second st) (cons (textJoin sep (reversed (oParts (first st)))) (second st)))
+def splitTop : (Encoded -> Depth) -> Text -> Encoded -> List Encoded := fun (measure : Encoded -> Depth) (sep : Text) (t : Encoded) => splitEnd sep (fold (fun (p : Encoded) (k : SplitScan -> SplitScan) (st : SplitScan) => k (splitStep measure sep st p)) (fun (st : SplitScan) => st) (textSplit sep t) (pair noParts noTexts))
+
+-- Bindings: the name and the expression of a simple `let`, newest first.
+def BindName : Type 0 := Text
+def Binding : Type 0 := Prod BindName Encoded
+def noBindings : List Binding := nil
+def noExpr : Option Encoded := none
+def bound : List Binding -> BindName -> Option Encoded := fun (bs : List Binding) (n : BindName) => fold (fun (b : Binding) (acc : Option Encoded) => boolIf (textEq n (first b)) (some (second b)) acc) noExpr bs
+-- An operator before or in the expression needs parentheses before a `.` that follows.
+def isLoose : Encoded -> Bool := fun (x : Encoded) => boolOr (startsAny (texts ["&", "-", "*", "!", "|"]) x) (several (splitTop allDepth ".." x))
+def atom : Encoded -> Encoded := fun (x : Encoded) => boolIf (isLoose x) "({x})" x
+def onReceiver : Encoded -> Encoded -> Option Encoded := fun (rest x : Encoded) => boolIf (boolOr (textEq rest "") (textStartsWith "." rest)) noExpr (some "{atom x}.{rest}")
+def receiverForm : List Binding -> Encoded -> Option Encoded := fun (bs : List Binding) (e : Encoded) => option noExpr (onReceiver (after "." e)) (bound bs (before "." e))
+def resolved : List Binding -> Encoded -> Encoded := fun (bs : List Binding) (e : Encoded) => option (option e (fun (x : Encoded) => x) (receiverForm bs e)) (fun (x : Encoded) => x) (bound bs e)
+
+-- Case values. A template has a marker with a number in place of each loop name. The number counts from the last name.
+def CaseRow : Type 0 := List Encoded
+def rowsOf : List CaseRow -> List CaseRow := fun (xs : List CaseRow) => xs
+def noRows : List CaseRow := nil
+def Template : Type 0 := Encoded
+def Numbered : Type 0 := Prod Int Template
+def plainMark : Int -> Marker := fun (i : Int) => "␞{intToText i}␟"
+def headMark : Int -> Marker := fun (i : Int) => "␞{intToText i}␝"
+def isWordChar : Text -> Bool := fun (c : Text) => boolAnd (boolAnd (differs c "") (differs c ":")) (has nameChars c)
+def isOperandEnd : Text -> Bool := fun (c : Text) => boolOr (isWordChar c) (anyTrue (map (textEq c) (texts [")", "]", "\""])))
+def blockedLeft : Encoded -> Bool := fun (seen : Encoded) => boolOr (opens false seen) (boolOr (isWordChar (lastChar seen)) (boolOr (boolAnd (textEndsWith "." seen) (boolNot (textEndsWith ".." seen))) (boolOr (textEndsWith "::" seen) (textEndsWith "'" seen))))
+def blockedRight : Encoded -> Bool := fun (p : Encoded) => boolOr (textEq p "") (boolOr (isWordChar (textSlice p 0 1)) (startsAny (texts [":", "\"", "'"]) p))
+def isDeref : Encoded -> Bool := fun (seen : Encoded) => boolAnd (textEndsWith "*" seen) (boolNot (isOperandEnd (lastChar (textTrim (upToLast "*" seen)))))
+def markFor : Int -> Encoded -> Marker := fun (i : Int) (p : Encoded) => boolIf (boolAnd (startsAny (texts [".", "(", "[", "?"]) p) (boolNot (textStartsWith ".." p))) (headMark i) (plainMark i)
+def jointOf : BindName -> Int -> Encoded -> Encoded -> Encoded := fun (n : BindName) (i : Int) (seen p : Encoded) => boolIf (boolOr (blockedLeft seen) (blockedRight p)) "{seen}{n}{p}" "{boolIf (isDeref seen) (upToLast "*" seen) seen}{markFor i p}{p}"
+def markParts : BindName -> Int -> List Encoded -> Template := fun (n : BindName) (i : Int) (ps : List Encoded) => textTrim (fold (fun (p : Encoded) (k : Encoded -> Encoded) (seen : Encoded) => k (jointOf n i seen p)) (fun (seen : Encoded) => seen) (dropFirst ps) (firstOf ps))
+-- The space at the end makes the last part different from an empty part between two names.
+def markIn : BindName -> Int -> Template -> Template := fun (n : BindName) (i : Int) (t : Template) => markParts n i (textSplit n "{t} ")
+def markName : BindName -> Int -> Template -> Template := fun (n : BindName) (i : Int) (t : Template) => boolIf (boolOr (textEq n "_") (boolNot (has t n))) (fun (x : Template) => x) (markIn n i) t
+def markAll : List BindName -> Encoded -> Template := fun (ns : List BindName) (e : Encoded) => second (fold (fun (n : BindName) (acc : Numbered) => pair (intAdd (first acc) 1) (markName n (first acc) (second acc))) (pair 0 e) ns)
+def fillHead : Int -> Encoded -> Template -> Template := fun (i : Int) (v : Encoded) (t : Template) => textReplace (headMark i) (atom v) t
+def fillOne : Int -> Encoded -> Template -> Template := fun (i : Int) (v : Encoded) (t : Template) => boolIf (has t (headMark i)) (fillHead i v) (fun (x : Template) => x) (textReplace (plainMark i) v t)
+def fillAll : Template -> CaseRow -> Encoded := fun (t : Template) (r : CaseRow) => second (fold (fun (v : Encoded) (acc : Numbered) => pair (intAdd (first acc) 1) (fillOne (first acc) v (second acc))) (pair 0 t) r)
+-- The budget that remains, and forms.
+def Spent : Type 0 := Prod Budget (List Encoded)
+def spendRow : Template -> CaseRow -> Spent -> Spent := fun (t : Template) (r : CaseRow) (s : Spent) => pair (intSub (first s) 1) (cons (fillAll t r) (second s))
+def spendRows : Budget -> List CaseRow -> Template -> Spent := fun (b : Budget) (rows : List CaseRow) (t : Template) => fold (fun (r : CaseRow) (k : Spent -> Spent) (s : Spent) => k (boolIf (intLt 0 (first s)) (spendRow t r) (fun (x : Spent) => x) s)) (fun (s : Spent) => pair (first s) (reversed (second s))) rows (pair b noTexts)
+def spendMarked : Budget -> List CaseRow -> Encoded -> Template -> Spent := fun (b : Budget) (rows : List CaseRow) (e : Encoded) (t : Template) => boolIf (textEq t e) (fun (_ : Template) => pair b noTexts) (spendRows b rows) t
+def casesWithin : Budget -> List BindName -> List CaseRow -> Encoded -> Spent := fun (b : Budget) (ns : List BindName) (rows : List CaseRow) (e : Encoded) => spendMarked b rows e (markAll ns e)
+
+-- The head of a loop: pattern, array, and the text after the brace.
+def ForHead : Type 0 := Prod Encoded (Prod Encoded Encoded)
+def noHead : Option ForHead := none
+def headFrom : Encoded -> List Encoded -> Option ForHead := fun (p : Encoded) (parts : List Encoded) => boolIf (several parts) (some (pair p (pair (textTrim (firstOf parts)) (textJoin "\{" (dropFirst parts))))) noHead
+def headIn : Encoded -> Option ForHead := fun (t : Encoded) => headFrom (textTrim (before " in " (withoutPrefix "for " t))) (splitTop groupDepth "\{" (after " in " t))
+def forHead : Encoded -> Option ForHead := fun (t : Encoded) => boolIf (boolAnd (textStartsWith "for " t) (has t " in ")) headIn (fun (_ : Encoded) => noHead) t
+def adapters : List Text := texts [".iter()", ".into_iter()", ".copied()", ".cloned()"]
+def itemsOf : Encoded -> List Encoded := fun (t : Encoded) => filter (differs "") (map textTrim (splitTop allDepth "," t))
+def isTuple : Encoded -> Bool := fun (t : Encoded) => boolAnd (textStartsWith "(" t) (textEndsWith ")" t)
+def cellsOf : Encoded -> CaseRow := fun (t : Encoded) => boolIf (isTuple t) (fun (x : Encoded) => itemsOf (upToLast ")" (after "(" x))) (fun (_ : Encoded) => noTexts) t
+def arrayOf : List Binding -> Encoded -> Encoded := fun (bs : List Binding) (t : Encoded) => option t (fun (x : Encoded) => x) (bound bs (withoutPrefix "&" t))
+def listed : Encoded -> List Encoded := fun (inside : Encoded) => boolIf (several (splitTop allDepth ";" inside)) (fun (_ : Encoded) => noTexts) itemsOf inside
+def elementsIn : Encoded -> List Encoded := fun (a : Encoded) => boolIf (boolAnd (textStartsWith "[" a) (textEndsWith "]" a)) (fun (x : Encoded) => listed (upToLast "]" (after "[" x))) (fun (_ : Encoded) => noTexts) a
+def elementsOf : List Binding -> Encoded -> List Encoded := fun (bs : List Binding) (t : Encoded) => elementsIn (withoutPrefix "vec!" (withoutPrefix "&" (arrayOf bs (withoutSuffixes adapters t))))
+def patternOf : Encoded -> Encoded := fun (p : Encoded) => textTrim (withoutPrefix "&" p)
+def cleanName : Encoded -> BindName := fun (n : Encoded) => textTrim (withoutPrefix "mut " (withoutPrefix "ref " (withoutPrefix "&" n)))
+def namesOf : Encoded -> List BindName := fun (p : Encoded) => map cleanName (boolIf (isTuple p) (cellsOf p) (single p))
+def rowsFor : Encoded -> List Encoded -> List CaseRow := fun (p : Encoded) (es : List Encoded) => map (boolIf (isTuple p) cellsOf single) es
+def RowTake : Type 0 := Prod Int (List CaseRow)
+def firstRows : List CaseRow -> List CaseRow := fun (rows : List CaseRow) => second (fold (fun (r : CaseRow) (k : RowTake -> RowTake) (st : RowTake) => k (boolIf (intLt (first st) rowCap) (pair (intAdd (first st) 1) (listAppend (second st) (cons r noRows))) st)) (fun (st : RowTake) => st) rows (pair 0 noRows))
+-- Tuples of different sizes, or a pattern that is not a flat list of names, give no cases.
+def goodRows : List BindName -> List CaseRow -> List CaseRow := fun (ns : List BindName) (rows : List CaseRow) => boolIf (boolAnd (allTrue (map isName ns)) (allTrue (map (fun (r : CaseRow) => intEq (sizeOf r) (sizeOf ns)) rows))) rows noRows
+def caseRows : List Binding -> ForHead -> List CaseRow := fun (bs : List Binding) (h : ForHead) => goodRows (namesOf (patternOf (first h))) (firstRows (rowsFor (patternOf (first h)) (elementsOf bs (first (second h)))))
+def isLiteralPart : Encoded -> Bool := fun (v : Encoded) => boolIf (boolAnd (startsAny (texts ["Some(", "Ok(", "Err("]) v) (textEndsWith ")" v)) (fun (x : Encoded) => isLiteral (upToLast ")" (after "(" x))) isLiteral v
+def literalParts : List CaseRow -> List Encoded := fun (rows : List CaseRow) => filter isLiteralPart (fold (fun (r : CaseRow) (acc : List Encoded) => listAppend r acc) noTexts rows)
+
+-- The walk over the statements: bindings, the active loop (brace depth, names, cases), the budget, and the forms, last form first.
+def Loop : Type 0 := Prod Depth (Prod (List BindName) (List CaseRow))
+def noLoop : Loop := pair 0 (pair noTexts noRows)
+def Walk : Type 0 := Prod (List Binding) (Prod Loop Spent)
+def walkOf : List Binding -> Loop -> Spent -> Walk := fun (bs : List Binding) (lp : Loop) (sp : Spent) => pair bs (pair lp sp)
+def wBinds : Walk -> List Binding := fun (w : Walk) => first w
+def wLoop : Walk -> Loop := fun (w : Walk) => first (second w)
+def wSpent : Walk -> Spent := fun (w : Walk) => second (second w)
+def loopNames : Walk -> List BindName := fun (w : Walk) => first (second (wLoop w))
+def addForms : List Encoded -> Spent -> Spent := fun (xs : List Encoded) (sp : Spent) => pair (first sp) (listAppend (reversed xs) (second sp))
+def addSpent : Spent -> Spent -> Spent := fun (more sp : Spent) => pair (first more) (listAppend (reversed (second more)) (second sp))
+def addCases : Loop -> Encoded -> Spent -> Spent := fun (lp : Loop) (e : Encoded) (sp : Spent) => addSpent (casesWithin (first sp) (first (second lp)) (second (second lp)) e) sp
+-- A joined statement gives its expressions, but not a name, and not an expression that is a complete line.
+def plainName : Encoded -> Bool := fun (e : Encoded) => boolIf (anyTrue (map (has e) (texts ["(", "[", "\"", "."]))) (fun (_ : Encoded) => false) isName e
+def isOwnLine : List Encoded -> Encoded -> Bool := fun (ls : List Encoded) (e : Encoded) => anyTrue (map (fun (l : Encoded) => textEq e (withoutSuffixes (texts [",", ";"]) l)) ls)
+def joinedForm : List Encoded -> Encoded -> List Encoded := fun (ls : List Encoded) (e : Encoded) => boolIf (boolAnd (several ls) (boolNot (boolOr (plainName e) (isOwnLine ls e)))) (single e) noTexts
+def exprStep : List Encoded -> Walk -> Encoded -> Spent := fun (ls : List Encoded) (w : Walk) (e : Encoded) => option (addCases (wLoop w) e) (fun (x : Encoded) (sp : Spent) => addCases (wLoop w) x (addForms (single x) sp)) (receiverForm (wBinds w) e) (addForms (joinedForm ls e) (wSpent w))
+def exprWalk : List Encoded -> Walk -> List Encoded -> Walk := fun (ls : List Encoded) (w : Walk) (es : List Encoded) => fold (fun (e : Encoded) (k : Walk -> Walk) (v : Walk) => k (walkOf (wBinds v) (wLoop v) (exprStep ls v e))) (fun (v : Walk) => v) es w
+-- The one scan of a statement. A statement that can give no form is not scanned.
+def scanOnce : Bool -> Encoded -> List Encoded := fun (need : Bool) (t : Encoded) => boolIf (boolAnd need (intLe (natToInt (textLen t)) scanCap)) (boolIf (has t "!(") exprsOf scanExprs) (fun (_ : Encoded) => noTexts) t
+def canGive : List Encoded -> Walk -> Encoded -> Bool := fun (ls : List Encoded) (w : Walk) (t : Encoded) => boolOr (several ls) (boolOr (anyTrue (map (fun (b : Binding) => has t "{first b}.") (wBinds w))) (anyTrue (map (has t) (loopNames w))))
+def walkText : List Encoded -> Encoded -> Walk -> Walk := fun (ls : List Encoded) (t : Encoded) (w : Walk) => exprWalk ls w (scanOnce (canGive ls w t) t)
+def loopAt : Depth -> Loop -> Loop := fun (d : Depth) (lp : Loop) => boolIf (intLt 0 d) (pair d (second lp)) noLoop
+def closeLoop : Encoded -> Walk -> Walk := fun (t : Encoded) (w : Walk) => boolIf (intLt 0 (first (wLoop w))) (fun (v : Walk) => walkOf (wBinds v) (loopAt (intAdd (first (wLoop v)) (braceDepth (codeOf false t))) (wLoop v)) (wSpent v)) (fun (v : Walk) => v) w
+def stepPlain : Statement -> Walk -> Walk := fun (s : Statement) (w : Walk) => closeLoop (second s) (walkText (first s) (second s) w)
+
+-- A `let`: its pattern and its expression.
+def LetHead : Type 0 := Prod Encoded Encoded
+def noLet : Option LetHead := none
+def letIn : Encoded -> Option LetHead := fun (rest : Encoded) => some (pair (withoutSuffix ";" (before " = " rest)) (textTrim (withoutSuffix ";" (after " = " rest))))
+def letHead : Encoded -> Option LetHead := fun (t : Encoded) => boolIf (textStartsWith "let " t) letIn (fun (_ : Encoded) => noLet) (withoutPrefix "let " t)
+def letNames : Encoded -> Encoded := fun (p : Encoded) => textTrim (boolIf (has p "\{") p (before ":" p))
+def without : Encoded -> List Binding -> List Binding := fun (names : Encoded) (bs : List Binding) => filter (fun (b : Binding) => textEq names (markName (first b) 0 names)) bs
+-- The binding is simple when the scan of its expression gives this same expression only.
+def isSimple : LetHead -> List Encoded -> Bool := fun (h : LetHead) (es : List Encoded) => boolAnd (boolAnd (differs (second h) "") (textEq (textJoin "␞" es) (second h))) (isName (letNames (first h)))
+def withLet : LetHead -> List Encoded -> List Binding -> List Binding := fun (h : LetHead) (es : List Encoded) (bs : List Binding) => boolIf (isSimple h es) (cons (pair (letNames (first h)) (resolved bs (second h))) (without (letNames (first h)) bs)) (without (letNames (first h)) bs)
+def bindIn : LetHead -> List Encoded -> Walk -> Walk := fun (h : LetHead) (es : List Encoded) (w : Walk) => walkOf (withLet h es (wBinds w)) (wLoop w) (wSpent w)
+def letWith : LetHead -> Statement -> Walk -> List Encoded -> Walk := fun (h : LetHead) (s : Statement) (w : Walk) (es : List Encoded) => closeLoop (second s) (bindIn h es (exprWalk (first s) w es))
+def stepLet : LetHead -> Statement -> Walk -> Walk := fun (h : LetHead) (s : Statement) (w : Walk) => letWith h s w (scanOnce true (second h))
+
+-- A loop. An inner loop in an active loop is not expanded. A loop name hides a binding with the same name.
+def withoutAll : List BindName -> List Binding -> List Binding := fun (ns : List BindName) (bs : List Binding) => filter (fun (b : Binding) => boolNot (anyTrue (map (textEq (first b)) ns))) bs
+def loopOf : List BindName -> List CaseRow -> Loop := fun (ns : List BindName) (rows : List CaseRow) => boolIf (intLt 0 (natToInt (listLen rows))) (pair 1 (pair ns rows)) noLoop
+def enter : ForHead -> List CaseRow -> Walk -> Walk := fun (h : ForHead) (rows : List CaseRow) (w : Walk) => walkOf (withoutAll (namesOf (patternOf (first h))) (wBinds w)) (loopOf (namesOf (patternOf (first h))) rows) (addForms (literalParts rows) (wSpent w))
+def outerFor : ForHead -> Statement -> Walk -> Walk := fun (h : ForHead) (s : Statement) (w : Walk) => closeLoop (second (second h)) (walkText noTexts (second (second h)) (enter h (caseRows (wBinds w) h) (walkText (first s) (first (second h)) w)))
+def hideNames : ForHead -> Walk -> Walk := fun (h : ForHead) (w : Walk) => walkOf (withoutAll (namesOf (patternOf (first h))) (wBinds w)) (wLoop w) (wSpent w)
+def innerFor : ForHead -> Statement -> Walk -> Walk := fun (h : ForHead) (s : Statement) (w : Walk) => hideNames h (stepPlain s w)
+def stepFor : ForHead -> Statement -> Walk -> Walk := fun (h : ForHead) (s : Statement) (w : Walk) => boolIf (intLt 0 (first (wLoop w))) innerFor outerFor h s w
+
+def cleared : Statement -> Walk -> Walk := fun (s : Statement) (w : Walk) => boolIf (startsFn (second s)) (walkOf noBindings noLoop (wSpent w)) w
+def walkStep : Walk -> Statement -> Walk := fun (w : Walk) (s : Statement) => option (option stepPlain stepFor (forHead (second s))) stepLet (letHead (second s)) s (cleared s w)
+def walkAll : List Statement -> Walk := fun (ss : List Statement) => fold (fun (s : Statement) (k : Walk -> Walk) (w : Walk) => k (walkStep w s)) (fun (w : Walk) => w) ss (walkOf noBindings noLoop (pair caseBudget noTexts))
+def formsIn : SourceText -> List SourceText := fun (t : SourceText) => dedup (map decode (reversed (second (wSpent (walkAll (statementsOf (encode t)))))))
+-- The one function for the caller: the text of one fenced block, to its additional expressions.
+def formsOf : SourceText -> List SourceText := fun (t : SourceText) => boolIf (intLe (sizeOf (textLines t)) lineCap) formsIn (fun (_ : SourceText) => noTexts) t

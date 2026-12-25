@@ -1,0 +1,107 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+--- EXAMPLE ISSUE 1 ---
+1: Divide by zero when the column width is 0
+2:
+3: Version: foldcolumn 1.2.0
+4:
+5: Our terminal pane can shrink to nothing while the user drags the divider. We then pass a width of zero:
+6:
+7: ```rust
+8: let rows = foldcolumn::fold_columns(text, 0);
+9: // attempt to divide by zero
+10: ```
+11:
+12: I do not mind what comes back in that case. An empty list is fine, and so is one long row. What matters to us is that `fold_columns` never panics, whatever text and width it is given.
+13:
+14: For now we check the width before each call.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+{"claims":[{"line":12,"kind":"never_panics","function":"fold_columns"}]}
+--- EXAMPLE ISSUE 2 ---
+1: Is an empty slice allowed?
+2:
+3: The docs of sumnibble do not say, and right now an empty slice takes our whole process down:
+4:
+5: ```rust
+6: use sumnibble::nibble_sum;
+7:
+8: let frame: Vec<u8> = Vec::new();
+9: nibble_sum(&frame);
+10: // index out of bounds: the len is 0 but the index is 0
+11: ```
+12:
+13: I had a quick look at the source. The sum starts from `data[0]`, which explains it.
+14:
+15: We read frames from a serial port and cannot promise anything about what is in them. No input should make `nibble_sum` panic. The result for an empty frame is your choice, we throw those away anyway.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+{"claims":[{"line":15,"kind":"never_panics","function":"nibble_sum"}]}
+--- EXAMPLE ISSUE 3 ---
+1: Panic when marking the bit just past the end
+2:
+3: Hi, and thanks for flagrow! I hit a crash while I was porting a small scheduler to it.
+4:
+5: ```rust
+6: fn main() {
+7:     // first argument: the bit, second argument: how many bits the set has
+8:     let set = flagrow::mark_bit(64, 64);
+9:     dbg!(set.is_ok());
+10: }
+11: ```
+12:
+13: The `dbg!` line is never reached. The output is:
+14:
+15: ```text
+16: thread 'main' panicked at src/row.rs:41:
+17: index out of bounds: the len is 64 but the index is 64
+18: ```
+19:
+20: Bits are numbered from zero, so bit 64 is one too far for this set. The function already has a `Result` in its signature, so I expected `mark_bit(64, 64)` to give an `Err` here, not a panic.
+21:
+22: Seen on the current main branch.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+{"claims":[{"line":20,"kind":"fails","call":"mark_bit(64, 64)"}]}
+=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===
+1: de::Text::trimmed() panics when the text ends with a multi-byte UTF-8 character
+2:
+3: `quick_xml::de::Text::trimmed()` panics whenever the last
+4: non-whitespace character is multi-byte:
+5:
+6: ```rust
+7: use quick_xml::de::Text;
+8:
+9: fn main() {
+10:     println!("{:?}", Text::from("café").trimmed());
+11:     // panics: end byte index 4 is not a char boundary;
+12:     // it is inside 'é' (bytes 3..5 of string)
+13: }
+14: ```
+15:
+16: `"日本語"` and `"🦀"` panic the same way. ASCII endings work.
+17:
+18: The cause is in `Text::new` (src/de/mod.rs): the end of the
+19: trimmed range is computed as
+20:
+21: ```rust
+22: let end = text.rfind(is_non_whitespace).map_or(0, |i| i + 1);
+23: ```
+24:
+25: `str::rfind` returns the *starting* byte index of the last matching
+26: char, so `i + 1` is the char's end only for ASCII. For a multi-byte
+27: char it lands inside the char, and `trimmed()` then slices
+28: `&text[self.content.clone()]` at a non-boundary index.
+29:
+30: Would you accept a fix that computes the end as
+31: `i + c.len_utf8()` (using `char_indices` or `rfind` on a pattern
+32: that yields the char)? Happy to send a PR with tests and a
+33: changelog entry if that direction sounds right.
+34:<|im_end|>
+<|im_start|>assistant

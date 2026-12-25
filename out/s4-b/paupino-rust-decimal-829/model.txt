@@ -1,0 +1,3 @@
+{"claims":[{"line":1,"kind":"fails","call":"to_f32_is_correctly_rounded()"},{"line":7,"kind":"same_as","function":"to_f32","other":"parse"},{"line":8,"kind":"fails","call":"to_f32_is_correctly_rounded()"},{"line":9,"kind":"fails","call":"to_f32_is_correctly_rounded()"},{"line":10,"kind":"fails","call":"to_f32_is_correctly_rounded()"}]} [end of text]
+
+

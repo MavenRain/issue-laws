@@ -1,0 +1,14 @@
+| paupino-rust-decimal-829 | complete | 5 | 5 | 0 | 2 | 2 | 0 |
+items of `fails` that are not in `calls`: none
+filter of arm A: 2 of 5 decoded claims kept
+KEPT: line 1: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic
+KEPT: line 7: same_as: to_f32 and parse must give the same result on every input
+LOST, it repeats an earlier claim: line 8: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic
+LOST, it repeats an earlier claim: line 9: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic
+LOST, it repeats an earlier claim: line 10: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic
+filter A2: 2 of 5 decoded claims kept
+KEPT: line 1: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic
+KEPT: line 7: same_as: to_f32 and parse must give the same result on every input
+LOST, it repeats an earlier claim: line 8: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic
+LOST, it repeats an earlier claim: line 9: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic
+LOST, it repeats an earlier claim: line 10: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic

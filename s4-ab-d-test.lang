@@ -1,0 +1,76 @@
+-- issue-laws S4, arm D: the test of the check before the score. Entries: red (each stub must be refused), test (the check on made-up sites). No model.
+-- All files are made in a new directory below the scratch directory. The A3 runs and the D requests are only read.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (texts, has)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, failed, ended, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc, withLong)
+import "/Users/oobi/Documents/issue-laws-work/s4-guard.lang" (DevIssue)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (isZero, shownNat)
+import "s4-e-checks.lang" (DefinitionName, expectedRed, redJson, decisions)
+import "s4-e-session.lang" (temporary)
+import "/Users/oobi/Documents/issue-laws-work/s4-c-run.lang" (withPlan)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (reading)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath, Folder)
+import "s4-ab-d-rules.lang" (movedCommand)
+import "s4-ab-d.lang" (SiteRoot, runA3, runD, requestD)
+
+def done : Script ExitCode := ended (exitCodeOf 0)
+def quiet : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => withLong c (fun (code : Nat) (_ err : Text) => boolIf (isZero code) next (failed "STOP: {textJoin " " c}: {err}"))
+
+-- 1. red: one body is a stub, and the laws must refuse the copy.
+def rejectedAt : DefinitionName -> Nat -> Text -> Bool := expectedRed
+def lawRejection : Path (List Bool)
+  (decisions [rejectedAt "lawClosed" 1 redJson, rejectedAt "lawIssue" 1 redJson, rejectedAt "lawClosed" 2 redJson, rejectedAt "lawClosed" 1 (textReplace "PATH_END" "IMPORT" redJson), rejectedAt "lawClosed" 1 ""])
+  (decisions [true, false, false, false, false]) := refl
+def Stub : Type 0 := Prod Text Text
+def stubs : List Stub -> List Stub := fun (xs : List Stub) => xs
+def allStubs : List Stub := stubs [pair "commandVerdict" "Folder -> Folder -> CommandText -> CommandText -> CommandVerdict := fun (_ _ : Folder) (_ _ : CommandText) => onlyPaths", pair "answerVerdict" "RunText -> AnswerText -> IssueVerdict := fun (_ : RunText) (_ : AnswerText) => answered 0", pair "issueVerdict" "Folder -> Folder -> Source -> List RunFacts -> IssueVerdict := fun (_ _ : Folder) (_ : Source) (_ : List RunFacts) => answered 0", pair "siteVerdict" "List IssueVerdict -> List SiteVerdict -> SiteVerdict := fun (_ : List IssueVerdict) (_ : List SiteVerdict) => sitePass"]
+def stubbed : Stub -> Text -> Text := fun (s : Stub) (t : Text) => textJoin "\n" (map (fun (l : Text) => boolIf (has l "def {first s} : ") "def {first s} : {second s}" l) (textLines t))
+def expectedLaw : Stub -> DefinitionName := fun (s : Stub) =>
+  boolIf (textEq (first s) "commandVerdict") "lawCommand"
+    (boolIf (textEq (first s) "answerVerdict") "lawScoringAnswer"
+      (boolIf (textEq (first s) "siteVerdict") "lawSelected" "lawIssue"))
+def redOne : Folder -> Stub -> Script ExitCode -> Script ExitCode := fun (scratch : Folder) (s : Stub) (next : Script ExitCode) =>
+  reading "{work}/s4-ab-d-rules.lang" (fun (t : Text) =>
+    save "{scratch}/red-{first s}.lang" (stubbed s t)
+      (withLong (command [langc, "check", "--json", "{scratch}/red-{first s}.lang"]) (fun (code : Nat) (out err : Text) =>
+        boolIf (rejectedAt (expectedLaw s) code out)
+          (told "RED {first s} at {expectedLaw s}" next)
+          (failed "STOP: {first s} did not fail at {expectedLaw s}: {textSlice out 0 500} {textSlice err 0 300}"))))
+def red : Entry := entryOf 1000000000 0
+  (quiet (command [langc, "check", "--json", "{work}/s4-ab-d-rules.lang"])
+    (temporary (fun (scratch : Folder) => fold (redOne scratch) done allStubs))) onInt
+
+-- 2. A good site: the files of A3, the prompt of the D request, and the A3 command with the paths of the site.
+def goodOne : SiteRoot -> DevIssue -> Script ExitCode -> Script ExitCode := fun (s : SiteRoot) (i : DevIssue) (next : Script ExitCode) => makeDir (runD s (first i)) (quiet (listAppend (command ["/bin/cp"]) (listAppend (map (fun (f : Text) => "{runA3 (first i)}/{f}") (texts ["model.json", "schema.json", "run.txt", "model.txt", "model.hex.txt", "model.stderr.txt", "load.txt"])) (texts ["{requestD (first i)}/prompt.txt", runD s (first i)]))) (reading "{runA3 (first i)}/command.txt" (fun (c : Text) => save "{runD s (first i)}/command.txt" (movedCommand (runA3 (first i)) (runD s (first i)) c) next)))
+def goodSite : SiteRoot -> List DevIssue -> Script ExitCode -> Script ExitCode := fun (s : SiteRoot) (xs : List DevIssue) (next : Script ExitCode) => fold (goodOne s) next xs
+
+-- 3. One change for each copy. The changed issue is always the same one, and its line must have the text of the case.
+def changed : IssueName := "georust-geo-1605"
+def Change : Type 0 := Folder -> Script ExitCode -> Script ExitCode
+def Case : Type 0 := Prod Text (Prod Int (Prod Text Change))
+def caseOf : Text -> Int -> Text -> Change -> Case := fun (name : Text) (code : Int) (line : Text) (c : Change) => pair name (pair code (pair line c))
+def cases : List Case -> List Case := fun (xs : List Case) => xs
+def written : Text -> Text -> Change := fun (f t : Text) (d : Folder) (next : Script ExitCode) => save "{d}/{f}" t next
+def edited : Text -> (Text -> Text) -> Change := fun (f : Text) (g : Text -> Text) (d : Folder) (next : Script ExitCode) => reading "{d}/{f}" (fun (t : Text) => save "{d}/{f}" (g t) next)
+def allCases : List Case := cases [
+  caseOf "good" 0 "answered 2" (fun (_ : Folder) (next : Script ExitCode) => next),
+  caseOf "no-directory" 1 "FAULT command.txt is missing" (fun (d : Folder) (next : Script ExitCode) => quiet (command ["/bin/mv", d, "{d}-away"]) next),
+  caseOf "no-model" 1 "FAULT model.json is missing" (fun (d : Folder) (next : Script ExitCode) => quiet (command ["/bin/mv", "{d}/model.json", "{d}/away"]) next),
+  caseOf "no-claims" 1 "FAULT the answer has no claims array" (written "model.json" "\{}"),
+  caseOf "seed" 1 "FAULT another command" (edited "command.txt" (fun (t : Text) => textReplace "--seed 1" "--seed 2" t)),
+  caseOf "a3-command" 1 "FAULT another command" (fun (d : Folder) (next : Script ExitCode) => quiet (command ["/bin/cp", "{runA3 changed}/command.txt", d]) next),
+  caseOf "prompt" 1 "FAULT prompt.txt is another text" (edited "prompt.txt" (fun (t : Text) => "{t}x")),
+  caseOf "schema" 1 "FAULT schema.json is another text" (edited "schema.json" (fun (t : Text) => "{t} ")),
+  caseOf "signal" 1 "FAULT the run did not end correctly" (written "run.txt" "killed by signal 9\n"),
+  caseOf "cut" 0 "noAnswer, the answer is cut" (edited "model.json" (fun (t : Text) => textSlice t 0 100)),
+  caseOf "time-out" 0 "noAnswer, the time limit" (written "run.txt" "timed out\n"),
+  caseOf "zero-claims" 0 "answered 0" (written "model.json" "\{\"claims\":[]}")]
+def Counts : Type 0 := Prod Int Int
+def CaseStep : Type 0 := Counts -> Script ExitCode
+def isRight : Case -> Nat -> Text -> Bool := fun (c : Case) (code : Nat) (out : Text) => boolAnd (intEq (natToInt code) (first (second c))) (has out "{changed}: {first (second (second c))}")
+def counted : Bool -> Counts -> Counts := fun (ok : Bool) (n : Counts) => boolIf ok (pair (intAdd (first n) 1) (second n)) (pair (first n) (intAdd (second n) 1))
+def runCase : Folder -> List DevIssue -> Case -> CaseStep -> CaseStep := fun (t : Folder) (xs : List DevIssue) (c : Case) (rest : CaseStep) (n : Counts) => goodSite "{t}/{first c}" xs (second (second (second c)) (runD "{t}/{first c}" changed) (withLong (command [langc, "run", "{work}/s4-ab-d.lang", "check", "{t}/{first c}"]) (fun (code : Nat) (out err : Text) => told "{boolIf (isRight c code out) "ok  " "BAD "} {first c}: exit {shownNat code}\n{boolIf (boolAnd (isRight c code out) (boolNot (textEq (first c) "good"))) (textJoin "\n" (filter (fun (l : Text) => has l "{changed}: ") (textLines out))) "{textSlice out 0 1500}{textSlice err 0 300}"}" (rest (counted (isRight c code out) n)))))
+def concluded : CaseStep := fun (n : Counts) => told "test: {intToText (first n)} pass, {intToText (second n)} fail" (boolIf (intEq (second n) 0) done (ended (exitCodeOf 1)))
+def test : Entry := entryOf 1000000000 0 (withPlan (fun (xs : List DevIssue) =>
+  temporary (fun (scratch : Folder) => fold (runCase scratch xs) concluded allCases (pair 0 0)))) onInt

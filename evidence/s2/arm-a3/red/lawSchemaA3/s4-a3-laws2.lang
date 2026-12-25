@@ -1,0 +1,19 @@
+-- issue-laws S2, extractor A3, unit 1: laws only. No runtime file imports this file.
+-- Each text is made up for its law. No name, value or text comes from an issue.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, SourceText, FnPath, ValueText, CallSite, Claim, Candidates, KindName, PromptText, texts, sites, claims, noSites, noTexts, noClaims, has, exprCall, candidatesOf, candCalls, candValues, candFns, claimReturns, claimFails, systemHead, systemRules)
+import "s4-a3.lang" (CandidatesA3, Forms, noForms, withoutEndings, isOutputLine, candidatesFrom, viewFor, kindsA3, schemaA3, decodeClaimsA3, promptA3)
+
+def plainA3 : IssueText -> CandidatesA3 := candidatesFrom noForms
+
+-- Kinds, schema and prompt. An empty `fails` list omits the kind in each of them.
+def bareEnding : IssueText := "`x.unwrap()` gives `3`"
+def withCall : IssueText := "`load_a(1).unwrap()` is `2`"
+def KindsLaw : Type 0 := Prod (List (List KindName)) (Prod (Option Text) PromptText)
+def lawSchemaA3 : Path KindsLaw (pair (map (fun (t : IssueText) => kindsA3 (plainA3 t)) (texts [bareEnding, withCall, "It is slow."])) (pair (schemaA3 (plainA3 bareEnding)) (promptA3 (plainA3 bareEnding) bareEnding))) (pair [texts ["returns"], texts ["returns", "fails", "never_panics", "round_trip"], noTexts] (pair (some "\{\"type\":\"object\",\"properties\":\{\"claims\":\{\"type\":\"array\",\"minItems\":0,\"maxItems\":12,\"items\":\{\"oneOf\":[\{\"type\":\"object\",\"properties\":\{\"line\":\{\"enum\":[1]},\"kind\":\{\"enum\":[\"returns\"]},\"call\":\{\"enum\":[\"x.unwrap()\"]},\"value\":\{\"enum\":[\"x.unwrap()\",\"3\"]}},\"required\":[\"line\",\"kind\",\"call\",\"value\"],\"additionalProperties\":false}]}}},\"required\":[\"claims\"],\"additionalProperties\":false}") (textJoin "" (texts ["<|im_start|>system\n", systemHead, "- returns: after the fix, call must return value.\n", systemRules, "<|im_end|>\n<|im_start|>user\n1: `x.unwrap()` gives `3`<|im_end|>\n<|im_start|>assistant\n"])))) := refl
+
+-- The view of `fails` has the first list as its calls. The view of each other kind is the second part.
+
+-- A `fails` claim on a call with the ending is refused. The same call in a `returns` claim is accepted.
+
+-- On a text that no rule changes, the second part is the old result.
+def unchanged : IssueText := "see foo_b(1) here\n\n```\nlet v = foo_b(2);\n```\nand `a::b(\"x\")` gives `[1]`, not my_c"

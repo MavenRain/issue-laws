@@ -1,0 +1,60 @@
+-- issue-laws S4, scores of A3 and arm B: the two arms, their directories, the verdict of an exit code, and the parts of an account file.
+-- Pure and small, with its laws: the parent (s4-ab-decide.lang) and the child (s4-ab-score.lang) import it.
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work)
+
+def Line : Type 0 := Text
+def noLine : List Line := nil
+def linesIn : List Line -> List Line := fun (xs : List Line) => xs
+
+-- 1. The arms. Another name is not an arm.
+def ScoredArm : Type 0 := Sum Unit Unit
+def ArmName : Type 0 := Text
+def RunsRoot : Type 0 := Text
+def ScoreDir : Type 0 := Text
+def armA3 : ScoredArm := inl unit
+def armB : ScoredArm := inr unit
+def noArm : Option ScoredArm := none
+def armsOf : List ScoredArm -> List ScoredArm := fun (xs : List ScoredArm) => xs
+def maybeArms : List (Option ScoredArm) -> List (Option ScoredArm) := fun (xs : List (Option ScoredArm)) => xs
+def armOf : ArmName -> Option ScoredArm := fun (t : ArmName) => boolIf (textEq t "a3") (some armA3) (boolIf (textEq t "b") (some armB) noArm)
+def armName : ScoredArm -> ArmName := fun (a : ScoredArm) => either (fun (_ : Unit) => "a3") (fun (_ : Unit) => "b") a
+def runsOf : ScoredArm -> RunsRoot := fun (a : ScoredArm) => either (fun (_ : Unit) => "{work}/out/s4-a3") (fun (_ : Unit) => "{work}/out/s4-b") a
+def scoresOf : ScoredArm -> ScoreDir := fun (_ : ScoredArm) => "{work}/evidence/s2/arm-a3/score"
+def lawArmOf : Path (List (Option ScoredArm)) (map armOf (linesIn ["a3", "b", "c", "", "A3"])) (maybeArms [some armA3, some armB, noArm, noArm, noArm]) := refl
+def lawArmName : Path (List (Option ScoredArm)) (map (fun (a : ScoredArm) => armOf (armName a)) (armsOf [armA3, armB])) (maybeArms [some armA3, some armB]) := refl
+def lawArmDirs : Path (Prod (List RunsRoot) (List ScoreDir)) (pair (map runsOf (armsOf [armA3, armB])) (map scoresOf (armsOf [armA3, armB]))) (pair (linesIn ["{work}/out/s4-a3", "{work}/out/s4-b"]) (linesIn ["{work}/evidence/s2/arm-a3/score", "{work}/evidence/s2/arm-b/score"])) := refl
+
+-- 2. The exit code of `decided`: 0 is accepted or no law to check, 5 is refused by repair-lang. Each other code is a fault, not a verdict.
+def GateVerdict : Type 0 := Sum Unit Unit
+def passedGate : GateVerdict := inl unit
+def refusedGate : GateVerdict := inr unit
+def noVerdict : Option GateVerdict := none
+def verdicts : List (Option GateVerdict) -> List (Option GateVerdict) := fun (xs : List (Option GateVerdict)) => xs
+def codeList : List ExitCode -> List ExitCode := fun (xs : List ExitCode) => xs
+-- The parent gets the exit code of a child as a number, and `exitCodeOf` takes only a literal. So the rule is on the number.
+def ExitNumber : Type 0 := Nat
+def exitNumbers : List ExitNumber -> List ExitNumber := fun (xs : List ExitNumber) => xs
+def verdictOfNumber : ExitNumber -> Option GateVerdict := fun (n : ExitNumber) => boolIf (intEq (natToInt n) 0) (some passedGate) (boolIf (intEq (natToInt n) 5) (some refusedGate) noVerdict)
+def isVerdictNumber : ExitNumber -> Bool := fun (n : ExitNumber) => option false (fun (_ : GateVerdict) => true) (verdictOfNumber n)
+def lawVerdictNumber : Path (List (Option GateVerdict)) (map verdictOfNumber (exitNumbers [0, 5, 1, 125])) (verdicts [some passedGate, some refusedGate, noVerdict, noVerdict]) := refl
+def isCode : Int -> ExitCode -> Bool := fun (n : Int) (c : ExitCode) => intEq (natToInt (exitCodeNat c)) n
+def verdictOf : ExitCode -> Option GateVerdict := fun (c : ExitCode) => verdictOfNumber (exitCodeNat c)
+def isVerdict : ExitCode -> Bool := fun (c : ExitCode) => option false (fun (_ : GateVerdict) => true) (verdictOf c)
+def worstOf : ExitCode -> ExitCode -> ExitCode := fun (a b : ExitCode) => boolIf (isVerdict a) (boolIf (boolAnd (isVerdict b) (isCode 0 b)) a b) a
+def lawVerdict : Path (List (Option GateVerdict)) (map verdictOf (codeList [exitCodeOf 0, exitCodeOf 5, exitCodeOf 1, exitCodeOf 3])) (verdicts [some passedGate, some refusedGate, noVerdict, noVerdict]) := refl
+def lawWorst : Path (List ExitCode) (codeList [worstOf (exitCodeOf 0) (exitCodeOf 0), worstOf (exitCodeOf 0) (exitCodeOf 5), worstOf (exitCodeOf 5) (exitCodeOf 0), worstOf (exitCodeOf 5) (exitCodeOf 3), worstOf (exitCodeOf 3) (exitCodeOf 5)]) (codeList [exitCodeOf 0, exitCodeOf 5, exitCodeOf 5, exitCodeOf 3, exitCodeOf 3]) := refl
+
+-- 3. The parts of an account file: the row of the table starts with a bar, each other line is a detail.
+def AccountText : Type 0 := Text
+def isRow : Line -> Bool := fun (l : Line) => textStartsWith "| " l
+def rowsIn : AccountText -> List Line := fun (t : AccountText) => filter isRow (textLines t)
+def detailsIn : AccountText -> List Line := fun (t : AccountText) => filter (fun (l : Line) => boolAnd (boolNot (isRow l)) (boolNot (textEq l ""))) (textLines t)
+def lawParts : Path (Prod (List Line) (List Line)) (pair (rowsIn "| x | 1 |\nKEPT: a | b\n\nLOST\n") (detailsIn "| x | 1 |\nKEPT: a | b\n\nLOST\n")) (pair (linesIn ["| x | 1 |"]) (linesIn ["KEPT: a | b", "LOST"])) := refl
+
+-- 4. The last lines of an output.
+def LineLimit : Type 0 := Int
+def Tail : Type 0 := Prod Int (List Line)
+def noTail : Tail := pair 0 noLine
+def tailStep : LineLimit -> Line -> Tail -> Tail := fun (n : LineLimit) (l : Line) (t : Tail) => boolIf (intLt (first t) n) (pair (intAdd (first t) 1) (cons l (second t))) t
+def lastLines : LineLimit -> Text -> List Line := fun (n : LineLimit) (t : Text) => second (fold (tailStep n) noTail (textLines t))
+def lawLastLines : Path (Prod (List Line) (List Line)) (pair (lastLines 2 "a\nb\nc") (lastLines 9 "a\nb")) (pair (linesIn ["b", "c"]) (linesIn ["a", "b"])) := refl

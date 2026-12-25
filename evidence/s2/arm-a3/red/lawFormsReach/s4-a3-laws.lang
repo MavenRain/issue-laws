@@ -1,0 +1,35 @@
+-- issue-laws S2, extractor A3, unit 1: laws only. No runtime file imports this file.
+-- Each text is made up for its law. No name, value or text comes from an issue.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, SourceText, FnPath, ValueText, CallSite, Claim, Candidates, KindName, PromptText, texts, sites, claims, noSites, noTexts, noClaims, has, exprCall, candidatesOf, candCalls, candValues, candFns, claimReturns, claimFails, systemHead, systemRules)
+import "s4-a3.lang" (CandidatesA3, Forms, noForms, withoutEndings, isOutputLine, candidatesFrom, viewFor, kindsA3, schemaA3, decodeClaimsA3, promptA3)
+
+def plainA3 : IssueText -> CandidatesA3 := candidatesFrom noForms
+def CallLists : Type 0 := Prod (List CallSite) (List CallSite)
+def callLists : CandidatesA3 -> CallLists := fun (c : CandidatesA3) => pair (first c) (candCalls (second c))
+
+-- Rule 1. The forms of one call without its final `.unwrap()` or `.expect(..)`. An inner `.unwrap()` stays.
+def endingsIn : SourceText -> List CallSite := fun (e : SourceText) => option noSites withoutEndings (exprCall e)
+
+-- Rule 1. `fails` has no call with the ending. `returns` has the two forms. The old items come first.
+-- The second text has the ending `.expect(..)`.
+
+-- Rule 2, on the lists. A call that lost its receiver is dropped. A bare call is dropped when the issue shows its receiver.
+def Cleaned : Type 0 := Prod (List CallSite) (Prod (List ValueText) (List FnPath))
+def cleaned : CandidatesA3 -> Cleaned := fun (c : CandidatesA3) => pair (candCalls (second c)) (pair (candValues (second c)) (candFns (second c)))
+
+-- Rule 3. A turbofish on a method and on a path, a nested call, a keyword, a string with `(`, a macro, an attribute.
+-- The word of a cargo line is not a function, but it is one when code also uses it.
+def fnsOf : IssueText -> List FnPath := fun (t : IssueText) => candFns (second (plainA3 t))
+
+-- The sort of a fenced line. A match arm can start with a number and `|`, or with a word that cargo also uses.
+def LineSorts : Type 0 := Prod (List SourceText) (List SourceText)
+def outputLines : List SourceText := texts ["   Compiling grid v0.1.0", "    Finished `test` profile", "     Running tests/a.rs (target/x)", "error: no", "error[E0308]: no", "warning: unused", "  --> src/a.rs:1:2", "  = note: see", "  = help: use", "note: run with x", "thread 'main' panicked", "stack backtrace:", "12 |     probe(8)", "7 |", "    Checking grid v0.1.0"]
+def codeLines : List SourceText := texts ["let x = f(1);", "Running => step(7),", "Finished(n) => step(n),", "1 | 2 => step(7),", "|x| step(x)", "note(1);", "error(1);", ""]
+
+-- A fenced output line gives no call and no function. Its literals stay values. A match arm is not an output line.
+
+-- The order: all old items, then all new items. Thus a cap of 40 removes a new item before an old item.
+
+-- The additional expressions of a block get to the lists by the same rules.
+def goForms : Forms := fun (t : SourceText) => boolIf (has t "go(5)") (texts ["q.go(5).unwrap()", "assert_eq!(side(6), 9)"]) noTexts
+def lawFormsReach : Path CandidatesA3 (candidatesFrom goForms "```\ngo(5);\n```\n`go(5)`") (pair (sites [pair "side" "6", pair "q.go" "5"]) (pair (sites [pair "q.go(5).unwrap" "", pair "side" "6", pair "q.go" "5"]) (pair (texts ["5", "q.go(5).unwrap()", "6", "side(6)", "9"]) (pair (texts ["go", "side"]) [1, 2, 3, 4])))) := refl

@@ -1,0 +1,81 @@
+-- Read-only verification of the D snapshots and requests, from the checkout root.
+import "s4-e-session.lang" (WorkPath, paths, command, readText, mustRun, failed, finish, told, onInt)
+import "s4-run-guards.lang" (IssueName)
+import "s4-ab-verify.lang" (ron, geo, image, decimal, xml, wkt)
+import "s4-ab-manifest.lang" (Manifest, flags)
+
+def dRoot : WorkPath := "evidence/s2/arm-d"
+def archive : WorkPath := "{dRoot}/pre-review"
+def oldRunner : WorkPath := "{archive}/s4-d-run.lang.txt"
+def originalRoot : WorkPath := "/Users/oobi/Documents/issue-laws-work/"
+-- Hash only the fixed checkout paths below. The original absolute paths are
+-- part of the recorded text and are never passed to a filesystem operation.
+def asSaved : Manifest -> Manifest := fun (sums : Manifest) =>
+  textReplace "  " "  {originalRoot}" (textReplace "  {oldRunner}\n" "  s4-d-run.lang\n" sums)
+def lawSavedPaths : Path Manifest
+  (asSaved "aa  {oldRunner}\nbb  {dRoot}/examples/ORDER.txt\n")
+  "aa  {originalRoot}s4-d-run.lang\nbb  {originalRoot}{dRoot}/examples/ORDER.txt\n" := refl
+
+def Prompt : Type 0 := Text
+def Mark : Type 0 := Text
+def place : Mark := "<|im_end|>\n<|im_start|>user\n"
+def opening : Mark := "=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===\n"
+def closing : Mark := "=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===\n"
+def Around : Type 0 := Prod Prompt Prompt
+def splitOnce : Mark -> Prompt -> Option Around := fun (m : Mark) (t : Prompt) =>
+  boolIf (intEq (natToInt (listLen (textSplit m t))) 2)
+    (bind (listGet (textSplit m t) 0) (fun (before : Prompt) =>
+      map (fun (after : Prompt) => pair before after) (listGet (textSplit m t) 1))) none
+def onlyBlock : Prompt -> Prompt -> Bool := fun (a b : Prompt) =>
+  option false (fun (left : Around) =>
+    boolAnd (textEndsWith place (first left))
+      (option false (fun (right : Around) =>
+        boolAnd (boolNot (textEq (textTrim (first right)) "")) (textEq a "{first left}{second right}"))
+        (splitOnce closing (second left)))) (splitOnce opening b)
+def sample : Prompt := "x{place}y"
+def lawOnlyBlock : Path (List Bool)
+  (flags [onlyBlock sample "x{place}{opening}a{closing}y", onlyBlock sample sample,
+    onlyBlock sample "x{place}{opening}a{closing}z", onlyBlock sample "x{place}{opening}a{opening}b{closing}y",
+    onlyBlock sample "x{place}{opening}a{closing}{closing}y", onlyBlock sample "x{place}{opening}{closing}y",
+    onlyBlock sample "x{place}y{opening}a{closing}"])
+  (flags [true, false, false, false, false, false, false]) := refl
+
+def ExampleName : Type 0 := Text
+def exampleFiles : ExampleName -> List WorkPath := fun (n : ExampleName) =>
+  paths ["{dRoot}/examples/{n}/issue.md", "{dRoot}/examples/{n}/answer.json"]
+def requestFiles : IssueName -> List WorkPath := fun (n : IssueName) =>
+  paths ["{dRoot}/requests/{n}/prompt.txt", "{dRoot}/requests/{n}/schema.json", "{dRoot}/requests/{n}/shots.txt"]
+def lawFileSets : Path (Prod (List WorkPath) (List WorkPath))
+  (pair (exampleFiles "test") (requestFiles "case"))
+  (pair (paths ["{dRoot}/examples/test/issue.md", "{dRoot}/examples/test/answer.json"])
+    (paths ["{dRoot}/requests/case/prompt.txt", "{dRoot}/requests/case/schema.json", "{dRoot}/requests/case/shots.txt"])) := refl
+
+def issues : List IssueName := [ron, geo, image, decimal, xml, wkt]
+def examples : List ExampleName := ["ring-slot-wrap", "iso-week-count", "dice-zero-sides",
+  "bitset-mark-past-end", "wrap-width-zero", "nibble-sum-empty", "queue-parallel-order", "matrix-trace-lanes",
+  "furlong-rods", "pack-five-bit-colour", "limiter-async-feature", "calc-lexer-docs"]
+def orderPath : WorkPath := "{dRoot}/examples/ORDER.txt"
+def frozen : WorkPath -> List WorkPath := fun (runner : WorkPath) =>
+  listAppend (paths ["s4-d-rules.lang", "s4-d-near-rules.lang", "s4-d-near.lang", "s4-d-run-rules.lang", runner])
+    (listAppend (bind examples exampleFiles)
+      (cons orderPath (map (fun (n : IssueName) => "{dRoot}/near/{n}.txt") issues)))
+def requireText : WorkPath -> Text -> Script ExitCode -> Script ExitCode :=
+  fun (p : WorkPath) (expected : Text) (next : Script ExitCode) => readText p (fun (actual : Text) =>
+    boolIf (textEq actual expected) next (failed "Mismatch in {p}"))
+def checkList : WorkPath -> List WorkPath -> Text -> Script ExitCode -> Script ExitCode :=
+  fun (p : WorkPath) (files : List WorkPath) (suffix : Text) (next : Script ExitCode) =>
+    mustRun (listAppend (command ["/usr/bin/shasum", "-a", "256"]) files) (fun (fresh : Manifest) =>
+      requireText p "{asSaved fresh}{suffix}" next)
+def checkIssue : IssueName -> Script ExitCode -> Script ExitCode :=
+  fun (n : IssueName) (next : Script ExitCode) =>
+    checkList "{dRoot}/requests/{n}/SHA256.txt" (requestFiles n) ""
+      (readText "evidence/s2/arm-a3/requests/{n}/schema.json" (fun (schema : Text) =>
+        requireText "{dRoot}/requests/{n}/schema.json" schema
+          (readText "evidence/s2/arm-a3/requests/{n}/prompt.txt" (fun (before : Prompt) =>
+            readText "{dRoot}/requests/{n}/prompt.txt" (fun (after : Prompt) =>
+              boolIf (onlyBlock before after) next (failed "Unexpected prompt changes for {n}"))))))
+def verify : Entry := entryOf 128000000 0
+  (requireText orderPath "{textJoin "\n" examples}\n"
+    (checkList "{archive}/FROZEN.txt" (frozen oldRunner) "examples = 3\n"
+      (checkList "{dRoot}/FROZEN.txt" (frozen "s4-d-run.lang") "examples = 3\n"
+        (fold checkIssue (told "Verified both 36-file D snapshots and six requests against A3." finish) issues)))) onInt

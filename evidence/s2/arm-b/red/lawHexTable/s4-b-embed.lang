@@ -1,0 +1,157 @@
+-- issue-laws S2 step 4, arm B: the offline embedding runner. The laws are in s4-b-embed-laws.lang. No runtime file imports that file.
+-- Sandbox: this file does not make one. The Bash tool of the session puts `langc run` and its children in the OS sandbox of the session.
+-- `--offline` only stops the downloads of the program itself.
+-- Order of one use: limits, new run directory, input saved, digests, process, raw output saved, state, decode.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, say, save, utf8, ended, failed)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (withLong)
+
+-- What the model reads. The prefixes are from the public model card of nomic-embed-text-v1.5: an issue line is a query, a candidate is a document.
+def Passage : Type 0 := Text
+def Prefix : Type 0 := Text
+def ModelInput : Type 0 := Text
+def Role : Type 0 := Sum Unit Unit
+def Message : Type 0 := Prod Role Passage
+def asQuery : Role := inl unit
+def asDocument : Role := inr unit
+def queryPrefix : Prefix := "search_query: "
+def documentPrefix : Prefix := "search_document: "
+def prefixOf : Role -> Prefix := fun (r : Role) => either (fun (_ : Unit) => queryPrefix) (fun (_ : Unit) => documentPrefix) r
+def inputOf : Role -> Passage -> ModelInput := fun (r : Role) (p : Passage) => textConcat (prefixOf r) p
+def query : Passage -> Message := fun (p : Passage) => pair asQuery p
+def document : Passage -> Message := fun (p : Passage) => pair asDocument p
+
+-- One program call takes many texts, with the separator between them. A text can contain a newline, but not the separator.
+-- No end of the separator is also a start of it, thus a text and the separator after it cannot make an earlier separator.
+def Separator : Type 0 := Text
+def InputFile : Type 0 := Text
+def CharLimit : Type 0 := Nat
+def CountLimit : Type 0 := Nat
+def InputFault : Type 0 := Sum Unit (Sum Unit (Sum Unit (Sum Unit Unit)))
+def Sent : Type 0 := Sum InputFault InputFile
+def separator : Separator := "<#sep#>"
+def noInput : InputFault := inl unit
+def tooMany : InputFault := inr (inl unit)
+def blankInput : InputFault := inr (inr (inl unit))
+def separatorInside : InputFault := inr (inr (inr (inl unit)))
+def tooLong : InputFault := inr (inr (inr (inr unit)))
+def notSent : InputFault -> Sent := fun (f : InputFault) => inl f
+def sentAs : InputFile -> Sent := fun (t : InputFile) => inr t
+def noFault : Option InputFault := none
+def faultIs : InputFault -> Option InputFault := fun (f : InputFault) => some f
+def hasSeparator : Passage -> Bool := fun (p : Passage) => option false (fun (_ : Nat) => true) (textFind separator p)
+def faultOf : CharLimit -> Message -> Option InputFault := fun (chars : CharLimit) (m : Message) => boolIf (textEq (textTrim (second m)) "") (faultIs blankInput) (boolIf (hasSeparator (second m)) (faultIs separatorInside) (boolIf (intLt (natToInt chars) (natToInt (textLen (inputOf (first m) (second m))))) (faultIs tooLong) noFault))
+def firstFault : CharLimit -> List Message -> Option InputFault := fun (chars : CharLimit) (ms : List Message) => fold (fun (m : Message) (rest : Option InputFault) => option rest faultIs (faultOf chars m)) noFault ms
+def sendable : CharLimit -> CountLimit -> List Message -> Sent := fun (chars : CharLimit) (count : CountLimit) (ms : List Message) => boolIf (intEq (natToInt (listLen ms)) 0) (notSent noInput) (boolIf (intLt (natToInt count) (natToInt (listLen ms))) (notSent tooMany) (option (sentAs (textJoin separator (map (fun (m : Message) => inputOf (first m) (second m)) ms))) notSent (firstFault chars ms)))
+def shownInputFault : InputFault -> Text := fun (f : InputFault) => either (fun (_ : Unit) => "the list of texts is empty") (fun (a : Sum Unit (Sum Unit (Sum Unit Unit))) => either (fun (_ : Unit) => "too many texts for one call") (fun (b : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "a text is blank") (fun (c : Sum Unit Unit) => either (fun (_ : Unit) => "a text contains the separator {separator}") (fun (_ : Unit) => "a text is too long") c) b) a) f
+
+-- Limits. The context is 2048 tokens. A token of this vocabulary has at least one character, and the program adds two tokens, thus 2000 characters (with the prefix) fit.
+-- A text over the limit is refused, not cut. 256 vectors are about 2.2 MB of output.
+def charLimit : CharLimit := 2000
+def countLimit : CountLimit := 256
+
+-- The decoder. The expected stdout is one JSON list of lists, each number with 7 decimals. Each other form is refused with its reason.
+-- A vector is packed: two bytes for each component, little-endian, signed. component = decimal * 32767, rounded, and a half goes away from zero.
+def ModelOutput : Type 0 := Text
+def Width : Type 0 := Nat
+def Count : Type 0 := Nat
+def Vector : Type 0 := Bytes
+def DecodeFault : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def Embedded : Type 0 := Sum DecodeFault (List Vector)
+def notVectors : DecodeFault := inl unit
+def wrongCount : DecodeFault := inr (inl unit)
+def wrongWidth : DecodeFault := inr (inr (inl unit))
+def badCell : DecodeFault := inr (inr (inr unit))
+def refused : DecodeFault -> Embedded := fun (f : DecodeFault) => inl f
+def accepted : List Vector -> Embedded := fun (vs : List Vector) => inr vs
+def noVectors : List Vector := nil
+def shownDecodeFault : DecodeFault -> Text := fun (f : DecodeFault) => either (fun (_ : Unit) => "the output is not a JSON list of lists") (fun (a : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "the number of vectors is not the number of texts") (fun (b : Sum Unit Unit) => either (fun (_ : Unit) => "a vector has the wrong number of components") (fun (_ : Unit) => "a component is not a decimal from -1 to 1 with 7 decimals") b) a) f
+
+-- Scaled = the printed decimal times 10000000, exact. Component = from -32767 to 32767.
+def Cell : Type 0 := Text
+def Hex : Type 0 := Text
+def Scaled : Type 0 := Int
+def Component : Type 0 := Int
+def unitScale : Scaled := 10000000
+def byteBase : Int := 256
+def noScaled : Option Scaled := none
+def noComponent : Option Component := none
+def badHex : Hex := "!"
+def hexTable : Hex := "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfefdff"
+def magnitude : Int -> Int := fun (n : Int) => boolIf (intLt n 0) (intNeg n) n
+def scaled : Cell -> Option Scaled := fun (c : Cell) => bind (textFind "." c) (fun (dot : Nat) => boolIf (intEq (intSub (natToInt (textLen c)) (natToInt dot)) 8) (textToInt (textReplace "." "" c)) noScaled)
+def rounded : Scaled -> Option Component := fun (s : Scaled) => boolIf (intLe (magnitude s) unitScale) (map (fun (d : NonZero Int) => intMul (boolIf (intLt s 0) (intNeg 1) 1) (first (intDivMod (intAdd (intMul (magnitude s) 65534) unitScale) d))) (nonZero (intMul 2 unitScale))) noComponent
+def byteHex : Int -> Hex := fun (n : Int) => option badHex (fun (a : Nat) => option badHex (fun (b : Nat) => textSlice hexTable a b) (intToNat (intAdd (intMul 2 n) 2))) (intToNat (intMul 2 n))
+def componentHex : Component -> Hex := fun (c : Component) => option badHex (fun (d : NonZero Int) => (fun (parts : Prod Int Int) => textConcat (byteHex (second parts)) (byteHex (first parts))) (intDivMod (boolIf (intLt c 0) (intAdd c 65536) c) d)) (nonZero byteBase)
+def cellHex : Json -> Hex := fun (j : Json) => option badHex componentHex (bind (bind (jsonAsDecimal j) scaled) rounded)
+-- One bad cell gives "!", and then `hexDecode` refuses the vector.
+def packed : List Json -> Option Vector := fun (cells : List Json) => hexDecode (textJoin "" (map cellHex cells))
+def withRow : Width -> Json -> Embedded -> Embedded := fun (w : Width) (row : Json) (rest : Embedded) => option (refused notVectors) (fun (cells : List Json) => boolIf (intEq (natToInt (listLen cells)) (natToInt w)) (option (refused badCell) (fun (v : Vector) => either refused (fun (vs : List Vector) => accepted (cons v vs)) rest) (packed cells)) (refused wrongWidth)) (jsonAsArray row)
+def decoded : Width -> Count -> ModelOutput -> Embedded := fun (w : Width) (n : Count) (t : ModelOutput) => option (refused notVectors) (fun (j : Json) => option (refused notVectors) (fun (rows : List Json) => boolIf (intEq (natToInt (listLen rows)) (natToInt n)) (fold (withRow w) (accepted noVectors) rows) (refused wrongCount)) (jsonAsArray j)) (jsonDecode t)
+
+-- Similarity: the exact integer sum of the products (`bytesDotI16`: no overflow at each length, none for different lengths). The scale is 32767 * 32767.
+-- Both vectors have length 1, thus this is the cosine. The rounding of the components changes a cosine by less than 0.0009, and by about 0.00001 in general.
+def Similarity : Type 0 := Int
+def similarity : Vector -> Vector -> Option Similarity := fun (a b : Vector) => bytesDotI16 a b
+def unitSquare : Similarity := 1073676289
+-- True when the vector has W components and the square of its length is 1 within 0.001 (the length is 1 within 0.0005).
+def isUnitOf : Width -> Vector -> Bool := fun (w : Width) (v : Vector) => boolAnd (intEq (natToInt (bytesLen v)) (intMul 2 (natToInt w))) (option false (fun (s : Similarity) => intLe (intMul 1000 (magnitude (intSub s unitSquare))) unitSquare) (similarity v v))
+
+-- Ranking: the highest similarity first. Equal scores keep the order of the list.
+def Candidate : Type 0 := Text
+def Scored : Type 0 := Prod Candidate Similarity
+def Placed : Type 0 := Prod Candidate Vector
+def Keep : Type 0 := Nat
+def Shortlist : Type 0 := Prod Passage (List Candidate)
+def noScored : List Scored := nil
+def noPlaced : List Placed := nil
+def noCandidates : List Candidate := nil
+def noShortlists : List Shortlist := nil
+def rankIn : Scored -> List Scored -> List Scored := fun (x : Scored) (ys : List Scored) => listAppend (filter (fun (y : Scored) => intLt (second x) (second y)) ys) (cons x (filter (fun (y : Scored) => intLe (second y) (second x)) ys))
+def rankOf : List Scored -> List Scored := fun (xs : List Scored) => fold rankIn noScored xs
+def topK : Keep -> List Candidate -> List Candidate := fun (k : Keep) (xs : List Candidate) => fold (fun (x : Candidate) (next : Int -> List Candidate) (left : Int) => boolIf (intLt 0 left) (cons x (next (intSub left 1))) noCandidates) (fun (_ : Int) => noCandidates) xs (natToInt k)
+
+-- A list has no `tail`, thus the vectors are read by place: first the queries, then the documents, in the order of the texts. A missing vector gives none.
+def Place : Type 0 := Int
+def vectorAt : List Vector -> Place -> Option Vector := fun (vs : List Vector) (i : Place) => bind (intToNat i) (fun (n : Nat) => listGet vs n)
+def placedFrom : Place -> List Candidate -> List Vector -> Option (List Placed) := fun (start : Place) (cs : List Candidate) (vs : List Vector) => fold (fun (c : Candidate) (next : Place -> Option (List Placed)) (i : Place) => bind (vectorAt vs i) (fun (v : Vector) => map (fun (ps : List Placed) => cons (pair c v) ps) (next (intAdd i 1)))) (fun (_ : Place) => some noPlaced) cs start
+def scoresOf : Vector -> List Placed -> Option (List Scored) := fun (q : Vector) (ps : List Placed) => fold (fun (p : Placed) (rest : Option (List Scored)) => bind (similarity q (second p)) (fun (s : Similarity) => map (fun (xs : List Scored) => cons (pair (first p) s) xs) rest)) (some noScored) ps
+def ranking : Vector -> List Placed -> Option (List Candidate) := fun (q : Vector) (ps : List Placed) => map (fun (xs : List Scored) => map (fun (x : Scored) => first x) (rankOf xs)) (scoresOf q ps)
+-- The vectors are those of `map query QS` and then `map document CS`, from one program call.
+def shortlists : Keep -> List Passage -> List Candidate -> List Vector -> Option (List Shortlist) := fun (k : Keep) (qs : List Passage) (cs : List Candidate) (vs : List Vector) => bind (placedFrom (natToInt (listLen qs)) cs vs) (fun (ps : List Placed) => fold (fun (q : Placed) (rest : Option (List Shortlist)) => bind (ranking (second q) ps) (fun (order : List Candidate) => map (fun (xs : List Shortlist) => cons (pair (first q) (topK k order)) xs) rest)) (some noShortlists) (option noPlaced (fun (xs : List Placed) => xs) (placedFrom 0 qs vs)))
+
+-- The program and the model file, with their SHA256 digests of 2026-12-24. The digests are checked before each use.
+def FilePath : Type 0 := Text
+def Digest : Type 0 := Text
+def ShasumOutput : Type 0 := Text
+def embedProgram : FilePath := "/opt/homebrew/bin/llama-embedding"
+def embedBlob : FilePath := "/Users/oobi/.ollama/models/blobs/sha256-970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6"
+def programDigest : Digest := "141430e20621ea202f7e0d9676b96187e8be38e736773f392ccf7ed6275c61c1"
+def modelDigest : Digest := "970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6"
+def digestsMatch : ShasumOutput -> Bool := fun (t : ShasumOutput) => textEq t "{modelDigest}  {embedBlob}\n{programDigest}  {embedProgram}\n"
+def withPinned : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => withLong (command ["/usr/bin/shasum", "-a", "256", embedBlob, embedProgram]) (fun (_ : Nat) (out err : Text) => boolIf (digestsMatch out) next (failed "STOP: a digest is not the pinned digest:\n{out}{err}"))
+
+-- The command. `--pooling mean` is the pooling of the model, written out. `--embd-normalize 2` gives length 1. `--no-escape` keeps a backslash of a Rust text.
+def InputPath : Type 0 := Text
+def RunDir : Type 0 := Text
+def Backend : Type 0 := InputPath -> Command
+def modelWidth : Width := 768
+def embedCmd : Backend := fun (p : InputPath) => command [embedProgram, "-m", embedBlob, "-f", p, "--no-escape", "--embd-separator", separator, "--embd-output-format", "array", "--pooling", "mean", "--embd-normalize", "2", "-c", "2048", "-b", "2048", "-ub", "2048", "--device", "none", "--offline"]
+
+-- What the process gave. 100 s, 4000000 bytes of stdout, 400000 bytes of stderr. The entry needs a budget of 4400000 bytes or more.
+def StopNote : Type 0 := Text
+def RunState : Type 0 := Sum StopNote Unit
+def Captured : Type 0 := Prod RunState (Prod Bytes Bytes)
+def stopped : StopNote -> RunState := fun (n : StopNote) => inl n
+def exitedZero : RunState := inr unit
+def shownState : RunState -> Text := fun (s : RunState) => either (fun (n : StopNote) => n) (fun (_ : Unit) => "exit 0") s
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def captured : RunState -> Bytes -> Bytes -> Captured := fun (s : RunState) (out err : Bytes) => pair s (pair out err)
+def capture : ProcResult -> Captured := fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => captured (boolIf (intEq (natToInt code) 0) exitedZero (stopped "exit {shownNat code}")) out err) (fun (n : Nat) (out err : Bytes) => captured (stopped "killed by signal {shownNat n}") out err) (fun (_ : FsErr) => captured (stopped "cannot start") b"" b"") (fun (out err : Bytes) => captured (stopped "timed out") out err) (captured (stopped "over the output cap") b"" b"") r
+def saveBytes : FilePath -> Bytes -> Script ExitCode -> Script ExitCode := fun (p : FilePath) (b : Bytes) (next : Script ExitCode) => option (failed "bad path {p}") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite fp b) (fun (r : Result FsErr Unit) => resultCase FsErr Unit (Script ExitCode) (fun (_ : FsErr) => failed "cannot write {p}") (fun (_ : Unit) => next) r)) (fsPath (textToBytes p))
+def shownCommand : Command -> Text := fun (c : Command) => jsonPrint (jsonArray (map (fun (t : Text) => jsonText t) c))
+
+-- The raw stdout and stderr are saved before the state is read and before the decode. A run directory that exists is never used again.
+def savedRun : RunDir -> Command -> Captured -> (ModelOutput -> Script ExitCode) -> Script ExitCode := fun (dir : RunDir) (c : Command) (h : Captured) (k : ModelOutput -> Script ExitCode) => saveBytes "{dir}/stdout.txt" (first (second h)) (saveBytes "{dir}/stderr.txt" (second (second h)) (save "{dir}/run.txt" "{shownState (first h)}\n{shownCommand c}\n" (either (fun (n : StopNote) => failed "STOP: {n}. Read {dir}/stderr.txt") (fun (_ : Unit) => k (utf8 (first (second h)))) (first h))))
+def startedRun : RunDir -> Command -> (ModelOutput -> Script ExitCode) -> Script ExitCode := fun (dir : RunDir) (c : Command) (k : ModelOutput -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => savedRun dir c (capture r) k)) (cmdSpec (map textToBytes c) (durationOf 100000000000) 4000000 400000)
+def newDir : RunDir -> Script ExitCode -> Script ExitCode := fun (dir : RunDir) (next : Script ExitCode) => withLong (command ["/bin/mkdir", dir]) (fun (code : Nat) (_ err : Text) => boolIf (intEq (natToInt code) 0) next (failed "NOT RUN, no new directory: {err}"))
+def withVectors : Backend -> RunDir -> List Message -> (List Vector -> Script ExitCode) -> Script ExitCode := fun (backend : Backend) (dir : RunDir) (ms : List Message) (k : List Vector -> Script ExitCode) => either (fun (f : InputFault) => failed "NOT RUN: {shownInputFault f}") (fun (t : InputFile) => newDir dir (save "{dir}/input.txt" t (withPinned (startedRun dir (backend "{dir}/input.txt") (fun (out : ModelOutput) => either (fun (f : DecodeFault) => failed "STOP: {shownDecodeFault f}. The raw output is in {dir}/stdout.txt") k (decoded modelWidth (listLen ms) out)))))) (sendable charLimit countLimit ms)

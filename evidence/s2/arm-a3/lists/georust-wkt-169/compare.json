@@ -1,0 +1,73 @@
+{
+  "issue": "georust-wkt-169",
+  "sameOld": true,
+  "lists": [
+    {
+      "list": "calls",
+      "old": 4,
+      "oldAll": 4,
+      "a3": 8,
+      "a3All": 8,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": [
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\")",
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2))\")",
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2) foo\")",
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap().to_string()"
+      ]
+    },
+    {
+      "list": "fails",
+      "old": 4,
+      "oldAll": 4,
+      "a3": 5,
+      "a3All": 5,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap()",
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2))\").unwrap()",
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2) foo\").unwrap()"
+      ],
+      "new": [
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\")",
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2))\")",
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2) foo\")",
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap().to_string()"
+      ]
+    },
+    {
+      "list": "values",
+      "old": 5,
+      "oldAll": 5,
+      "a3": 6,
+      "a3All": 6,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": [
+        "wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap().to_string()"
+      ]
+    },
+    {
+      "list": "functions",
+      "old": 2,
+      "oldAll": 2,
+      "a3": 4,
+      "a3All": 4,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": [
+        "wkt::Wkt::from_str",
+        "to_string"
+      ]
+    }
+  ]
+}

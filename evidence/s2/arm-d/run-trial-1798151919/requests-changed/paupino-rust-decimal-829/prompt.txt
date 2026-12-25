@@ -1,0 +1,106 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+--- EXAMPLE ISSUE 1 ---
+1: Parallel peel shuffles jobs of equal rank
+2:
+3: I moved a job runner to the parallel function in heapling and some of our snapshot tests began to fail. After some digging, this is the smallest case I have:
+4:
+5: ```rust
+6: use heapling::{peel_ranked, peel_ranked_par};
+7:
+8: // (rank, job id)
+9: let jobs = vec![(2, 10), (1, 11), (2, 12), (1, 13)];
+10: let a = peel_ranked(&jobs);
+11: let b = peel_ranked_par(&jobs);
+12: // a and b differ, but not on every run
+13: ```
+14:
+15: What I found so far:
+16:
+17: - With one thread I see no difference.
+18: - With two or more threads, about one run in five is different.
+19: - It looks like the chunks are merged in the order in which the threads finish.
+20:
+21: The README calls the parallel function a drop-in replacement, and I read that literally: `peel_ranked` and `peel_ranked_par` should give the same result for each input, ties included.
+22:
+23: I can send a patch that tags each job with its index before the split. Would you take that?
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+{"claims":[{"line":21,"kind":"same_as","function":"peel_ranked","other":"peel_ranked_par"}]}
+--- EXAMPLE ISSUE 2 ---
+1: Lane version of the trace drops the last cells
+2:
+3: The lanes are only there for speed. For every grid, `trace_sum` and `trace_sum_lanes` should return the same number.
+4:
+5: They do not when the side of the grid is not a multiple of 4. The lane code adds the diagonal four cells at a time and never comes back for the rest.
+6:
+7: ```rust
+8: let grid = gridlet::Grid::filled(6, 1);
+9: let plain = gridlet::trace_sum(&grid);
+10: let lanes = gridlet::trace_sum_lanes(&grid);
+11: assert_eq!(plain, lanes); // fails, the lane sum is too small
+12: ```
+13:
+14: A scalar loop over the remainder would fix it.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+{"claims":[{"line":3,"kind":"same_as","function":"trace_sum","other":"trace_sum_lanes"}]}
+--- EXAMPLE ISSUE 3 ---
+1: Furlongs to rods and back loses one
+2:
+3: ```rust
+4: use oldmeasure::{furlongs_to_rods, rods_to_furlongs};
+5:
+6: let rods = furlongs_to_rods(3);
+7: let back = rods_to_furlongs(rods);
+8: // back is 2, I started with 3
+9: ```
+10:
+11: A furlong is 40 rods and both functions work on integers, so nothing can get lost on the way out. Whatever number of furlongs I start with, `furlongs_to_rods` followed by `rods_to_furlongs` should give me that number back.
+12:
+13: I ask this for one direction only. A length of 50 rods is not a whole number of furlongs, so the reverse trip has to round.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+{"claims":[{"line":11,"kind":"round_trip","first":"furlongs_to_rods","then":"rods_to_furlongs"}]}
+=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===
+1: `to_f32` double-rounds through `f64`
+2:
+3: `Decimal` has no `to_f32` of its own. It takes the `num_traits::ToPrimitive` default, which is `self.to_f64().as_ref().and_then(ToPrimitive::to_f32)`, i.e. `to_f64()` followed by `as f32`. `f32::try_from(Decimal)` goes through the same path. Two roundings in a row are not a correctly rounded conversion: when the decimal value lies just past an `f32` rounding boundary, the first rounding can land exactly on that boundary, and the second then resolves the tie to the wrong neighbour.
+4:
+5: | Source | `to_f32` | `str::parse::<f32>` |
+6: | --- | --- | --- |
+7: | `16777217.000000001` | `16777216.0` | `16777218.0` |
+8: | `-16777217.000000001` | `-16777216.0` | `-16777218.0` |
+9: | `33554434.000000001` | `33554432.0` | `33554436.0` |
+10: | `1.0000000596046447753906250001` | `1.0` | `1.0000001` |
+11:
+12: ```rust
+13: #[test]
+14: fn to_f32_is_correctly_rounded() {
+15:     for s in [
+16:         "16777217.000000001",
+17:         "-16777217.000000001",
+18:         "33554434.000000001",
+19:         "1.0000000596046447753906250001",
+20:     ] {
+21:         let d = Decimal::from_str(s).unwrap();
+22:         assert_eq!(d.to_f32(), Some(s.parse::<f32>().unwrap()), "{s}");
+23:     }
+24: }
+25: ```
+26:
+27: rust_decimal 1.43.0, rustc 1.98.1, aarch64-apple-darwin. All four assertions fail.
+28:
+29: Taking the first row: the two `f32` neighbours are `16777216` and `16777218`, and the value is above their midpoint `16777217`, so the nearest `f32` is `16777218`. `to_f64` returns `16777217.0`, which is correct: the value is within half an `f64` ulp of the midpoint, so the midpoint is the nearest `f64`. `16777217.0 as f32` is then an exact tie, and ties-to-even picks `16777216`.
+30:
+31: This is independent of #828: for every row above, `to_f64` already returns the nearest `f64`, so fixing `to_f64` does not change any of these results. It is also independent of the strategy used there. Any conversion that goes through `f64` will keep this defect for values within half an `f64` ulp of an `f32` midpoint.
+32:
+33: Happy to open a PR.
+34:<|im_end|>
+<|im_start|>assistant

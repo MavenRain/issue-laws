@@ -1,0 +1,5 @@
+{"fails": ["ron::from_str::<u32>(\"0xAu32\")","Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })","Ok(10)"],
+"calls": ["ron::from_str::<u32>(\"0xAu32\")","Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })","Ok(10)"],
+"values": ["ron::from_str::<u32>(\"0xAu32\")","[unoptimized + debuginfo]","741474","1","Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })","10","Ok(10)"],
+"functions": [],
+"lines": 36}

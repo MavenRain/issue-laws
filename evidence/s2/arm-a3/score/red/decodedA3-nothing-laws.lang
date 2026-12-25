@@ -1,0 +1,38 @@
+-- issue-laws S4, scores of A3 and arm B: the laws of s4-ab-claims.lang. Only the gate (s4-ab-gate.lang) checks this file.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, ModelText, CallSite, CallText, Claim, texts, noTexts, sites, claims, noClaims, noSites, claimReturns, claimFails, claimNeverPanics, claimSameAs, claimRoundTrip, candidatesOf, filterClaims, demo, demoCands, pd, emptyArg, readable)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3.lang" (CandidatesA3, noForms, candidatesFrom)
+import "/Users/oobi/Documents/issue-laws-work/s4-a2.lang" (filterFixed, decodedOf, claimLists, apart)
+import "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/score/red/decodedA3-nothing.lang" (ModelItem, decodedA3, itemsOf, undecodedIn, notInCalls, ClaimFate, saysNothing, isRepeated, inConflict, staysFate, lostFor, FateRow, fatesOf, staysIn, showClaims, readClaims, AccountLine, filtersOf, fateLine, accountOf, areSame)
+
+-- The old extractor gives only the call with `.unwrap()`. A3 also gives the call before it, and only that one is in the `fails` list.
+def withUnwrap : IssueText := "`parse_duration(\"\").unwrap()` panics"
+def newCands : CandidatesA3 := candidatesFrom noForms withUnwrap
+def demoA3 : CandidatesA3 := candidatesFrom noForms demo
+def onlyNew : ModelText := "\{\"claims\":[\{\"line\":1,\"kind\":\"fails\",\"call\":\"parse_duration(\\\"\\\")\"}]}"
+def unknownFails : ModelText := "\{\"claims\":[\{\"line\":1,\"kind\":\"fails\",\"call\":\"other(1)\"}]}"
+def unknownReturns : ModelText := "\{\"claims\":[\{\"line\":4,\"kind\":\"returns\",\"call\":\"other(1)\",\"value\":\"1.5s\"}]}"
+def failsWithUnwrap : ModelText := "\{\"claims\":[\{\"line\":1,\"kind\":\"fails\",\"call\":\"parse_duration(\\\"\\\").unwrap()\"}]}"
+def oneOfTwo : ModelText := "\{\"claims\":[\{\"line\":1,\"kind\":\"fails\",\"call\":\"parse_duration(\\\"\\\")\"},\{\"line\":1,\"kind\":\"fails\",\"call\":\"other(1)\"}]}"
+def inBoth : List ModelText := texts ["\{\"claims\":[\{\"line\":4,\"kind\":\"returns\",\"call\":\"parse_duration(\\\"1.5s\\\")\",\"value\":\"1.5s\"}]} [end of text]", "\{\"claims\":[\{\"line\":3,\"kind\":\"fails\",\"call\":\"parse_duration(\\\"\\\")\"},\{\"line\":3,\"kind\":\"never_panics\",\"function\":\"parse_duration\"}]}", "\{\"claims\":["]
+def bothGive : List (List Claim) := claimLists [claims [claimReturns 4 (pair pd "\"1.5s\"") "\"1.5s\""], claims [claimFails 3 emptyArg, claimNeverPanics 3 pd], noClaims]
+def mixed : List Claim := claims [claimReturns 4 emptyArg "1", claimFails 3 emptyArg, claimFails 5 emptyArg, claimReturns 4 emptyArg "parse_duration(\"\")", claimNeverPanics 3 pd]
+def samples : List (List Claim) := cons mixed apart
+def fateList : List ClaimFate -> List ClaimFate := fun (xs : List ClaimFate) => xs
+def fiveKinds : List Claim := claims [claimReturns 4 (pair "a::b" "\"x\\n\", 1") "Some(\"y\")", claimFails 12 (pair pd "r\"p\nq\""), claimNeverPanics 3 pd, claimSameAs 5 "f" "g", claimRoundTrip 6 "g" "f"]
+def listed : List CallSite -> List CallSite -> CandidatesA3 := fun (fails calls : List CallSite) => pair fails (pair calls (pair noTexts (pair noTexts nil)))
+
+def lawOnlyInA3 : Path (Prod (List Claim) (List Claim)) (pair (decodedA3 newCands onlyNew) (decodedOf (candidatesOf withUnwrap) onlyNew)) (pair (claims [claimFails 1 emptyArg]) noClaims) := refl
+-- The third output: the call is in the `calls` list and not in the `fails` list, so a `fails` claim on it is not accepted.
+def lawNotListed : Path (List (List Claim)) (map (decodedA3 newCands) (texts [unknownFails, unknownReturns, failsWithUnwrap])) (claimLists [noClaims, noClaims, noClaims]) := refl
+def lawSameAsOld : Path (Prod (List (List Claim)) (List (List Claim))) (pair (map (decodedA3 demoA3) inBoth) (map (decodedOf demoCands) inBoth)) (pair bothGive bothGive) := refl
+def lawUndecoded : Path (List ModelItem) (undecodedIn newCands oneOfTwo) (itemsOf unknownFails) := refl
+def lawFailsInCalls : Path (Prod (List CallText) (List CallText)) (pair (notInCalls (listed (sites [emptyArg]) (sites [emptyArg, pair "g" ""]))) (notInCalls (listed (sites [emptyArg, pair "g" ""]) (sites [emptyArg])))) (pair noTexts (texts ["g()"])) := refl
+def lawFates : Path (Prod (List ClaimFate) (List ClaimFate)) (pair (map (fun (r : FateRow) => second r) (fatesOf filterClaims mixed)) (map (fun (r : FateRow) => second r) (fatesOf filterFixed mixed))) (pair (fateList [lostFor inConflict, lostFor inConflict, lostFor isRepeated, lostFor saysNothing, staysFate]) (fateList [staysFate, lostFor inConflict, lostFor isRepeated, lostFor saysNothing, staysFate])) := refl
+def lawStaysIsFilter : Path (Prod (List (List Claim)) (List (List Claim))) (pair (map (fun (xs : List Claim) => staysIn (fatesOf filterClaims xs)) samples) (map (fun (xs : List Claim) => staysIn (fatesOf filterFixed xs)) samples)) (pair (map (fun (xs : List Claim) => first (filterClaims xs)) samples) (map (fun (xs : List Claim) => first (filterFixed xs)) samples)) := refl
+def lawReadBack : Path (List Claim) (readClaims (showClaims fiveKinds)) fiveKinds := refl
+def lawAreSame : Path (Prod Bool Bool) (pair (areSame mixed mixed) (areSame mixed fiveKinds)) (pair true false) := refl
+-- The account: the row of the table, then one line for each item that is not decoded, and one for each claim and filter.
+def rowsOf : List FateRow -> List FateRow := fun (xs : List FateRow) => xs
+def oneSample : Claim := claimNeverPanics 3 pd
+def lawFateLines : Path (List AccountLine) (map fateLine (rowsOf [pair oneSample (lostFor saysNothing), pair oneSample (lostFor isRepeated), pair oneSample (lostFor inConflict), pair oneSample staysFate])) (map (fun (t : AccountLine) => "{t}: line 3: {readable (second oneSample)}") (texts ["LOST, it says nothing", "LOST, it repeats an earlier claim", "LOST, it contradicts a different claim on the same call", "KEPT"])) := refl
+def lawAccount : Path (List AccountLine) (accountOf "x" (filtersOf [pair "filter F" filterClaims]) newCands oneOfTwo) (texts ["| x | complete | 2 | 1 | 1 | 1 | 0 |", "items of `fails` that are not in `calls`: none", "NOT DECODED, a text or the line is not in the A3 lists of its kind: {textJoin "" (map (fun (j : ModelItem) => jsonPrint j) (itemsOf unknownFails))}", "filter F: 1 of 1 decoded claims kept", "KEPT: line 1: {readable (second (claimFails 1 emptyArg))}"]) := refl

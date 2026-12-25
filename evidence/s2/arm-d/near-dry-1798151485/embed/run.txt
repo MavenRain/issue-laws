@@ -1,0 +1,2 @@
+exit 0
+["/bin/cat","/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/near-dry-1798151485/fake.json"]

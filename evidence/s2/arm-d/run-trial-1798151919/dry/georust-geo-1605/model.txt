@@ -1,0 +1,91 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+--- EXAMPLE ISSUE 1 ---
+1: dice_pool accepts dice with no sides
+2:
+3: `dice_pool(3, 0)` must return an error: a die with zero sides cannot be rolled. Today it hands back a pool of three such dice and the mistake only shows up later.
+4:
+5: ```rust
+6: let pool = tumblebone::dice_pool(3, 0)?; // no error here
+7: let total = pool.roll(&mut rng); // hangs
+8: ```
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+{"claims":[{"line":3,"kind":"fails","call":"dice_pool(3, 0)"}]}
+--- EXAMPLE ISSUE 2 ---
+1: Panic when marking the bit just past the end
+2:
+3: Hi, and thanks for flagrow! I hit a crash while I was porting a small scheduler to it.
+4:
+5: ```rust
+6: fn main() {
+7:     // first argument: the bit, second argument: how many bits the set has
+8:     let set = flagrow::mark_bit(64, 64);
+9:     dbg!(set.is_ok());
+10: }
+11: ```
+12:
+13: The `dbg!` line is never reached. The output is:
+14:
+15: ```text
+16: thread 'main' panicked at src/row.rs:41:
+17: index out of bounds: the len is 64 but the index is 64
+18: ```
+19:
+20: Bits are numbered from zero, so bit 64 is one too far for this set. The function already has a `Result` in its signature, so I expected `mark_bit(64, 64)` to give an `Err` here, not a panic.
+21:
+22: Seen on the current main branch.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+{"claims":[{"line":20,"kind":"fails","call":"mark_bit(64, 64)"}]}
+--- EXAMPLE ISSUE 3 ---
+1: Divide by zero when the column width is 0
+2:
+3: Version: foldcolumn 1.2.0
+4:
+5: Our terminal pane can shrink to nothing while the user drags the divider. We then pass a width of zero:
+6:
+7: ```rust
+8: let rows = foldcolumn::fold_columns(text, 0);
+9: // attempt to divide by zero
+10: ```
+11:
+12: I do not mind what comes back in that case. An empty list is fine, and so is one long row. What matters to us is that `fold_columns` never panics, whatever text and width it is given.
+13:
+14: For now we check the width before each call.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+{"claims":[{"line":12,"kind":"never_panics","function":"fold_columns"}]}
+=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===
+1: `simplify_vw_idx` drops points when `epsilon` is zero
+2:
+3: ```rust
+4: #![allow(deprecated)]
+5: use geo::{LineString, SimplifyVw, SimplifyVwIdx};
+6:
+7: fn main() {
+8:     let line_string = LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]);
+9:     println!("simplify_vw(0.0):     {:?}", line_string.simplify_vw(0.0));
+10:     println!("simplify_vw_idx(0.0): {:?}", line_string.simplify_vw_idx(0.0));
+11: }
+12: ```
+13:
+14: Output:
+15:
+16: ```
+17: simplify_vw(0.0):     LINESTRING(0.0 0.0,1.0 0.0,2.0 0.0)
+18: simplify_vw_idx(0.0): [0, 2]
+19: ```
+20:
+21: `SimplifyVw`'s docs say "An epsilon less than or equal to zero will return an unaltered version of the geometry", and `simplify_vw_idx` is documented as returning the indices of the points `simplify_vw` retains. It leaves out the middle coordinate that `simplify_vw` keeps; I'd expect `[0, 1, 2]`. Negative epsilons behave the same way, and any positive epsilon agrees with `simplify_vw`.
+22:
+23: Tested on geo 0.33.1 and current main, where both methods are on `SimplifyVw` and the deprecation allow is unnecessary.
+24:
+25: (Another bug found while getting the hegel tests ready)<|im_end|>
+<|im_start|>assistant

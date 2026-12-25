@@ -1,0 +1,2 @@
+exit 0
+["/bin/cat","/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-20261224-033520.json"]

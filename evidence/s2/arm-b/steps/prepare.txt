@@ -1,0 +1,52 @@
+exit 0
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/FROZEN.txt
+[exit 0]
+the frozen files have the frozen hashes
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/FROZEN.txt
+shasum: WARNING: 1 line is improperly formatted
+[exit 0]
+the files of arm B have the frozen hashes, and k = 3
+the laws of the runner of arm B pass
+ron-rs-ron-599: each of the four ranked lists is a subsequence of its A3 list
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/prompt.txt
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/schema.json
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/SHA256.txt
+[ron-rs-ron-599: exit 0]
+georust-geo-1605: each of the four ranked lists is a subsequence of its A3 list
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/prompt.txt
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/schema.json
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/SHA256.txt
+[georust-geo-1605: exit 0]
+image-rs-image-2693: each of the four ranked lists is a subsequence of its A3 list
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/prompt.txt
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/schema.json
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/SHA256.txt
+[image-rs-image-2693: exit 0]
+paupino-rust-decimal-829: each of the four ranked lists is a subsequence of its A3 list
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/prompt.txt
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/schema.json
+the same text is there, not written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/SHA256.txt
+[paupino-rust-decimal-829: exit 0]
+tafia-quick-xml-1074: each of the four ranked lists is a subsequence of its A3 list
+written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/prompt.txt
+written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/schema.json
+written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/SHA256.txt
+[tafia-quick-xml-1074: exit 0]
+georust-wkt-169: each of the four ranked lists is a subsequence of its A3 list
+written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/prompt.txt
+written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/schema.json
+written: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/SHA256.txt
+[georust-wkt-169: exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/SHA256.txt
+[exit 0]
+the saved requests of arm B have the saved hashes

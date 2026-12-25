@@ -1,0 +1,5 @@
+$ cargo r
+
+assertion `left == right` failed
+  left: Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })
+ right: Ok(10)

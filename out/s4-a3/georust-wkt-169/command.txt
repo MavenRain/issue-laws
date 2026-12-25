@@ -1,0 +1,1 @@
+/opt/homebrew/bin/llama-completion -m /Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 -c 8192 -n 900 --temp 0 --seed 1 --device none -no-cnv --no-display-prompt -jf /Users/oobi/Documents/issue-laws-work/out/s4-a3/georust-wkt-169/schema.json -f /Users/oobi/Documents/issue-laws-work/out/s4-a3/georust-wkt-169/prompt.txt

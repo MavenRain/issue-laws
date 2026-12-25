@@ -1,0 +1,229 @@
+exit 0
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/FROZEN.txt
+[exit 0]
+the frozen files have the frozen hashes
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/SHA256.txt
+[exit 0]
+the saved requests of arm B have the saved hashes
+== ron-rs-ron-599
+/opt/homebrew/bin/llama-completion -m /Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 -c 8192 -n 900 --temp 0 --seed 1 --device none -no-cnv --no-display-prompt -jf /Users/oobi/Documents/issue-laws-work/out/s4-b/ron-rs-ron-599/schema.json -f /Users/oobi/Documents/issue-laws-work/out/s4-b/ron-rs-ron-599/prompt.txt
+bytes:
+    1705 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/prompt.txt
+    1283 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/schema.json
+    2988 total
+
+schema: correct JSON, kinds: returns, fails
+== georust-geo-1605
+/opt/homebrew/bin/llama-completion -m /Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 -c 8192 -n 900 --temp 0 --seed 1 --device none -no-cnv --no-display-prompt -jf /Users/oobi/Documents/issue-laws-work/out/s4-b/georust-geo-1605/schema.json -f /Users/oobi/Documents/issue-laws-work/out/s4-b/georust-geo-1605/prompt.txt
+bytes:
+    2049 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/prompt.txt
+    2774 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/schema.json
+    4823 total
+
+schema: correct JSON, kinds: returns, fails, never_panics, same_as, round_trip
+== image-rs-image-2693
+/opt/homebrew/bin/llama-completion -m /Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 -c 8192 -n 900 --temp 0 --seed 1 --device none -no-cnv --no-display-prompt -jf /Users/oobi/Documents/issue-laws-work/out/s4-b/image-rs-image-2693/schema.json -f /Users/oobi/Documents/issue-laws-work/out/s4-b/image-rs-image-2693/prompt.txt
+bytes:
+    1989 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/prompt.txt
+    1343 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/schema.json
+    3332 total
+
+schema: correct JSON, kinds: returns, fails, never_panics, round_trip
+== paupino-rust-decimal-829
+/opt/homebrew/bin/llama-completion -m /Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 -c 8192 -n 900 --temp 0 --seed 1 --device none -no-cnv --no-display-prompt -jf /Users/oobi/Documents/issue-laws-work/out/s4-b/paupino-rust-decimal-829/schema.json -f /Users/oobi/Documents/issue-laws-work/out/s4-b/paupino-rust-decimal-829/prompt.txt
+bytes:
+    2990 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/prompt.txt
+    4892 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/schema.json
+    7882 total
+
+schema: correct JSON, kinds: returns, fails, never_panics, same_as, round_trip
+== tafia-quick-xml-1074
+/opt/homebrew/bin/llama-completion -m /Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 -c 8192 -n 900 --temp 0 --seed 1 --device none -no-cnv --no-display-prompt -jf /Users/oobi/Documents/issue-laws-work/out/s4-b/tafia-quick-xml-1074/schema.json -f /Users/oobi/Documents/issue-laws-work/out/s4-b/tafia-quick-xml-1074/prompt.txt
+bytes:
+    2117 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/prompt.txt
+    2713 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/schema.json
+    4830 total
+
+schema: correct JSON, kinds: returns, fails, never_panics, same_as, round_trip
+== georust-wkt-169
+/opt/homebrew/bin/llama-completion -m /Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 -c 8192 -n 900 --temp 0 --seed 1 --device none -no-cnv --no-display-prompt -jf /Users/oobi/Documents/issue-laws-work/out/s4-b/georust-wkt-169/schema.json -f /Users/oobi/Documents/issue-laws-work/out/s4-b/georust-wkt-169/prompt.txt
+bytes:
+    1796 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/prompt.txt
+    2338 /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/schema.json
+    4134 total
+
+schema: correct JSON, kinds: returns, fails, never_panics, same_as, round_trip
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/FROZEN.txt
+shasum: WARNING: 1 line is improperly formatted
+[exit 0]
+the files of arm B have the frozen hashes, and k = 3
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/SHA256.txt
+[exit 0]
+the saved requests of arm B have the saved hashes
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/SHA256.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/ron-rs-ron-599/prompt.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/schema.json /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/ron-rs-ron-599/schema.json
+[exit 0]
+== /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/ron-rs-ron-599
+exit 0
+start 1798115247, end 1798115247, stdout 1705 bytes
+before:  4:27  1 user, load averages: 4.62 4.82 6.78
+after:   4:27  1 user, load averages: 4.62 4.82 6.78
+
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/SHA256.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-geo-1605/prompt.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/schema.json /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-geo-1605/schema.json
+[exit 0]
+== /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-geo-1605
+exit 0
+start 1798115247, end 1798115247, stdout 2049 bytes
+before:  4:27  1 user, load averages: 4.62 4.82 6.78
+after:   4:27  1 user, load averages: 4.62 4.82 6.78
+
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/SHA256.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/image-rs-image-2693/prompt.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/schema.json /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/image-rs-image-2693/schema.json
+[exit 0]
+== /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/image-rs-image-2693
+exit 0
+start 1798115247, end 1798115247, stdout 1989 bytes
+before:  4:27  1 user, load averages: 4.62 4.82 6.78
+after:   4:27  1 user, load averages: 4.62 4.82 6.78
+
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/SHA256.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/paupino-rust-decimal-829/prompt.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/schema.json /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/paupino-rust-decimal-829/schema.json
+[exit 0]
+== /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/paupino-rust-decimal-829
+exit 0
+start 1798115247, end 1798115248, stdout 2990 bytes
+before:  4:27  1 user, load averages: 4.62 4.82 6.78
+after:   4:27  1 user, load averages: 4.62 4.82 6.78
+
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/SHA256.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/tafia-quick-xml-1074/prompt.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/schema.json /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/tafia-quick-xml-1074/schema.json
+[exit 0]
+== /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/tafia-quick-xml-1074
+exit 0
+start 1798115248, end 1798115248, stdout 2117 bytes
+before:  4:27  1 user, load averages: 4.62 4.82 6.78
+after:   4:27  1 user, load averages: 4.62 4.82 6.78
+
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/SHA256.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-wkt-169/prompt.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/schema.json /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-wkt-169/schema.json
+[exit 0]
+== /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-wkt-169
+exit 0
+start 1798115248, end 1798115248, stdout 1796 bytes
+before:  4:27  1 user, load averages: 4.62 4.82 6.78
+after:   4:27  1 user, load averages: 4.62 4.82 6.78
+
+$ /usr/bin/cmp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/ron-rs-ron-599/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/ron-rs-ron-599/model.json
+[exit 0]
+$ /usr/bin/cmp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-geo-1605/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-geo-1605/model.json
+[exit 0]
+$ /usr/bin/cmp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/image-rs-image-2693/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/image-rs-image-2693/model.json
+[exit 0]
+$ /usr/bin/cmp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/paupino-rust-decimal-829/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/paupino-rust-decimal-829/model.json
+[exit 0]
+$ /usr/bin/cmp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/tafia-quick-xml-1074/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/tafia-quick-xml-1074/model.json
+[exit 0]
+$ /usr/bin/cmp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-wkt-169/prompt.txt /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-wkt-169/model.json
+[exit 0]
+the run code with /bin/cat: 6 runs, model.json is equal to prompt.txt in each one, in /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/FROZEN.txt
+shasum: WARNING: 1 line is improperly formatted
+[exit 0]
+the files of arm B have the frozen hashes, and k = 3
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/SHA256.txt
+[exit 0]
+the saved requests of arm B have the saved hashes
+== ron-rs-ron-599: NOT RUN, no new run directory: mkdir: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/ron-rs-ron-599: File exists
+
+== georust-geo-1605: NOT RUN, no new run directory: mkdir: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-geo-1605: File exists
+
+== image-rs-image-2693: NOT RUN, no new run directory: mkdir: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/image-rs-image-2693: File exists
+
+== paupino-rust-decimal-829: NOT RUN, no new run directory: mkdir: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/paupino-rust-decimal-829: File exists
+
+== tafia-quick-xml-1074: NOT RUN, no new run directory: mkdir: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/tafia-quick-xml-1074: File exists
+
+== georust-wkt-169: NOT RUN, no new run directory: mkdir: /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/georust-wkt-169: File exists
+
+the same run directories again: each one is refused, and no command starts
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/FROZEN.txt
+shasum: WARNING: 1 line is improperly formatted
+[exit 0]
+the files of arm B have the frozen hashes, and k = 3
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/SHA256.txt
+[exit 0]
+the saved requests of arm B have the saved hashes
+not quiet: 4:27  1 user, load averages: 4.62 4.82 6.78
+STOP: the load did not go below the limit of 0 (load times 100), so the model does not start
+$ /bin/test ! -e /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/busy/ron-rs-ron-599
+[exit 0]
+$ /bin/test ! -e /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/busy/georust-geo-1605
+[exit 0]
+$ /bin/test ! -e /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/busy/image-rs-image-2693
+[exit 0]
+$ /bin/test ! -e /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/busy/paupino-rust-decimal-829
+[exit 0]
+$ /bin/test ! -e /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/busy/tafia-quick-xml-1074
+[exit 0]
+$ /bin/test ! -e /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/dry-run-1798115247/busy/georust-wkt-169
+[exit 0]
+a wait without a quiet machine: exit 1, no run directory

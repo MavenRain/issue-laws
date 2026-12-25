@@ -1,0 +1,1 @@
+/bin/cat /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/dry-run-1798156406/tafia-quick-xml-1074/prompt.txt

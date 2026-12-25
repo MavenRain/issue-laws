@@ -1,0 +1,65 @@
+{
+  "issue": "tafia-quick-xml-1074",
+  "sameOld": true,
+  "lists": [
+    {
+      "list": "calls",
+      "old": 7,
+      "oldAll": 7,
+      "a3": 6,
+      "a3All": 6,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "trimmed()"
+      ],
+      "new": []
+    },
+    {
+      "list": "fails",
+      "old": 7,
+      "oldAll": 7,
+      "a3": 6,
+      "a3All": 6,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "trimmed()"
+      ],
+      "new": []
+    },
+    {
+      "list": "values",
+      "old": 13,
+      "oldAll": 13,
+      "a3": 12,
+      "a3All": 12,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "trimmed()"
+      ],
+      "new": []
+    },
+    {
+      "list": "functions",
+      "old": 8,
+      "oldAll": 8,
+      "a3": 12,
+      "a3All": 12,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": [
+        "Text::from",
+        "map_or",
+        "clone",
+        "len_utf8"
+      ]
+    }
+  ]
+}

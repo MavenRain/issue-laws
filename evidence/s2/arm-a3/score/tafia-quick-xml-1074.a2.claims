@@ -1,0 +1,1 @@
+1␟never_panics␟Text::from␞3␟fails␟Text::from("café").trimmed␟␞18␟same_as␟Text::new␟Text::from␞30␟same_as␟Text::from␟Text::new␞

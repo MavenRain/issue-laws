@@ -1,0 +1,12 @@
+#[test]
+fn to_f32_is_correctly_rounded() {
+    for s in [
+        "16777217.000000001",
+        "-16777217.000000001",
+        "33554434.000000001",
+        "1.0000000596046447753906250001",
+    ] {
+        let d = Decimal::from_str(s).unwrap();
+        assert_eq!(d.to_f32(), Some(s.parse::<f32>().unwrap()), "{s}");
+    }
+}

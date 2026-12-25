@@ -1,0 +1,5 @@
+{"fails": ["w.to_string()","wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\")","wkt::Wkt::<f64>::from_str(\"POINT(1 2))\")","wkt::Wkt::<f64>::from_str(\"POINT(1 2) foo\")","wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap().to_string()"],
+"calls": ["wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap()","wkt::Wkt::<f64>::from_str(\"POINT(1 2))\").unwrap()","wkt::Wkt::<f64>::from_str(\"POINT(1 2) foo\").unwrap()","wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\")","wkt::Wkt::<f64>::from_str(\"POINT(1 2))\")","wkt::Wkt::<f64>::from_str(\"POINT(1 2) foo\")","wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap().to_string()"],
+"values": ["wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap()","w.to_string()","\"POINT(1 2)\"","wkt::Wkt::<f64>::from_str(\"POINT(1 2))\").unwrap()","wkt::Wkt::<f64>::from_str(\"POINT(1 2) foo\").unwrap()","wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\").unwrap().to_string()"],
+"functions": ["Wkt::from_tokens","visit_wkt","wkt::Wkt::from_str","to_string"],
+"lines": 11}

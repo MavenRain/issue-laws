@@ -1,0 +1,13 @@
+  fails.call: A 7, A3 6, only in A 1, only in A3 0
+  fails.line: A 25, A3 25, only in A 0, only in A3 0
+  never_panics.function: A 8, A3 12, only in A 0, only in A3 4
+  never_panics.line: A 25, A3 25, only in A 0, only in A3 0
+  returns.call: A 7, A3 6, only in A 1, only in A3 0
+  returns.line: A 25, A3 25, only in A 0, only in A3 0
+  returns.value: A 13, A3 12, only in A 1, only in A3 0
+  round_trip.first: A 8, A3 12, only in A 0, only in A3 4
+  round_trip.line: A 25, A3 25, only in A 0, only in A3 0
+  round_trip.then: A 8, A3 12, only in A 0, only in A3 4
+  same_as.function: A 8, A3 12, only in A 0, only in A3 4
+  same_as.line: A 25, A3 25, only in A 0, only in A3 0
+  same_as.other: A 8, A3 12, only in A 0, only in A3 4

@@ -1,0 +1,106 @@
+-- issue-laws S4, arm D: the test of the runner. No model.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (texts, noTexts, has)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc, withLong)
+import "/Users/oobi/Documents/issue-laws-work/s4-guard.lang" (DevIssue)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told, mustPass)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (isZero, shownNat)
+import "/Users/oobi/Documents/issue-laws-work/s4-e-run.lang" (seconds)
+import "/Users/oobi/Documents/issue-laws-work/s4-c-run.lang" (withPlan, absent)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (reading)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath, Folder, promptPart, sumsPart, schemaPart, requestFile)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-run.lang" (good, namesOf, frozenOk)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-set-rules.lang" (Example, byteCount)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-set-check.lang" (loaded, examplesDir)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang" (ExampleName, OrderList, OrderText, ScoredName, Scores, noScores, NearFault, ShotNames, ShotExamples, PromptFault, Prompt, orderOf, nearest, promptD, withoutBlock)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-near-rules.lang" (nearFileIn, shownScores)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-run-rules.lang" (armD, examplesD, orderFileD, RunSetup, setupOf, requestIn, shotsFile, FrozenText, SumsText, ShotsText)
+import "s4-e-session.lang" (temporary)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-run.lang" (withOrder, withShots, freezeIn, preparedIn, prepareIn, sizesOk, quietNow, refuses, rehearsal, dryIn, compareIn)
+
+def shown : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => withLong c (fun (code : Nat) (out err : Text) => told "$ {textJoin " " c}\n{textSlice out 0 3000}{textSlice err 0 600}[exit {shownNat code}]" next)
+
+-- 1. Each law alone: the header of the laws file and one law. The record has one line of JSON for each law.
+def lawPart : Folder -> Text -> (List Text -> Script ExitCode) -> List Text -> Script ExitCode := fun (d : Folder) (p : Text) (rest : List Text -> Script ExitCode) (done : List Text) => withLong (command ["/bin/cat", "{d}/part-aa", "{d}/{p}"]) (fun (_ : Nat) (t _ : Text) => save "{d}/{p}.lang" t (withLong (command [langc, "check", "--json", "{d}/{p}.lang"]) (fun (code : Nat) (out _ : Text) => told "{p}: exit {shownNat code}: {textSlice out 0 330}" (rest (listAppend done (cons (textTrim out) noTexts))))))
+def aloneIn : FilePath -> Folder -> Script ExitCode := fun (record : FilePath) (d : Folder) => absent d (makeDir d (mustPass (command ["/usr/bin/split", "-p", "^-- LAW ", "{work}/s4-d-run-laws.lang", "{d}/part-"]) (withLong (command ["/bin/ls", d]) (fun (_ : Nat) (names _ : Text) => fold (lawPart d) (fun (done : List Text) => save record "{textJoin "\n" done}\n" (told "{shownNat (listLen done)} laws in {record}" good)) (filter (fun (p : Text) => boolNot (textEq p "part-aa")) (textLines names)) noTexts))))
+def alone : Entry := entryOf 1000000000 0 (seconds (fun (stamp : Text) => aloneIn "{armD}/run-laws-{stamp}/record.json" "{armD}/run-laws-{stamp}")) onInt
+
+-- 2. A look at the faults of `nearest` and `promptD`: which arm belongs to which fault.
+def scoreList : List ScoredName -> Scores := fun (xs : List ScoredName) => xs
+def madeOrder : OrderList := texts ["e-1", "e-2", "e-3", "e-4", "e-5", "e-6", "e-7", "e-8", "e-9", "e-10", "e-11", "e-12"]
+def madeScores : Scores := scoreList [pair "e-1" 1, pair "e-2" 800, pair "e-3" 3, pair "e-4" 4, pair "e-5" 900, pair "e-6" 6, pair "e-7" 7, pair "e-8" 8, pair "e-9" 700, pair "e-10" 10, pair "e-11" 11, pair "e-12" 12]
+def without : Text -> Scores -> Scores := fun (n : Text) (xs : Scores) => filter (fun (r : ScoredName) => boolNot (textEq (first r) n)) xs
+def renamed : Text -> Text -> Scores -> Scores := fun (a b : Text) (xs : Scores) => map (fun (r : ScoredName) => boolIf (textEq (first r) a) (pair b (second r)) r) xs
+def rescored : Text -> Int -> Scores -> Scores := fun (a : Text) (k : Int) (xs : Scores) => map (fun (r : ScoredName) => boolIf (textEq (first r) a) (pair a k) r) xs
+def nearText : OrderList -> Scores -> Text := fun (o : OrderList) (xs : Scores) => either (fun (f : NearFault) => either (fun (_ : Unit) => "fault arm 1") (fun (g : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "fault arm 2") (fun (h : Sum Unit Unit) => either (fun (_ : Unit) => "fault arm 3") (fun (_ : Unit) => "fault arm 4") h) g) f) (fun (n : ShotNames) => "{first n} {first (second n)} {second (second n)}") (nearest o xs)
+def nearLook : Text := textJoin "\n" (texts ["good: {nearText madeOrder madeScores}", "no scores: {nearText madeOrder (scoreList [])}", "one name missing: {nearText madeOrder (without "e-1" madeScores)}", "unknown name in place of one: {nearText madeOrder (renamed "e-1" "zz" madeScores)}", "a name two times in place of one: {nearText madeOrder (renamed "e-1" "e-2" madeScores)}", "one more, unknown: {nearText madeOrder (cons (pair "zz" 5) madeScores)}", "one more, two times: {nearText madeOrder (cons (pair "e-2" 5) madeScores)}", "equal scores for the first place: {nearText madeOrder (rescored "e-2" 900 madeScores)}", "equal scores for the third place: {nearText madeOrder (rescored "e-1" 700 madeScores)}", "another order of lines: {nearText madeOrder (listAppend (without "e-1" madeScores) (scoreList [pair "e-1" 1]))}", "two names: {nearText (texts ["e-1", "e-2"]) (scoreList [pair "e-1" 1, pair "e-2" 2])}", "three names: {nearText (texts ["e-1", "e-2", "e-3"]) (scoreList [pair "e-1" 1, pair "e-2" 2, pair "e-3" 3])}", "negative: {nearText madeOrder (rescored "e-9" (intNeg 700) madeScores)}"])
+def shotsOf : Example -> Example -> Example -> Option ShotExamples := fun (c b a : Example) => some (pair c (pair b a))
+def threeOf : List Example -> Int -> Option ShotExamples := fun (es : List Example) (_ : Int) => bind (listGet es 0) (fun (c : Example) => bind (listGet es 1) (fun (b : Example) => bind (listGet es 2) (fun (a : Example) => shotsOf c b a)))
+def withTexts : Text -> Text -> ShotExamples -> ShotExamples := fun (issue answer : Text) (s : ShotExamples) => pair (pair (first (first s)) (pair issue answer)) (second s)
+def promptText : Prompt -> ShotExamples -> Text := fun (a3 : Prompt) (s : ShotExamples) => either (fun (f : PromptFault) => either (fun (_ : Unit) => "fault arm 1") (fun (g : Sum Unit Unit) => either (fun (_ : Unit) => "fault arm 2") (fun (_ : Unit) => "fault arm 3") g) f) (fun (p : Prompt) => "{intToText (byteCount a3)} to {intToText (byteCount p)} bytes, without block: {option "none" (fun (q : Prompt) => boolIf (textEq q a3) "equal" "different") (withoutBlock p)}") (promptD a3 s)
+def dOf : Prompt -> ShotExamples -> Prompt := fun (a3 : Prompt) (s : ShotExamples) => either (fun (_ : PromptFault) => "") (fun (p : Prompt) => p) (promptD a3 s)
+def promptLook : Prompt -> ShotExamples -> Text := fun (a3 : Prompt) (s : ShotExamples) => textJoin "\n" (texts ["good: {promptText a3 s}", "empty prompt: {promptText "" s}", "a prompt that has a block: {promptText (dOf a3 s) s}", "the prompt two times: {promptText "{a3}{a3}" s}", "issue empty: {promptText a3 (withTexts "" (second (second (first s))) s)}", "answer empty: {promptText a3 (withTexts (first (second (first s))) "" s)}", "issue has the full prompt: {promptText a3 (withTexts a3 (second (second (first s))) s)}", "issue has a full block: {promptText a3 (withTexts (dOf a3 s) (second (second (first s))) s)}", "answer is not JSON: {promptText a3 (withTexts "x" "x" s)}", "one example two times: {promptText a3 (pair (first s) (pair (first s) (first s)))}", "block taken from A3: {option "none" (fun (_ : Prompt) => "some") (withoutBlock a3)}"])
+def fileSizes : Folder -> OrderList -> List FilePath := fun (d : Folder) (o : OrderList) => fold (fun (n : Text) (rest : List FilePath) => cons "{d}/{n}/issue.md" (cons "{d}/{n}/answer.json" rest)) noTexts o
+def look : Entry := entryOf 1000000000 0 (told nearLook (shown (command ["/bin/ls", "-l", "{work}/s4-d-near-rules.lang", "{work}/s4-d-near.lang"]) (shown (command [langc, "check", "--json", "{work}/s4-d-run-rules.lang"]) (shown (command [langc, "check", "--json", "{work}/s4-d-run-laws.lang"]) (shown (command [langc, "check", "--json", "{work}/s4-d-run.lang"]) (withPlan (fun (xs : List DevIssue) => shown (listAppend (command ["/usr/bin/wc", "-c"]) (map (fun (n : IssueName) => requestFile n promptPart) (namesOf xs))) (reading "{examplesDir}/ORDER.txt" (fun (t : OrderText) => option (failed "orderOf refused") (fun (o : OrderList) => shown (listAppend (command ["/usr/bin/wc", "-c"]) (fileSizes examplesDir o)) (loaded examplesDir o (fun (es : List Example) => option (failed "no issue") (fun (n : IssueName) => reading (requestFile n promptPart) (fun (a3 : Prompt) => option (failed "no examples") (fun (s : ShotExamples) => told (promptLook a3 s) good) (threeOf es 0))) (listGet (namesOf xs) 0)))) (orderOf t)))))))))) onInt
+
+-- 3. trial: the functions of the real entries with made-up scores, in a new directory. It writes to no other directory.
+-- For issue number j, k is 2(j-1). The example at position p has the score p, or 100+p if p is k+1, k+2 or k+3. Thus issue 1 gets the first 3 names of ORDER.txt and issue 6 the last 3.
+def Position : Type 0 := Int
+def madeScore : Position -> Position -> Int := fun (k p : Position) => boolIf (boolAnd (intLt k p) (intLt p (intAdd k 4))) (intAdd 100 p) p
+def madeFor : Position -> OrderList -> Scores := fun (k : Position) (o : OrderList) => fold (fun (n : ExampleName) (rest : Position -> Scores) (p : Position) => cons (pair n (madeScore k p)) (rest (intAdd p 1))) (fun (_ : Position) => noScores) o 1
+def scoresSaved : Folder -> OrderList -> List IssueName -> Script ExitCode -> Script ExitCode := fun (dir : Folder) (o : OrderList) (ns : List IssueName) (next : Script ExitCode) => makeDir dir (fold (fun (n : IssueName) (rest : Position -> Script ExitCode) (k : Position) => save (nearFileIn dir n) (shownScores (madeFor k o)) (rest (intAdd k 2))) (fun (_ : Position) => next) ns 0)
+def trialSetup : Folder -> RunSetup := fun (t : Folder) => setupOf "{t}/FROZEN.txt" "{t}/near" "{t}/requests" "{t}/runs"
+
+-- A step that must end with exit 0, and a step that must stop with an error.
+def mustEnd : Text -> Script ExitCode -> Script ExitCode -> Script ExitCode := fun (name : Text) (step next : Script ExitCode) => scriptBind ExitCode ExitCode step (fun (code : ExitCode) => boolIf (isZero (exitCodeNat code)) (told "TRIAL {name}: exit 0" next) (failed "TRIAL {name}: exit {shownNat (exitCodeNat code)}, but 0 is necessary"))
+def mustStop : Text -> Script ExitCode -> Script ExitCode -> Script ExitCode := fun (name : Text) (step next : Script ExitCode) => scriptBind ExitCode ExitCode step (fun (code : ExitCode) => boolIf (isZero (exitCodeNat code)) (failed "TRIAL {name}: exit 0, but a stop is necessary") (told "TRIAL {name}: stopped with exit {shownNat (exitCodeNat code)}" next))
+
+-- An independent look at the order from far to near: head or tail of ORDER.txt against shots.txt.
+def sameShots : FilePath -> Folder -> IssueName -> Script ExitCode -> Script ExitCode := fun (tool : FilePath) (t : Folder) (n : IssueName) (next : Script ExitCode) => withLong (command [tool, "-n", "3", orderFileD]) (fun (_ : Nat) (out _ : Text) => reading (shotsFile "{t}/requests" n) (fun (names : ShotsText) => boolIf (textEq out names) (told "TRIAL {tool} -n 3 ORDER.txt is equal to shots.txt of {n}" next) (failed "TRIAL {tool} -n 3 ORDER.txt is not equal to shots.txt of {n}")))
+-- A prompt that is too large stops `dryIn` before the rehearsal. Then the rehearsal is run alone, and the stop is shown.
+def dryStep : Folder -> List DevIssue -> Script ExitCode -> Script ExitCode := fun (t : Folder) (xs : List DevIssue) (next : Script ExitCode) => scriptBind ExitCode ExitCode (sizesOk "{t}/requests" xs good) (fun (code : ExitCode) => boolIf (isZero (exitCodeNat code)) (mustEnd "dry" (dryIn (trialSetup t) "{t}/dry" xs) next) (mustStop "dry with a prompt that is too large" (dryIn (trialSetup t) "{t}/dry" xs) (absent "{t}/dry" (mustEnd "the rehearsal without the size rule" (rehearsal (trialSetup t) "{t}/rehearsal" xs) next))))
+-- The file names stay the same and one hash is different, thus only the check of the hashes can stop the run code.
+def zeroHash : Text := "0000000000000000000000000000000000000000000000000000000000000000"
+def wrongHash : FilePath -> FrozenText -> FrozenText := fun (p : FilePath) (t : FrozenText) => textJoin "" (map (fun (l : Text) => boolIf (has l "  {p}") "{zeroHash}  {p}\n" "{l}\n") (textLines t))
+def wrongHashStep : Folder -> List DevIssue -> ExampleName -> Script ExitCode -> Script ExitCode := fun (t : Folder) (xs : List DevIssue) (e : ExampleName) (next : Script ExitCode) => reading "{t}/FROZEN.txt" (fun (f : FrozenText) => boolIf (textEq f (wrongHash "{examplesD}/{e}/answer.json" f)) (failed "TRIAL the wrong hash was not written") (save "{t}/FROZEN-wrong.txt" (wrongHash "{examplesD}/{e}/answer.json" f) (refuses "TRIAL a changed example hash" quietNow (setupOf "{t}/FROZEN-wrong.txt" "{t}/near" "{t}/requests" "{t}/runs-wrong-hash") xs next)))
+-- Damage one row only. The other files and the examples setting stay in the fixture.
+def malformedDigest : FilePath -> FrozenText -> FrozenText := fun (p : FilePath) (t : FrozenText) =>
+  textJoin "" (map (fun (l : Text) => boolIf (textEndsWith "  {p}" l) "bad  {p}\n" "{l}\n") (textLines t))
+def withoutPromptHash : FilePath -> SumsText -> SumsText := fun (p : FilePath) (t : SumsText) =>
+  textJoin "" (map (fun (l : Text) => boolIf (textEndsWith "  {p}" l) "" "{l}\n") (textLines t))
+def lawBrokenLists : Path (Prod FrozenText SumsText)
+  (pair (malformedDigest "/a" "11  /a\n22  /aa\nexamples = 3\n")
+    (withoutPromptHash "/p" "11  /p\n22  /s\n33  /f\n"))
+  (pair "bad  /a\n22  /aa\nexamples = 3\n" "22  /s\n33  /f\n") := refl
+-- The changed request is the one of the last issue, thus the check must be before the first start.
+def changedSetup : Folder -> RunSetup := fun (t : Folder) => setupOf "{t}/FROZEN.txt" "{t}/near" "{t}/requests-changed" "{t}/runs-changed-request"
+def partialStep : Folder -> List DevIssue -> IssueName -> Script ExitCode -> Script ExitCode :=
+  fun (t : Folder) (xs : List DevIssue) (n : IssueName) (next : Script ExitCode) =>
+    reading (requestIn "{t}/requests-changed" n sumsPart) (fun (sums : SumsText) =>
+      save (requestIn "{t}/requests-changed" n sumsPart)
+        (withoutPromptHash (requestIn "{t}/requests-changed" n promptPart) sums)
+        (refuses "TRIAL missing prompt hash" quietNow (changedSetup t) xs next))
+def changedStep : Folder -> List DevIssue -> OrderList -> IssueName -> Script ExitCode -> Script ExitCode :=
+  fun (t : Folder) (xs : List DevIssue) (o : OrderList) (n : IssueName) (next : Script ExitCode) =>
+    mustEnd "a second set of requests" (preparedIn (changedSetup t) o xs)
+      (reading (requestIn "{t}/requests-changed" n promptPart) (fun (p : Prompt) =>
+        save (requestIn "{t}/requests-changed" n promptPart) "{p}x"
+          (refuses "TRIAL a changed request" quietNow (changedSetup t) xs (partialStep t xs n next))))
+def malformedStep : Folder -> List DevIssue -> ExampleName -> Script ExitCode -> Script ExitCode :=
+  fun (t : Folder) (xs : List DevIssue) (e : ExampleName) (next : Script ExitCode) =>
+    reading "{t}/FROZEN.txt" (fun (f : FrozenText) =>
+      save "{t}/FROZEN-bad.txt" (malformedDigest "{examplesD}/{e}/answer.json" f)
+        (refuses "TRIAL malformed digest" quietNow
+          (setupOf "{t}/FROZEN-bad.txt" "{t}/near" "{t}/requests" "{t}/runs-bad-digest") xs next))
+def shortStep : Folder -> OrderList -> IssueName -> ExampleName -> Script ExitCode -> Script ExitCode := fun (t : Folder) (o : OrderList) (n : IssueName) (e : ExampleName) (next : Script ExitCode) => makeDir "{t}/near-short" (save (nearFileIn "{t}/near-short" n) (shownScores (without e (madeFor 0 o))) (mustStop "a score file without one example" (withShots (setupOf "{t}/FROZEN.txt" "{t}/near-short" "{t}/requests" "{t}/runs") o n (fun (_ : ShotNames) => good)) next))
+def trialSteps : Folder -> List DevIssue -> OrderList -> IssueName -> IssueName -> ExampleName -> Script ExitCode :=
+  fun (t : Folder) (xs : List DevIssue) (o : OrderList) (firstIssue lastIssue : IssueName) (e : ExampleName) =>
+    mustEnd "freeze" (freezeIn (trialSetup t) xs) (mustStop "a second freeze" (freezeIn (trialSetup t) xs)
+      (mustEnd "prepare" (prepareIn (trialSetup t) xs)
+        (sameShots "/usr/bin/head" t firstIssue (sameShots "/usr/bin/tail" t lastIssue
+          (mustEnd "compare" (compareIn (trialSetup t) "{t}/compare" xs)
+            (wrongHashStep t xs e (malformedStep t xs e (changedStep t xs o lastIssue (shortStep t o lastIssue e
+              (dryStep t xs (told "TRIAL all steps are complete, in {t}" good)))))))))))
+def trialIn : Folder -> List DevIssue -> Script ExitCode := fun (t : Folder) (xs : List DevIssue) => absent t (withOrder (fun (o : OrderList) => option (failed "TRIAL no first issue") (fun (firstIssue : IssueName) => option (failed "TRIAL no sixth issue") (fun (lastIssue : IssueName) => option (failed "TRIAL no example") (fun (e : ExampleName) => scoresSaved "{t}/near" o (namesOf xs) (trialSteps t xs o firstIssue lastIssue e)) (listGet o 0)) (listGet (namesOf xs) 5)) (listGet (namesOf xs) 0)))
+def trial : Entry := entryOf 1000000000 0
+  (frozenOk (withPlan (fun (xs : List DevIssue) => temporary (fun (dir : Folder) => trialIn "{dir}/trial" xs)))) onInt

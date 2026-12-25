@@ -1,0 +1,96 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+--- EXAMPLE ISSUE 1 ---
+1: Furlongs to rods and back loses one
+2:
+3: ```rust
+4: use oldmeasure::{furlongs_to_rods, rods_to_furlongs};
+5:
+6: let rods = furlongs_to_rods(3);
+7: let back = rods_to_furlongs(rods);
+8: // back is 2, I started with 3
+9: ```
+10:
+11: A furlong is 40 rods and both functions work on integers, so nothing can get lost on the way out. Whatever number of furlongs I start with, `furlongs_to_rods` followed by `rods_to_furlongs` should give me that number back.
+12:
+13: I ask this for one direction only. A length of 50 rods is not a whole number of furlongs, so the reverse trip has to round.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+{"claims":[{"line":11,"kind":"round_trip","first":"furlongs_to_rods","then":"rods_to_furlongs"}]}
+--- EXAMPLE ISSUE 2 ---
+1: Green channel is damaged by packing
+2:
+3: I use swatchbox for the palette of a small LED panel. A colour there is three channels of five bits each, packed in one `u16`.
+4:
+5: Any colour that goes through `pack_rgb5` and then `unpack_rgb5` should come back unchanged. Red and blue survive, but green does not once it is above 15:
+6:
+7: ```rust
+8: let word = pack_rgb5((4, 20, 9));
+9: let (r, g, b) = unpack_rgb5(word);
+10: // g is 4 now
+11: ```
+12:
+13: My guess: the mask for the middle channel is `0x0f` and should be `0x1f`. I have not tried a fix yet.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+{"claims":[{"line":5,"kind":"round_trip","first":"pack_rgb5","then":"unpack_rgb5"}]}
+--- EXAMPLE ISSUE 3 ---
+1: Feature request: async support
+2:
+3: Would you consider an async version of the limiter? At the moment `Bucket::take` blocks the thread until a drip is available. That is fine in a command line tool, but not inside a tokio task.
+4:
+5: Something like this would be enough for us:
+6:
+7: ```rust
+8: let bucket = dripbucket::Bucket::new(20);
+9: bucket.take_async().await;
+10: ```
+11:
+12: It could sit behind a cargo feature named `async`, so that nobody else pays for the extra dependency.
+13:
+14: I am happy to work on a PR. Do you have a runtime in mind, or do you prefer to stay neutral?
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+{"claims":[]}
+=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===
+1: de::Text::trimmed() panics when the text ends with a multi-byte UTF-8 character
+2:
+3: `quick_xml::de::Text::trimmed()` panics whenever the last
+4: non-whitespace character is multi-byte:
+5:
+6: ```rust
+7: use quick_xml::de::Text;
+8:
+9: fn main() {
+10:     println!("{:?}", Text::from("café").trimmed());
+11:     // panics: end byte index 4 is not a char boundary;
+12:     // it is inside 'é' (bytes 3..5 of string)
+13: }
+14: ```
+15:
+16: `"日本語"` and `"🦀"` panic the same way. ASCII endings work.
+17:
+18: The cause is in `Text::new` (src/de/mod.rs): the end of the
+19: trimmed range is computed as
+20:
+21: ```rust
+22: let end = text.rfind(is_non_whitespace).map_or(0, |i| i + 1);
+23: ```
+24:
+25: `str::rfind` returns the *starting* byte index of the last matching
+26: char, so `i + 1` is the char's end only for ASCII. For a multi-byte
+27: char it lands inside the char, and `trimmed()` then slices
+28: `&text[self.content.clone()]` at a non-boundary index.
+29:
+30: Would you accept a fix that computes the end as
+31: `i + c.len_utf8()` (using `char_indices` or `rfind` on a pattern
+32: that yields the char)? Happy to send a PR with tests and a
+33: changelog entry if that direction sounds right.
+34:<|im_end|>
+<|im_start|>assistant

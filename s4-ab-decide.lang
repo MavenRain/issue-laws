@@ -1,0 +1,213 @@
+-- issue-laws S4, scores of A3, arm B and arm D: the parent. No model run and no build of a crate.
+-- Entries: decide ARM [NAME|all [SITE]] (one child for each issue, or only for NAME), score (SCORE.md of A3 and B from the records), score d [SITE] (SCORE.md of D, with the rows of A3), controls.
+-- A3 and B: an issue with no model.json is "not run": no directory is made for it. With NAME, the reports of the other issues do not change.
+-- D: an issue with no model.json or no run.txt is a stop before a file is written. An answer that is not complete, or a run at its time limit, is a result with 0 claims.
+-- SITE is the directory above `out` and `evidence/s2`. With no SITE, it is the real one. The logs of D are in its score directory.
+-- verifyD [SITE] performs the same checks as score d without writing a report.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (command, makeDir, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, withLong, langc)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-guard.lang" (DevIssue)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (isZero, shownNat)
+import "/Users/oobi/Documents/issue-laws-work/s4-c-gate.lang" (Continue, withPlan, sameFile)
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (texts, argText)
+import "s4-ab-arm.lang" (Line, noLine, linesIn, ScoredArm, armA3, armB, armD, byArm, armsOf, armOf, armName, SiteRoot, ScoreDir, siteArgument, runsIn, scoresIn, runsOf, scoresOf, isVerdictNumber, AccountText, rowsIn, detailsIn, lastLines, RunText, runEndOf, isScorable, isLack)
+import "s4-ab-manifest.lang" (Manifest, checkedScan, covers, sameRecords, Selection, pendingDecision, pendingWith, mayResume, resumable)
+import "s4-e-session.lang" (readText, save)
+import "s4-ab-d.lang" (beforeDecision)
+
+def logs : Text := "{work}/evidence/s2/ab-score"
+def inputSums : Text := "{logs}/INPUTS-SHA256.txt"
+def good : Script ExitCode := ended (exitCodeOf 0)
+def bothArms : List ScoredArm := armsOf [armA3, armB]
+def IssueName : Type 0 := Text
+def logsIn : SiteRoot -> ScoredArm -> ScoreDir := fun (s : SiteRoot) => byArm ScoreDir "{s}/evidence/s2/ab-score" "{s}/evidence/s2/ab-score" (scoresIn s armD)
+def sumsIn : SiteRoot -> ScoredArm -> Text := fun (s : SiteRoot) (a : ScoredArm) => "{logsIn s a}/INPUTS-SHA256.txt"
+def ManifestPath : Type 0 := Text
+def decisionPath : SiteRoot -> ManifestPath := fun (s : SiteRoot) => "{scoresIn s armD}/DECISION-SHA256.txt"
+def decisionFiles : SiteRoot -> List ManifestPath := fun (s : SiteRoot) =>
+  texts [sumsIn s armD, "{scoresIn s armD}/SHA256.txt"]
+def lawBoundFiles : Path (Prod ManifestPath (List ManifestPath))
+  (pair (decisionPath "/s") (decisionFiles "/s"))
+  (pair "/s/evidence/s2/arm-d/score/DECISION-SHA256.txt"
+    (texts ["/s/evidence/s2/arm-d/score/INPUTS-SHA256.txt", "/s/evidence/s2/arm-d/score/SHA256.txt"])) := refl
+
+-- 1. decide. Before the first score, the hashes of the saved inputs are recorded once. `controls` checks them.
+-- For D, each later call compares the inputs with the recorded hashes: a new run is added, and a changed or lost input is a stop.
+def HashLines : Type 0 := Text
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+def isKeptIn : HashLines -> HashLines -> Bool := fun (old current : HashLines) => boolOr (textEq old "") (covers old current)
+def lawKeptIn : Path (List Bool) (flags [isKeptIn "a\nb\n" "b\nc\na\n", isKeptIn "" "a\n", isKeptIn "a\nb\n" "a\n", isKeptIn "a\n" ""]) (flags [true, true, false, false]) := refl
+def lawSavedInputs : Path (List Bool) (flags [isKeptIn "a\na\n" "a\nb\n", isKeptIn "b\n" "b\nb\n", isKeptIn "a" "a\n", isKeptIn "a\n" "a\nb"]) (flags [false, false, false, false]) := refl
+def ManifestStep : Type 0 := Manifest -> Script ExitCode
+def digests : Bool -> List Text -> ManifestStep -> Script ExitCode := fun (done : Bool) (files : List Text) (k : ManifestStep) =>
+  withLong (listAppend (command ["/usr/bin/shasum", "-a", "256"]) files)
+    (fun (code : Nat) (out err : Text) =>
+      option (failed "STOP: incomplete hashes, exit {shownNat code}: {err}") k (checkedScan done code out))
+def scan : Bool -> List Text -> ManifestStep -> Script ExitCode := fun (done : Bool) (args : List Text) (k : ManifestStep) =>
+  withLong (listAppend (command ["fd", "--type", "f", "--hidden", "--no-ignore", "--absolute-path", "--full-path", "--show-errors", "-j", "1"]) args)
+    (fun (status : Nat) (files problem : Text) =>
+      boolIf (boolAnd (textEq problem "") (boolAnd (isZero status) (boolNot (textEq (textTrim files) ""))))
+        (digests done (textLines files) k)
+        (failed "STOP: file listing failed or empty: {textJoin " " args}: {problem}"))
+def oldInputs : Text := "/s4-(a3|b)/[^/]+/(model[.]json|prompt[.]txt|schema[.]json)$"
+def dInputs : Text := "/s4-d/[^/]+/(model[.]json|prompt[.]txt|schema[.]json|run[.]txt|command[.]txt|model[.](hex[.]|stderr[.])?txt|load[.]txt)$"
+def inputsFound : SiteRoot -> ScoredArm -> ManifestStep -> Script ExitCode := fun (s : SiteRoot) (a : ScoredArm) =>
+  scan true (texts ["--max-depth", "3", byArm Text oldInputs oldInputs dInputs a, "{s}/out"])
+def outputsFound : SiteRoot -> ScoredArm -> Bool -> ManifestStep -> Script ExitCode := fun (s : SiteRoot) (a : ScoredArm) (done : Bool) =>
+  scan done (texts ["(/a2?/[^/]+|[.](account|gate)[.]txt|[.]claims)$", runsIn s a, scoresIn s a])
+def recordedInputs : SiteRoot -> ScoredArm -> Script ExitCode -> ManifestStep := fun (s : SiteRoot) (a : ScoredArm) (next : Script ExitCode) (out : Manifest) =>
+  save (sumsIn s a) out (told "{shownNat (listLen (textLines out))} hashes of inputs saved" next)
+def freshInputs : SiteRoot -> ScoredArm -> Script ExitCode -> Script ExitCode := fun (s : SiteRoot) (a : ScoredArm) (next : Script ExitCode) =>
+  inputsFound s a (recordedInputs s a next)
+def requireRecords : Text -> Manifest -> Script ExitCode -> Script ExitCode := fun (p : Text) (current : Manifest) (next : Script ExitCode) =>
+  readText p (fun (saved : Manifest) => boolIf (sameRecords saved current) next (failed "STOP: missing, added or changed records in {p}"))
+-- The input and output manifests form one successful decision. A pending record
+-- survives a failed child and prevents an unrelated issue from certifying its files.
+def verifiedDecision : SiteRoot -> Script ExitCode -> Script ExitCode := fun (s : SiteRoot) (next : Script ExitCode) =>
+  digests true (decisionFiles s) (fun (current : Manifest) => requireRecords (decisionPath s) current next)
+-- A single issue may be retried after it changed its own outputs. Preserve the
+-- hashes of the other issues until the new decision is ready to publish.
+def previousD : SiteRoot -> Selection -> ManifestStep -> Script ExitCode :=
+  fun (s : SiteRoot) (name : Selection) (k : ManifestStep) =>
+    readText (decisionPath s) (fun (prior : Manifest) =>
+      boolIf (resumable name prior) (k (boolIf (textEq name "all") (pendingDecision name) prior))
+        (verifiedDecision s (boolIf (textEq name "all") (k (pendingDecision name))
+          (outputsFound s armD true (fun (out : Manifest) =>
+            requireRecords "{scoresIn s armD}/SHA256.txt" out (k (pendingWith name out)))))))
+def beginD : SiteRoot -> Script ExitCode -> Manifest -> ManifestStep :=
+  fun (s : SiteRoot) (next : Script ExitCode) (current pending : Manifest) =>
+    save (decisionPath s) pending (recordedInputs s armD next current)
+def retainedD : SiteRoot -> Selection -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (name : Selection) (next : Script ExitCode) =>
+    readText (sumsIn s armD) (fun (old : Manifest) => inputsFound s armD (fun (current : Manifest) =>
+      boolIf (boolAnd (boolNot (textEq old "")) (isKeptIn old current))
+        (previousD s name (beginD s next current))
+        (failed "STOP: a saved arm D input changed or disappeared")))
+def missingInputs : Script ExitCode := failed "STOP: missing input manifest for an existing score"
+def firstMarker : SiteRoot -> Selection -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (name : Selection) (next : Script ExitCode) =>
+    withLong (command ["/bin/test", "-e", decisionPath s]) (fun (code : Nat) (_ _ : Text) =>
+      boolIf (isZero code)
+        (readText (decisionPath s) (fun (prior : Manifest) => boolIf (mayResume name prior) next missingInputs))
+        (boolIf (intEq (natToInt code) 1) next missingInputs))
+def initialD : SiteRoot -> Selection -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (name : Selection) (next : Script ExitCode) =>
+    withLong (command ["/bin/test", "!", "-e", "{scoresIn s armD}/SHA256.txt"])
+      (fun (code : Nat) (_ _ : Text) => boolIf (isZero code)
+        (firstMarker s name (inputsFound s armD (fun (current : Manifest) =>
+          beginD s next current (pendingDecision name)))) missingInputs)
+def withInputs : SiteRoot -> ScoredArm -> Selection -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (a : ScoredArm) (name : Selection) (next : Script ExitCode) =>
+    makeDir (logsIn s a) (withLong (command ["/bin/test", "-e", sumsIn s a]) (fun (code : Nat) (_ err : Text) =>
+      boolIf (isZero code) (byArm (Script ExitCode) next next (retainedD s name next) a)
+        (boolIf (intEq (natToInt code) 1)
+          (byArm (Script ExitCode) (freshInputs s a next) (freshInputs s a next) (initialD s name next) a)
+          (failed "STOP: cannot inspect input manifest: {err}"))))
+def childNote : Bool -> Text -> Text -> Text := fun (ok : Bool) (out err : Text) => boolIf ok (textJoin " " (filter (textStartsWith "decideOne:") (textLines out))) "{textJoin "\n" (lastLines 12 out)}{textSlice err 0 800}"
+def childOf : SiteRoot -> ScoredArm -> DevIssue -> Continue -> Continue := fun (s : SiteRoot) (a : ScoredArm) (i : DevIssue) (k : Continue) (ok : Bool) => withLong (command [langc, "run", "{work}/s4-ab-score.lang", "decideOne", first i, second i, armName a, s]) (fun (code : Nat) (out err : Text) => save "{logsIn s a}/decide-{armName a}-{first i}.txt" "{out}{err}[exit {shownNat code}]\n" (told "== {armName a} {first i}: exit {shownNat code} {childNote (isVerdictNumber code) out err}" (k (boolAnd ok (isVerdictNumber code)))))
+def decidedIssue : SiteRoot -> ScoredArm -> DevIssue -> Continue -> Continue :=
+  fun (s : SiteRoot) (a : ScoredArm) (i : DevIssue) (k : Continue) (ok : Bool) =>
+    withLong (command ["/bin/test", "-f", "{runsIn s a}/{first i}/model.json"]) (fun (code : Nat) (_ _ : Text) =>
+      boolIf (isZero code) (childOf s a i k ok)
+        (told "== {armName a} {first i}: not run" (k (byArm Bool ok ok false a))))
+def publishD : SiteRoot -> Script ExitCode -> Script ExitCode := fun (s : SiteRoot) (next : Script ExitCode) =>
+  inputsFound s armD (fun (current : Manifest) => requireRecords (sumsIn s armD) current
+    (digests true (decisionFiles s) (fun (hashes : Manifest) => save (decisionPath s) hashes next)))
+def published : SiteRoot -> ScoredArm -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (a : ScoredArm) (next : Script ExitCode) => byArm (Script ExitCode) next next (publishD s next) a
+def guardedOutputs : SiteRoot -> ScoredArm -> Selection -> Manifest -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (a : ScoredArm) (name : Selection) (out : Manifest) (next : Script ExitCode) =>
+    byArm (Script ExitCode) next next (requireRecords (decisionPath s) (pendingWith name out) next) a
+def hashed : SiteRoot -> ScoredArm -> Selection -> Continue := fun (s : SiteRoot) (a : ScoredArm) (name : Selection) (ok : Bool) =>
+  boolIf ok (outputsFound s a ok (fun (out : Manifest) =>
+    guardedOutputs s a name out (save "{scoresIn s a}/SHA256.txt" out (published s a
+      (told "{shownNat (listLen (textLines out))} hashes in {scoresIn s a}/SHA256.txt" good)))))
+    (failed "STOP: a child gave no verdict")
+def isWanted : Option IssueName -> DevIssue -> Bool := fun (w : Option IssueName) (i : DevIssue) => option true (fun (n : IssueName) => boolOr (textEq n "all") (textEq n (first i))) w
+
+-- The files that a run of D must have. All wanted issues are examined before the first file is written.
+def ModelSeen : Type 0 := Bool
+def RunSeen : Type 0 := Option RunText
+def noRunSeen : RunSeen := none
+def runFaults : IssueName -> ModelSeen -> RunSeen -> List Line := fun (n : IssueName) (m : ModelSeen) (r : RunSeen) => boolIf m (option (linesIn ["{n}: no run.txt"]) (fun (t : RunText) => boolIf (isScorable (runEndOf t)) noLine (linesIn ["{n}: run.txt has no end that can be scored"])) r) (linesIn ["{n}: no model.json"])
+def lawRunFaults : Path (List Line) (listAppend (runFaults "p" true (some "exit 0")) (listAppend (runFaults "q" false (some "exit 0")) (listAppend (runFaults "r" true noRunSeen) (runFaults "s" true (some "exit 1"))))) (linesIn ["q: no model.json", "r: no run.txt", "s: run.txt has no end that can be scored"]) := refl
+def LinesStep : Type 0 := List Line -> Script ExitCode
+def seenIssue : SiteRoot -> ScoredArm -> DevIssue -> LinesStep -> LinesStep := fun (s : SiteRoot) (a : ScoredArm) (i : DevIssue) (k : LinesStep) (faults : List Line) => withLong (command ["/bin/test", "-f", "{runsIn s a}/{first i}/model.json"]) (fun (model : Nat) (_ _ : Text) => withLong (command ["/bin/cat", "{runsIn s a}/{first i}/run.txt"]) (fun (code : Nat) (t _ : Text) => k (listAppend faults (runFaults (first i) (isZero model) (boolIf (isZero code) (some t) noRunSeen)))))
+def noFaults : Script ExitCode -> LinesStep := fun (next : Script ExitCode) (faults : List Line) => boolIf (isZero (listLen faults)) next (failed "STOP: nothing is written. {textJoin "; " faults}")
+def allSeen : SiteRoot -> ScoredArm -> List DevIssue -> Script ExitCode -> Script ExitCode := fun (s : SiteRoot) (a : ScoredArm) (xs : List DevIssue) (next : Script ExitCode) => boolIf (isZero (listLen xs)) (failed "STOP: not a development issue") (fold (seenIssue s a) (noFaults next) xs noLine)
+def selection : List DevIssue -> Selection := fun (xs : List DevIssue) =>
+  boolIf (intEq (natToInt (listLen xs)) 1) (option "all" (fun (i : DevIssue) => first i) (listGet xs 0)) "all"
+def decidedList : SiteRoot -> ScoredArm -> List DevIssue -> Script ExitCode := fun (s : SiteRoot) (a : ScoredArm) (xs : List DevIssue) =>
+  withInputs s a (selection xs) (makeDir (scoresIn s a) (fold (decidedIssue s a) (hashed s a (selection xs)) xs true))
+def checkedList : SiteRoot -> ScoredArm -> List DevIssue -> List DevIssue -> Script ExitCode :=
+  fun (s : SiteRoot) (a : ScoredArm) (all wanted : List DevIssue) =>
+    boolIf (isZero (listLen wanted)) (failed "STOP: not a development issue")
+      (byArm (Script ExitCode) (decidedList s a wanted) (decidedList s a wanted)
+        (allSeen s a wanted (beforeDecision s all wanted (decidedList s a wanted))) a)
+def decidedArm : Option IssueName -> SiteRoot -> ScoredArm -> Script ExitCode := fun (w : Option IssueName) (s : SiteRoot) (a : ScoredArm) =>
+  withPlan (fun (all : List DevIssue) => checkedList s a all (filter (isWanted w) all))
+def usage : Script ExitCode := failed "usage: decide ARM [NAME|all [SITE]], score, score d [SITE]. ARM is a3, b or d. SITE starts with /"
+def decide : Entry := entryOf 256000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) =>
+  option usage (fun (a : ScoredArm) => option usage (fun (s : SiteRoot) => decidedArm (argText args 1) s a)
+    (siteArgument args 2)) (bind (argText args 0) armOf))) onInt
+
+-- 2. score: SCORE.md, made only from the saved records.
+def ScoreParts : Type 0 := Prod (List Line) (List Line)
+def PartsStep : Type 0 := ScoreParts -> Script ExitCode
+def noParts : ScoreParts := pair noLine noLine
+def Document : Type 0 := Text
+def DocumentStep : Type 0 := Document -> Script ExitCode
+def added : List Line -> List Line -> ScoreParts -> ScoreParts := fun (rows details : List Line) (p : ScoreParts) => pair (listAppend (first p) rows) (listAppend (second p) details)
+def issuePart : IssueName -> AccountText -> Text -> ScoreParts -> ScoreParts := fun (n : IssueName) (t : AccountText) (verdict : Text) (p : ScoreParts) => added (rowsIn t) (listAppend (texts ["", "### {n}", ""]) (map (fun (l : Line) => "- {l}") (listAppend (detailsIn t) (detailsIn verdict)))) p
+def withPart : SiteRoot -> ScoredArm -> DevIssue -> PartsStep -> PartsStep := fun (s : SiteRoot) (a : ScoredArm) (i : DevIssue) (k : PartsStep) (p : ScoreParts) => withLong (command ["/bin/cat", "{scoresIn s a}/{first i}.account.txt"]) (fun (code : Nat) (t _ : Text) => withLong (command ["/bin/cat", "{scoresIn s a}/{first i}.gate.txt"]) (fun (_ : Nat) (verdict _ : Text) => k (boolIf (isZero code) (issuePart (first i) t verdict p) (added (texts ["| {first i} | not run | | | | | | |"]) (texts ["", "### {first i}", "", "- not run"]) p))))
+def armTitle : ScoredArm -> Text := byArm Text "A3" "Arm B" "Arm D"
+def armText : ScoredArm -> ScoreParts -> Text := fun (a : ScoredArm) (p : ScoreParts) => textJoin "\n" (listAppend (texts ["", "## {armTitle a}", "", "| issue | answer | claims in model.json | decoded | not decoded | kept by the filter of arm A | kept by A2 | items of `fails` not in `calls` |", "|---|---|---|---|---|---|---|---|"]) (listAppend (first p) (listAppend (second p) (texts [""]))))
+def withArm : SiteRoot -> List DevIssue -> ScoredArm -> DocumentStep -> DocumentStep := fun (s : SiteRoot) (xs : List DevIssue) (a : ScoredArm) (k : DocumentStep) (d : Document) => fold (withPart s a) (fun (p : ScoreParts) => k (textConcat d (armText a p))) xs noParts
+def scoreHead : Document := "# Scores of A3 and arm B: claims, decoded and kept\n\nMade by `s4-ab-decide.lang score` from `evidence/s2/arm-a3/score` and `evidence/s2/arm-b/score`. No marks, precision, recall or causes.\nThe claims are decoded with the A3 candidates. Each claim has one line for each filter: KEPT, or LOST with the reason.\nThe candidates of both arms are the A3 lists. The column at the end is thus equal in the two arms.\n"
+def writtenDoc : Text -> DocumentStep := fun (p : Text) (d : Document) => save p d (told "{p}: {shownNat (listLen (textLines d))} lines" good)
+def scoredOld : Script ExitCode := withPlan (fun (xs : List DevIssue) => fold (withArm work xs) (writtenDoc "{logs}/SCORE.md") bothArms scoreHead)
+
+-- SCORE.md of D: the rows of A3 from its real records, the rows of D from the site, and the issues of D with no complete answer.
+def headD : Document := "# Scores of A3 and arm D: claims, decoded and kept\n\nMade by `s4-ab-decide.lang score d` from `evidence/s2/arm-a3/score` and `evidence/s2/arm-d/score`. No marks, precision, recall or causes.\nThe claims are decoded with the A3 candidates. Each claim has one line for each filter: KEPT, or LOST with the reason.\nThe two filters are the filter of arm A and the filter A2. Each one has its own column.\nA run at its time limit, or an answer that is not complete, has 0 claims. The part at the end names these issues.\n"
+def lackLines : IssueName -> AccountText -> List Line := fun (n : IssueName) (t : AccountText) => map (fun (l : Line) => "- {n}: {l}") (filter isLack (detailsIn t))
+def lackText : List Line -> Text := fun (xs : List Line) => textJoin "\n" (listAppend (texts ["", "## Arm D: issues with no complete answer", ""]) (listAppend (boolIf (isZero (listLen xs)) (texts ["none"]) xs) (texts [""])))
+def lawLack : Path (Prod (List Line) (List Text)) (pair (lackLines "x" "| x | 0 |\nKEPT: a\nNO COMPLETE ANSWER: why\n") (texts [lackText noLine, lackText (linesIn ["- x"])])) (pair (linesIn ["- x: NO COMPLETE ANSWER: why"]) (texts ["\n## Arm D: issues with no complete answer\n\nnone\n", "\n## Arm D: issues with no complete answer\n\n- x\n"])) := refl
+def withLack : SiteRoot -> DevIssue -> LinesStep -> LinesStep := fun (s : SiteRoot) (i : DevIssue) (k : LinesStep) (seen : List Line) =>
+  readText "{scoresIn s armD}/{first i}.account.txt" (fun (t : AccountText) => k (listAppend seen (lackLines (first i) t)))
+def checkedArm : SiteRoot -> ScoredArm -> List DevIssue -> DocumentStep -> DocumentStep :=
+  fun (s : SiteRoot) (a : ScoredArm) (xs : List DevIssue) (k : DocumentStep) (d : Document) =>
+    outputsFound s a true (fun (current : Manifest) =>
+      requireRecords "{scoresIn s a}/SHA256.txt" current
+        (fold (fun (i : DevIssue) (rest : PartsStep) (p : ScoreParts) =>
+          readText "{scoresIn s a}/{first i}.account.txt" (fun (t : AccountText) =>
+            readText "{scoresIn s a}/{first i}.gate.txt" (fun (v : Text) =>
+              boolIf (boolAnd (intEq (natToInt (listLen (rowsIn t))) 1) (boolNot (textEq (textTrim v) "")))
+                (rest (issuePart (first i) t v p)) (failed "STOP: incomplete record for {first i}"))))
+          (fun (p : ScoreParts) => k (textConcat d (armText a p))) xs noParts))
+def withLacks : SiteRoot -> List DevIssue -> DocumentStep := fun (s : SiteRoot) (xs : List DevIssue) (d : Document) => fold (withLack s) (fun (lacks : List Line) => writtenDoc "{scoresIn s armD}/SCORE.md" (textConcat d (lackText lacks))) xs noLine
+def checkedD : SiteRoot -> (List DevIssue -> DocumentStep) -> Script ExitCode :=
+  fun (s : SiteRoot) (finish : List DevIssue -> DocumentStep) => withPlan (fun (xs : List DevIssue) =>
+  beforeDecision s xs xs (inputsFound s armD (fun (current : Manifest) =>
+    requireRecords (sumsIn s armD) current (verifiedDecision s
+      (checkedArm work armA3 xs (checkedArm s armD xs (finish xs)) headD)))))
+def scoredD : SiteRoot -> Script ExitCode := fun (s : SiteRoot) => checkedD s (withLacks s)
+def verifyOnly : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  checkedD s (fun (_ : List DevIssue) (_ : Document) => told "verified A3 and D scores" good)
+def verifyD : Entry := entryOf 256000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) =>
+  option (failed "usage: verifyD [SITE]") verifyOnly (siteArgument args 0))) onInt
+def scoredFor : List Bytes -> ScoredArm -> Script ExitCode := fun (args : List Bytes) =>
+  byArm (Script ExitCode) usage usage (option usage scoredD (siteArgument args 1))
+def score : Entry := entryOf 256000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) =>
+  boolIf (isZero (listLen args)) scoredOld (option usage (scoredFor args) (bind (argText args 0) armOf)))) onInt
+
+-- 3. controls: the image reports against arm A and A2, arm B against A3, the saved hashes, and no empty directory for a missing run.
+def imageIssue : IssueName := "image-rs-image-2693"
+def wktRun : Text := "{runsOf armB}/georust-wkt-169"
+def imageSame : Continue -> Continue := fun (k : Continue) => sameFile "{runsOf armA3}/{imageIssue}/a/report.txt" "{work}/out/s4-a-run2/{imageIssue}/report.txt" (sameFile "{runsOf armA3}/{imageIssue}/a2/report.txt" "{work}/out/s4-a2/{imageIssue}/report.txt" k)
+def armsSame : DevIssue -> Continue -> Continue := fun (i : DevIssue) (k : Continue) (ok : Bool) => withLong (command ["/bin/test", "-f", "{runsOf armB}/{first i}/model.json"]) (fun (code : Nat) (_ _ : Text) => boolIf (isZero code) (fold (fun (f : Text) (rest : Continue) => sameFile "{runsOf armB}/{first i}/{f}" "{runsOf armA3}/{first i}/{f}" rest) (sameFile "{scoresOf armB}/{first i}.account.txt" "{scoresOf armA3}/{first i}.account.txt" k) (texts ["model.json", "a/report.txt", "a2/report.txt"]) ok) (told "== {first i}: not run in arm B, so there is no comparison" (k ok)))
+def sumsKept : Text -> Continue -> Continue := fun (p : Text) (k : Continue) (ok : Bool) => withLong (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", p]) (fun (code : Nat) (out err : Text) => told "shasum -c {p}: exit {shownNat code} {textTrim out} {textTrim err}" (k (boolAnd ok (isZero code))))
+def noEmptyRun : Continue -> Continue := fun (k : Continue) (ok : Bool) => withLong (command ["/bin/test", "-e", wktRun]) (fun (there : Nat) (_ _ : Text) => withLong (command ["/bin/test", "-f", "{wktRun}/model.json"]) (fun (ran : Nat) (_ _ : Text) => told "{wktRun}: {boolIf (isZero there) "EXISTS" "does not exist"}, test -e exit {shownNat there}, model.json test -f exit {shownNat ran}" (k (boolAnd ok (boolOr (boolNot (isZero there)) (isZero ran))))))
+def controlsEnd : Continue := fun (ok : Bool) => boolIf ok (told "CONTROLS: all as expected" good) (failed "CONTROLS: one or more are not as expected")
+def sumFiles : List Text := texts [inputSums, "{work}/evidence/s2/arm-a3/FROZEN.txt", "{work}/evidence/s2/arm-b/FROZEN.txt", "{work}/evidence/s2/arm-a/SHA256.txt", "{work}/evidence/s2/arm-a/SHA256-run2.txt", "{work}/evidence/s2/arm-a/SHA256-run2-geo.txt"]
+def controls : Entry := entryOf 128000000 0 (withPlan (fun (xs : List DevIssue) => imageSame (fold armsSame (fold sumsKept (noEmptyRun controlsEnd) sumFiles) xs) true)) onInt

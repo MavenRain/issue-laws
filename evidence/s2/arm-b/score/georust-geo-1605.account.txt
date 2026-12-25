@@ -1,0 +1,8 @@
+| georust-geo-1605 | complete | 2 | 2 | 0 | 0 | 1 | 0 |
+items of `fails` that are not in `calls`: none
+filter of arm A: 0 of 2 decoded claims kept
+LOST, it contradicts a different claim on the same call: line 1: fails: line_string.simplify_vw_idx(0.0) must return Err or None, and must not panic
+LOST, it contradicts a different claim on the same call: line 18: returns: line_string.simplify_vw_idx(0.0) must return [0, 1, 2]
+filter A2: 1 of 2 decoded claims kept
+LOST, it contradicts a different claim on the same call: line 1: fails: line_string.simplify_vw_idx(0.0) must return Err or None, and must not panic
+KEPT: line 18: returns: line_string.simplify_vw_idx(0.0) must return [0, 1, 2]

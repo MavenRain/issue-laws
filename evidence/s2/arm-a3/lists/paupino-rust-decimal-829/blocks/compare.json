@@ -1,0 +1,103 @@
+{
+  "issue": "paupino-rust-decimal-829",
+  "sameOld": true,
+  "lists": [
+    {
+      "list": "calls",
+      "old": 7,
+      "oldAll": 7,
+      "a3": 21,
+      "a3All": 21,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": [
+        "Decimal::from_str(s)",
+        "Decimal::from_str(\"16777217.000000001\").unwrap()",
+        "Decimal::from_str(\"-16777217.000000001\").unwrap()",
+        "Decimal::from_str(\"33554434.000000001\").unwrap()",
+        "Decimal::from_str(\"1.0000000596046447753906250001\").unwrap()",
+        "Decimal::from_str(s).unwrap().to_f32()",
+        "Decimal::from_str(\"16777217.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"-16777217.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"33554434.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"1.0000000596046447753906250001\").unwrap().to_f32()",
+        "Decimal::from_str(\"16777217.000000001\")",
+        "Decimal::from_str(\"-16777217.000000001\")",
+        "Decimal::from_str(\"33554434.000000001\")",
+        "Decimal::from_str(\"1.0000000596046447753906250001\")"
+      ]
+    },
+    {
+      "list": "fails",
+      "old": 7,
+      "oldAll": 7,
+      "a3": 16,
+      "a3All": 16,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "Decimal::from_str(s).unwrap()"
+      ],
+      "new": [
+        "Decimal::from_str(s)",
+        "Decimal::from_str(s).unwrap().to_f32()",
+        "Decimal::from_str(\"16777217.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"-16777217.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"33554434.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"1.0000000596046447753906250001\").unwrap().to_f32()",
+        "Decimal::from_str(\"16777217.000000001\")",
+        "Decimal::from_str(\"-16777217.000000001\")",
+        "Decimal::from_str(\"33554434.000000001\")",
+        "Decimal::from_str(\"1.0000000596046447753906250001\")"
+      ]
+    },
+    {
+      "list": "values",
+      "old": 29,
+      "oldAll": 29,
+      "a3": 40,
+      "a3All": 43,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [
+        "Some(\"-16777217.000000001\".parse::<f32>().unwrap())",
+        "Some(\"33554434.000000001\".parse::<f32>().unwrap())",
+        "Some(\"1.0000000596046447753906250001\".parse::<f32>().unwrap())"
+      ],
+      "lost": [],
+      "new": [
+        "[\"16777217.000000001\", \"-16777217.000000001\", \"33554434.000000001\", \"1.0000000596046447753906250001\"]",
+        "Decimal::from_str(\"16777217.000000001\").unwrap()",
+        "Decimal::from_str(\"-16777217.000000001\").unwrap()",
+        "Decimal::from_str(\"33554434.000000001\").unwrap()",
+        "Decimal::from_str(\"1.0000000596046447753906250001\").unwrap()",
+        "Decimal::from_str(s).unwrap().to_f32()",
+        "Decimal::from_str(\"16777217.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"-16777217.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"33554434.000000001\").unwrap().to_f32()",
+        "Decimal::from_str(\"1.0000000596046447753906250001\").unwrap().to_f32()",
+        "Some(\"16777217.000000001\".parse::<f32>().unwrap())"
+      ]
+    },
+    {
+      "list": "functions",
+      "old": 9,
+      "oldAll": 9,
+      "a3": 13,
+      "a3All": 13,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": [
+        "as_ref",
+        "and_then",
+        "Decimal::from_str",
+        "parse"
+      ]
+    }
+  ]
+}

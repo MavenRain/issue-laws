@@ -1,0 +1,12 @@
+ring-slot-wrap 590724478
+iso-week-count 560538981
+dice-zero-sides 594237814
+bitset-mark-past-end 658953762
+wrap-width-zero 613553309
+nibble-sum-empty 686221063
+queue-parallel-order 488046798
+matrix-trace-lanes 610938954
+furlong-rods 567681410
+pack-five-bit-colour 637379034
+limiter-async-feature 565721354
+calc-lexer-docs 532637240

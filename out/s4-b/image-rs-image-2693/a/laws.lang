@@ -1,0 +1,40 @@
+-- issue-laws output. Open laws: obligations on the fixed code. They are not proved for the real code.
+-- source: https://github.com/image-rs/image/issues/2693
+-- model: qwen3:4b-instruct-2507-q4_K_M sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 (frozen; it selects from per-issue enums)
+-- prelude: issue-laws prelude v1
+
+-- issue-laws prelude v1. Observed behaviour of a Rust codebase, as source text.
+-- The type names are transparent aliases of Bytes: repair-lang refuses a guest `family` (REFUSE_DATA).
+def RustPath : Type 0 := Bytes
+def ArgSource : Type 0 := Bytes
+def RustExpr : Type 0 := Bytes
+def Call : Type 0 := Prod RustPath ArgSource
+def Observation : Type 0 := Sum RustExpr (Sum Unit Unit)
+def returned : RustExpr -> Observation := fun v => inl v
+def failed : Observation := inr (inl unit)
+def panicked : Observation := inr (inr unit)
+def Codebase : Type 0 := Call -> Observation
+def survives : Observation -> Flag := fun o =>
+  either (fun (v : RustExpr) => flagYes)
+    (fun (r : Sum Unit Unit) => either (fun (u : Unit) => flagYes) (fun (u : Unit) => flagNo) r) o
+def andThen : Codebase -> RustPath -> Observation -> Observation := fun run g o =>
+  either (fun (v : RustExpr) => run (pair g v)) (fun (r : Sum Unit Unit) => inr r) o
+
+def Returns : Call -> RustExpr -> Codebase -> Type 0 := fun c v run => Path Observation (run c) (returned v)
+def Fails : Call -> Codebase -> Type 0 := fun c run => Path Observation (run c) failed
+def NeverPanics : RustPath -> Codebase -> Type 0 := fun f run =>
+  (args : ArgSource) -> Path Flag (survives (run (pair f args))) flagYes
+def Coincide : RustPath -> RustPath -> Codebase -> Type 0 := fun f g run =>
+  (args : ArgSource) -> Path Observation (run (pair f args)) (run (pair g args))
+def RoundTrip : RustPath -> RustPath -> Codebase -> Type 0 := fun f g run =>
+  (x : RustExpr) -> Path Observation (andThen run g (run (pair f x))) (returned x)
+
+def alwaysFails : Codebase := fun c => failed
+def alwaysPanics : Codebase := fun c => panicked
+def echo : Codebase := fun c => returned (second c)
+def ownName : Codebase := fun c => returned (first c)
+
+-- line 13: It would probably be easiest to just lower-case everything and treat everything as case-insensitive.
+-- claim: never_panics: ImageFormat::from_mime_type must not panic on any input
+def issueLaw0 : Codebase -> Type 0 := NeverPanics (bytes (cons 73 (cons 109 (cons 97 (cons 103 (cons 101 (cons 70 (cons 111 (cons 114 (cons 109 (cons 97 (cons 116 (cons 58 (cons 58 (cons 102 (cons 114 (cons 111 (cons 109 (cons 95 (cons 109 (cons 105 (cons 109 (cons 101 (cons 95 (cons 116 (cons 121 (cons 112 (cons 101 nil))))))))))))))))))))))))))))
+def issueLaw0Sat : issueLaw0 alwaysFails := fun args => refl

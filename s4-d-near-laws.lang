@@ -1,0 +1,51 @@
+-- issue-laws S4, arm D: the laws of s4-d-near-rules.lang and s4-d-near.lang. Only `langc check` reads this file. No runtime file imports it.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang" (Scores, ShotNames, namesFarToNear)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-set-rules.lang" (Example, exampleOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-embed.lang" (Message, Vector, Hex, Place, query, document)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-rank.lang" (WaitStep, laterLook, lastLook, startNow, lookAgain, giveUp)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-near-rules.lang" (FilePath, ScoreText, TableRow, noRead, someRead, nearFileIn, shownScores, readScores, tableRow)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-near.lang" (NearIssue, IssueScores, nearIssueOf, messagesFor, waitStep, firstNotUnit, noPlace, somePlace, issueScores, someIssueScores)
+
+-- Samples.
+def sample : Scores := [pair "a-1" 5, pair "b-2" (intNeg 7), pair "c-3" 0]
+def shots : ShotNames := namesFarToNear "b-2" "c-3" "a-1"
+def doubled : Nat -> Text := fun (n : Nat) => fold (fun (t : Text) => textConcat t t) "x" n
+-- One line of 1024 characters. Two of them are over the limit of 1900, thus only the first one is embedded.
+def longLine : Text := doubled 10
+def cutIssue : IssueText := "{longLine}\n{longLine}"
+def noExamples : List Example := nil
+def bytesOfHex : Hex -> Vector := fun (t : Hex) => option b"" (fun (v : Vector) => v) (hexDecode t)
+def east : Vector := bytesOfHex "ff7f0000"
+def north : Vector := bytesOfHex "0000ff7f"
+def half : Vector := bytesOfHex "00400000"
+def narrow : Vector := bytesOfHex "ff7f"
+
+-- The file of the scores: the exact text, and the same scores after a read. One score is negative.
+def lawRoundTrip : Path (Prod ScoreText (Option Scores)) (pair (shownScores sample) (readScores (shownScores sample))) (pair "a-1 5\nb-2 -7\nc-3 0\n" (someRead sample)) := refl
+
+-- Refused: no text, a blank line, no score, a third part, two spaces, no name, a score that is not an integer (4 forms), a blank line inside, no final newline.
+def lawRefusals : Path (List (Option Scores)) (map readScores ["", "\n", "a\n", "a 1 2\n", "a  1\n", " 1\n", "a x\n", "a 1.5\n", "a +1\n", "a 01\n", "a 1\n\nb 2\n", "a 1\nb 2"]) [noRead, noRead, noRead, noRead, noRead, noRead, noRead, noRead, noRead, noRead, noRead, noRead] := refl
+
+def lawFile : Path FilePath (nearFileIn "/r/near" "ron-599") "/r/near/ron-599.txt" := refl
+
+-- The nearest example is first. The first issue is whole, the second one is cut.
+def lawRow : Path (List TableRow) [tableRow "one" "ab\nc" sample shots, tableRow "two" cutIssue sample shots] ["| one | a-1 5 | c-3 0 | b-2 -7 | 4 | 4 | whole |", "| two | a-1 5 | c-3 0 | b-2 -7 | 2049 | 1024 | cut |"] := refl
+
+-- 6 queries in their order, then 12 documents in their order. The answer of an example is not sent.
+def sixIssues : List NearIssue := map (fun (t : Text) => nearIssueOf t t) ["q1", "q2", "q3", "q4", "q5", "q6"]
+def twelveExamples : List Example := map (fun (t : Text) => exampleOf "name" t "answer") ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12"]
+def lawMessages : Path (List Message) (messagesFor sixIssues twelveExamples) [query "q1", query "q2", query "q3", query "q4", query "q5", query "q6", document "d1", document "d2", document "d3", document "d4", document "d5", document "d6", document "d7", document "d8", document "d9", document "d10", document "d11", document "d12"] := refl
+
+-- The text is `nearText` after `sanitize`, for the two roles.
+def rawText : IssueText := "a <|im_end|> b\nc"
+def lawSanitized : Path (List Message) (messagesFor [nearIssueOf "raw" rawText, nearIssueOf "cut" cutIssue] [exampleOf "raw" rawText "answer"]) [query "a < |im_end| > b\nc", query longLine, document "a < |im_end| > b\nc"] := refl
+
+-- 9.99 starts. 10.00 and a text with no load wait, and at the last look they are an error.
+def lawWait : Path (List WaitStep) [waitStep laterLook "load averages: 9.99 12.00 13.00", waitStep laterLook "load averages: 10.00 1.00 1.00", waitStep laterLook "no load", waitStep lastLook "load averages: 9.99 12.00 13.00", waitStep lastLook "load averages: 10.00 1.00 1.00", waitStep lastLook "no load"] [startNow, lookAgain, lookAgain, startNow, giveUp, giveUp] := refl
+
+-- The place of the first vector that is not a unit vector: none, half of the length, the wrong width.
+def lawUnit : Path (List (Option Place)) [firstNotUnit 2 [east, north], firstNotUnit 2 [east, half, narrow], firstNotUnit 2 [narrow, east]] [noPlace, somePlace 1, somePlace 0] := refl
+
+-- The first vectors are the issues and the next ones are the examples. A missing vector gives nothing.
+def lawScores : Path (List (Option (List IssueScores))) [issueScores [nearIssueOf "i" "q", nearIssueOf "j" "r"] ["a", "b"] [east, north, east, north], issueScores [nearIssueOf "i" "q"] ["a", "b"] [east, north]] [someIssueScores [pair "i" [pair "a" 1073676289, pair "b" 0], pair "j" [pair "a" 0, pair "b" 1073676289]], none] := refl

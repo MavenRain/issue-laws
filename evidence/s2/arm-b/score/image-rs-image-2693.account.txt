@@ -1,0 +1,10 @@
+| image-rs-image-2693 | complete | 3 | 3 | 0 | 1 | 2 | 0 |
+items of `fails` that are not in `calls`: none
+filter of arm A: 1 of 3 decoded claims kept
+LOST, it contradicts a different claim on the same call: line 18: returns: ImageFormat::from_mime_type("IMAGE/PNG") must return Some(ImageFormat::Png)
+LOST, it contradicts a different claim on the same call: line 24: fails: ImageFormat::from_mime_type("IMAGE/PNG") must return Err or None, and must not panic
+KEPT: line 13: never_panics: ImageFormat::from_mime_type must not panic on any input
+filter A2: 2 of 3 decoded claims kept
+KEPT: line 18: returns: ImageFormat::from_mime_type("IMAGE/PNG") must return Some(ImageFormat::Png)
+LOST, it contradicts a different claim on the same call: line 24: fails: ImageFormat::from_mime_type("IMAGE/PNG") must return Err or None, and must not panic
+KEPT: line 13: never_panics: ImageFormat::from_mime_type must not panic on any input

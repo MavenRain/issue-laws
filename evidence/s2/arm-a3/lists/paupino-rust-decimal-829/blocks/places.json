@@ -1,0 +1,5 @@
+["E1",false,false,["Some(16777218.0)"]]
+["E2",false,false,["Some(-16777218.0)"]]
+["E3",false,false,["Some(33554436.0)"]]
+["E4",false,false,["Some(1.0000001)"]]
+["E5",true,true,[]]

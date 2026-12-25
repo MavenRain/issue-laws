@@ -1,0 +1,172 @@
+exit 0
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/FROZEN.txt
+[exit 0]
+the frozen files have the frozen hashes
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/FROZEN.txt
+shasum: WARNING: 1 line is improperly formatted
+[exit 0]
+the files of arm B have the frozen hashes, and k = 3
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/requests/ron-rs-ron-599/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/requests/georust-geo-1605/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/requests/image-rs-image-2693/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/requests/paupino-rust-decimal-829/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/requests/tafia-quick-xml-1074/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/requests/georust-wkt-169/SHA256.txt
+[exit 0]
+the saved requests have the saved hashes
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/ron-rs-ron-599/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-geo-1605/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/image-rs-image-2693/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/paupino-rust-decimal-829/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/tafia-quick-xml-1074/SHA256.txt
+[exit 0]
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/SHA256.txt
+[exit 0]
+the saved requests of arm B have the saved hashes
+== ron-rs-ron-599
+the whole schema file: different
+control: another limit is found, another list is not a difference
+ron-rs-ron-599: prompt (< arm A3, > arm B): equal
+
+ron-rs-ron-599: schema without its lists (< arm A3, > arm B): equal
+
+lists of the schema:
+  fails.call: A3 3, B 3, only in A3 0, only in B 0
+  fails.line: A3 36, B 36, only in A3 0, only in B 0
+  returns.call: A3 3, B 3, only in A3 0, only in B 0
+  returns.line: A3 36, B 36, only in A3 0, only in B 0
+  returns.value: A3 8, B 6, only in A3 2, only in B 0
+
+== georust-geo-1605
+the whole schema file: different
+control: another limit is found, another list is not a difference
+georust-geo-1605: prompt (< arm A3, > arm B): equal
+
+georust-geo-1605: schema without its lists (< arm A3, > arm B): equal
+
+lists of the schema:
+  fails.call: A3 7, B 6, only in A3 1, only in B 0
+  fails.line: A3 18, B 18, only in A3 0, only in B 0
+  never_panics.function: A3 7, B 7, only in A3 0, only in B 0
+  never_panics.line: A3 18, B 18, only in A3 0, only in B 0
+  returns.call: A3 7, B 6, only in A3 1, only in B 0
+  returns.line: A3 18, B 18, only in A3 0, only in B 0
+  returns.value: A3 15, B 11, only in A3 4, only in B 0
+  round_trip.first: A3 7, B 7, only in A3 0, only in B 0
+  round_trip.line: A3 18, B 18, only in A3 0, only in B 0
+  round_trip.then: A3 7, B 7, only in A3 0, only in B 0
+  same_as.function: A3 7, B 7, only in A3 0, only in B 0
+  same_as.line: A3 18, B 18, only in A3 0, only in B 0
+  same_as.other: A3 7, B 7, only in A3 0, only in B 0
+
+== image-rs-image-2693
+the whole schema file: different
+control: another limit is found, another list is not a difference
+image-rs-image-2693: prompt (< arm A3, > arm B): equal
+
+image-rs-image-2693: schema without its lists (< arm A3, > arm B): equal
+
+lists of the schema:
+  fails.call: A3 2, B 2, only in A3 0, only in B 0
+  fails.line: A3 15, B 15, only in A3 0, only in B 0
+  never_panics.function: A3 1, B 1, only in A3 0, only in B 0
+  never_panics.line: A3 15, B 15, only in A3 0, only in B 0
+  returns.call: A3 2, B 2, only in A3 0, only in B 0
+  returns.line: A3 15, B 15, only in A3 0, only in B 0
+  returns.value: A3 5, B 4, only in A3 1, only in B 0
+  round_trip.first: A3 1, B 1, only in A3 0, only in B 0
+  round_trip.line: A3 15, B 15, only in A3 0, only in B 0
+  round_trip.then: A3 1, B 1, only in A3 0, only in B 0
+
+== paupino-rust-decimal-829
+the whole schema file: different
+control: another limit is found, another list is not a difference
+paupino-rust-decimal-829: prompt (< arm A3, > arm B): equal
+
+paupino-rust-decimal-829: schema without its lists (< arm A3, > arm B): equal
+
+lists of the schema:
+  fails.call: A3 16, B 16, only in A3 0, only in B 0
+  fails.line: A3 26, B 26, only in A3 0, only in B 0
+  never_panics.function: A3 13, B 12, only in A3 1, only in B 0
+  never_panics.line: A3 26, B 26, only in A3 0, only in B 0
+  returns.call: A3 21, B 21, only in A3 0, only in B 0
+  returns.line: A3 26, B 26, only in A3 0, only in B 0
+  returns.value: A3 40, B 27, only in A3 13, only in B 0
+  round_trip.first: A3 13, B 12, only in A3 1, only in B 0
+  round_trip.line: A3 26, B 26, only in A3 0, only in B 0
+  round_trip.then: A3 13, B 12, only in A3 1, only in B 0
+  same_as.function: A3 13, B 12, only in A3 1, only in B 0
+  same_as.line: A3 26, B 26, only in A3 0, only in B 0
+  same_as.other: A3 13, B 12, only in A3 1, only in B 0
+
+== tafia-quick-xml-1074
+the whole schema file: different
+control: another limit is found, another list is not a difference
+tafia-quick-xml-1074: prompt (< arm A3, > arm B): equal
+
+tafia-quick-xml-1074: schema without its lists (< arm A3, > arm B): equal
+
+lists of the schema:
+  fails.call: A3 6, B 6, only in A3 0, only in B 0
+  fails.line: A3 25, B 25, only in A3 0, only in B 0
+  never_panics.function: A3 12, B 12, only in A3 0, only in B 0
+  never_panics.line: A3 25, B 25, only in A3 0, only in B 0
+  returns.call: A3 6, B 6, only in A3 0, only in B 0
+  returns.line: A3 25, B 25, only in A3 0, only in B 0
+  returns.value: A3 12, B 9, only in A3 3, only in B 0
+  round_trip.first: A3 12, B 12, only in A3 0, only in B 0
+  round_trip.line: A3 25, B 25, only in A3 0, only in B 0
+  round_trip.then: A3 12, B 12, only in A3 0, only in B 0
+  same_as.function: A3 12, B 12, only in A3 0, only in B 0
+  same_as.line: A3 25, B 25, only in A3 0, only in B 0
+  same_as.other: A3 12, B 12, only in A3 0, only in B 0
+
+== georust-wkt-169
+the whole schema file: different
+control: another limit is found, another list is not a difference
+georust-wkt-169: prompt (< arm A3, > arm B): equal
+
+georust-wkt-169: schema without its lists (< arm A3, > arm B): equal
+
+lists of the schema:
+  fails.call: A3 5, B 4, only in A3 1, only in B 0
+  fails.line: A3 11, B 11, only in A3 0, only in B 0
+  never_panics.function: A3 4, B 4, only in A3 0, only in B 0
+  never_panics.line: A3 11, B 11, only in A3 0, only in B 0
+  returns.call: A3 8, B 6, only in A3 2, only in B 0
+  returns.line: A3 11, B 11, only in A3 0, only in B 0
+  returns.value: A3 6, B 4, only in A3 2, only in B 0
+  round_trip.first: A3 4, B 4, only in A3 0, only in B 0
+  round_trip.line: A3 11, B 11, only in A3 0, only in B 0
+  round_trip.then: A3 4, B 4, only in A3 0, only in B 0
+  same_as.function: A3 4, B 4, only in A3 0, only in B 0
+  same_as.line: A3 11, B 11, only in A3 0, only in B 0
+  same_as.other: A3 4, B 4, only in A3 0, only in B 0
+
+sizes: bytes of prompt and schema, then the number of items in each list, A3 to B
+| Issue | prompt A3 | prompt B | schema A3 | schema B | fails | calls | values | functions | Prompt | Schema without lists |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ron-rs-ron-599 | 1705 | 1705 | 1291 | 1283 | 3 to 3 | 3 to 3 | 8 to 6 | 0 to 0 | equal | equal |
+| georust-geo-1605 | 2049 | 2049 | 2906 | 2774 | 7 to 6 | 7 to 6 | 15 to 11 | 7 to 7 | equal | equal |
+| image-rs-image-2693 | 1989 | 1989 | 1347 | 1343 | 2 to 2 | 2 to 2 | 5 to 4 | 1 to 1 | equal | equal |
+| paupino-rust-decimal-829 | 2990 | 2990 | 5179 | 4892 | 16 to 16 | 21 to 21 | 40 to 27 | 13 to 12 | equal | equal |
+| tafia-quick-xml-1074 | 2117 | 2117 | 2725 | 2713 | 6 to 6 | 6 to 6 | 12 to 9 | 12 to 12 | equal | equal |
+| georust-wkt-169 | 1796 | 1796 | 2444 | 2338 | 5 to 4 | 8 to 6 | 6 to 4 | 4 to 4 | equal | equal |
+
+ron-rs-ron-599: no difference outside the lists
+georust-geo-1605: no difference outside the lists
+image-rs-image-2693: no difference outside the lists
+paupino-rust-decimal-829: no difference outside the lists
+tafia-quick-xml-1074: no difference outside the lists
+georust-wkt-169: no difference outside the lists
+compare: no difference outside the lists, 6 issues

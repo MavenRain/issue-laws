@@ -1,0 +1,21 @@
+exit 0
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/FROZEN.txt
+[exit 0]
+the frozen files have the frozen hashes
+$ /bin/test ! -e /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/FROZEN.txt
+[exit 0]
+the two ranking files have the hashes of FROZEN-RULE.txt
+FROZEN.txt:
+28957878f0392330efe34955dc276d70e89f39161e1a2d751367a21241c00f95  /Users/oobi/Documents/issue-laws-work/s4-b-rank.lang
+567e4e9b93e70549b3a12d2e0dca043387bf4ab1fc6518d6833f06044004fee2  /Users/oobi/Documents/issue-laws-work/s4-b-rank-laws.lang
+279eccdf1295d18ef1a195c19df16be3707a2dcf102ec99c893d624c40d9c556  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/K-RULE.md
+4608a6b2a76b50a265e29402aedbb3ce9906f09ec6cfc632e2b8cb90b3e5f939  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/k-table.txt
+7e97bd405eec5a8b8b69f2429424d1e11124c1a4fccbb0931d08c751e2381baf  /Users/oobi/Documents/issue-laws-work/s4-b-k.lang
+39ac05d3849da469d1e3dd7d693ad92545628ffe5c26a86ff0ef288475f4dcc0  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/ron-rs-ron-599/k3.json
+4ff82ecf3f910f870b3612ceffd9f8608313d79408f2d6f80024831a77243815  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/georust-geo-1605/k3.json
+651fd715d82fe0a4e9a11502d955f9bffeafc06083e9982f3be9be5c68e2e78d  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/image-rs-image-2693/k3.json
+5b366f206a69162edd0a9c3b684da67aed34e2477f1ead9ceb8ff11b65e21d98  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/paupino-rust-decimal-829/k3.json
+e3cd28f7e427638c00ce2099d22e233abe4010bbe23e6e4fff817fd7fe51a7bd  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/tafia-quick-xml-1074/k3.json
+ca40c8165d990ba65979ddc087fe47edcf12176d0f9dc24a53faa6373be47bc3  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/rank/georust-wkt-169/k3.json
+k = 3
+

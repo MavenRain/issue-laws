@@ -1,0 +1,11 @@
+{"fails": ["ImageFormat::from_mime_type(\"IMAGE/PNG\")",
+"Some(ImageFormat::Png)"],
+"calls": ["ImageFormat::from_mime_type(\"IMAGE/PNG\")",
+"Some(ImageFormat::Png)"],
+"values": ["8",
+"\"IMAGE/PNG\"",
+"ImageFormat::from_mime_type(\"IMAGE/PNG\")",
+"Some(ImageFormat::Png)",
+"None"],
+"functions": ["ImageFormat::from_mime_type"],
+"lines": 15}

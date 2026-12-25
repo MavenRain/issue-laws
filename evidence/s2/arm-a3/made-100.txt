@@ -1,0 +1,202 @@
+```
+    let v00 = Grid::<u8>::make_00(side("00")).unwrap();
+    let v01 = Grid::<u8>::make_01(side("01")).unwrap();
+    let v02 = Grid::<u8>::make_02(side("02")).unwrap();
+    let v03 = Grid::<u8>::make_03(side("03")).unwrap();
+    let v04 = Grid::<u8>::make_04(side("04")).unwrap();
+    let v05 = Grid::<u8>::make_05(side("05")).unwrap();
+    let v06 = Grid::<u8>::make_06(side("06")).unwrap();
+    let v07 = Grid::<u8>::make_07(side("07")).unwrap();
+    let v08 = Grid::<u8>::make_08(side("08")).unwrap();
+    let v09 = Grid::<u8>::make_09(side("09")).unwrap();
+    let v10 = Grid::<u8>::make_10(side("10")).unwrap();
+    let v11 = Grid::<u8>::make_11(side("11")).unwrap();
+    let v12 = Grid::<u8>::make_12(side("12")).unwrap();
+    let v13 = Grid::<u8>::make_13(side("13")).unwrap();
+    let v14 = Grid::<u8>::make_14(side("14")).unwrap();
+    let v15 = Grid::<u8>::make_15(side("15")).unwrap();
+    let v16 = Grid::<u8>::make_16(side("16")).unwrap();
+    let v17 = Grid::<u8>::make_17(side("17")).unwrap();
+    let v18 = Grid::<u8>::make_18(side("18")).unwrap();
+    let v19 = Grid::<u8>::make_19(side("19")).unwrap();
+    let v20 = Grid::<u8>::make_20(side("20")).unwrap();
+    let v21 = Grid::<u8>::make_21(side("21")).unwrap();
+    let v22 = Grid::<u8>::make_22(side("22")).unwrap();
+    let v23 = Grid::<u8>::make_23(side("23")).unwrap();
+    let v24 = Grid::<u8>::make_24(side("24")).unwrap();
+    let v25 = Grid::<u8>::make_25(side("25")).unwrap();
+    let v26 = Grid::<u8>::make_26(side("26")).unwrap();
+    let v27 = Grid::<u8>::make_27(side("27")).unwrap();
+    let v28 = Grid::<u8>::make_28(side("28")).unwrap();
+    let v29 = Grid::<u8>::make_29(side("29")).unwrap();
+    let v30 = Grid::<u8>::make_30(side("30")).unwrap();
+    let v31 = Grid::<u8>::make_31(side("31")).unwrap();
+    let v32 = Grid::<u8>::make_32(side("32")).unwrap();
+    let v33 = Grid::<u8>::make_33(side("33")).unwrap();
+    let v34 = Grid::<u8>::make_34(side("34")).unwrap();
+    let v35 = Grid::<u8>::make_35(side("35")).unwrap();
+    let v36 = Grid::<u8>::make_36(side("36")).unwrap();
+    let v37 = Grid::<u8>::make_37(side("37")).unwrap();
+    let v38 = Grid::<u8>::make_38(side("38")).unwrap();
+    let v39 = Grid::<u8>::make_39(side("39")).unwrap();
+    let v40 = Grid::<u8>::make_40(side("40")).unwrap();
+    let v41 = Grid::<u8>::make_41(side("41")).unwrap();
+    let v42 = Grid::<u8>::make_42(side("42")).unwrap();
+    let v43 = Grid::<u8>::make_43(side("43")).unwrap();
+    let v44 = Grid::<u8>::make_44(side("44")).unwrap();
+    let v45 = Grid::<u8>::make_45(side("45")).unwrap();
+    let v46 = Grid::<u8>::make_46(side("46")).unwrap();
+    let v47 = Grid::<u8>::make_47(side("47")).unwrap();
+    let v48 = Grid::<u8>::make_48(side("48")).unwrap();
+    let v49 = Grid::<u8>::make_49(side("49")).unwrap();
+    let v50 = Grid::<u8>::make_50(side("50")).unwrap();
+    let v51 = Grid::<u8>::make_51(side("51")).unwrap();
+    let v52 = Grid::<u8>::make_52(side("52")).unwrap();
+    let v53 = Grid::<u8>::make_53(side("53")).unwrap();
+    let v54 = Grid::<u8>::make_54(side("54")).unwrap();
+    let v55 = Grid::<u8>::make_55(side("55")).unwrap();
+    let v56 = Grid::<u8>::make_56(side("56")).unwrap();
+    let v57 = Grid::<u8>::make_57(side("57")).unwrap();
+    let v58 = Grid::<u8>::make_58(side("58")).unwrap();
+    let v59 = Grid::<u8>::make_59(side("59")).unwrap();
+    let v60 = Grid::<u8>::make_60(side("60")).unwrap();
+    let v61 = Grid::<u8>::make_61(side("61")).unwrap();
+    let v62 = Grid::<u8>::make_62(side("62")).unwrap();
+    let v63 = Grid::<u8>::make_63(side("63")).unwrap();
+    let v64 = Grid::<u8>::make_64(side("64")).unwrap();
+    let v65 = Grid::<u8>::make_65(side("65")).unwrap();
+    let v66 = Grid::<u8>::make_66(side("66")).unwrap();
+    let v67 = Grid::<u8>::make_67(side("67")).unwrap();
+    let v68 = Grid::<u8>::make_68(side("68")).unwrap();
+    let v69 = Grid::<u8>::make_69(side("69")).unwrap();
+    let v70 = Grid::<u8>::make_70(side("70")).unwrap();
+    let v71 = Grid::<u8>::make_71(side("71")).unwrap();
+    let v72 = Grid::<u8>::make_72(side("72")).unwrap();
+    let v73 = Grid::<u8>::make_73(side("73")).unwrap();
+    let v74 = Grid::<u8>::make_74(side("74")).unwrap();
+    let v75 = Grid::<u8>::make_75(side("75")).unwrap();
+    let v76 = Grid::<u8>::make_76(side("76")).unwrap();
+    let v77 = Grid::<u8>::make_77(side("77")).unwrap();
+    let v78 = Grid::<u8>::make_78(side("78")).unwrap();
+    let v79 = Grid::<u8>::make_79(side("79")).unwrap();
+    let v80 = Grid::<u8>::make_80(side("80")).unwrap();
+    let v81 = Grid::<u8>::make_81(side("81")).unwrap();
+    let v82 = Grid::<u8>::make_82(side("82")).unwrap();
+    let v83 = Grid::<u8>::make_83(side("83")).unwrap();
+    let v84 = Grid::<u8>::make_84(side("84")).unwrap();
+    let v85 = Grid::<u8>::make_85(side("85")).unwrap();
+    let v86 = Grid::<u8>::make_86(side("86")).unwrap();
+    let v87 = Grid::<u8>::make_87(side("87")).unwrap();
+    let v88 = Grid::<u8>::make_88(side("88")).unwrap();
+    let v89 = Grid::<u8>::make_89(side("89")).unwrap();
+    let v90 = Grid::<u8>::make_90(side("90")).unwrap();
+    let v91 = Grid::<u8>::make_91(side("91")).unwrap();
+    let v92 = Grid::<u8>::make_92(side("92")).unwrap();
+    let v93 = Grid::<u8>::make_93(side("93")).unwrap();
+    let v94 = Grid::<u8>::make_94(side("94")).unwrap();
+    let v95 = Grid::<u8>::make_95(side("95")).unwrap();
+    let v96 = Grid::<u8>::make_96(side("96")).unwrap();
+    let v97 = Grid::<u8>::make_97(side("97")).unwrap();
+    let v98 = Grid::<u8>::make_98(side("98")).unwrap();
+    let v99 = Grid::<u8>::make_99(side("99")).unwrap();
+```
+The call `v00.size(00)` and see_00(1) are in this line of prose text.
+The call `v01.size(01)` and see_01(1) are in this line of prose text.
+The call `v02.size(02)` and see_02(1) are in this line of prose text.
+The call `v03.size(03)` and see_03(1) are in this line of prose text.
+The call `v04.size(04)` and see_04(1) are in this line of prose text.
+The call `v05.size(05)` and see_05(1) are in this line of prose text.
+The call `v06.size(06)` and see_06(1) are in this line of prose text.
+The call `v07.size(07)` and see_07(1) are in this line of prose text.
+The call `v08.size(08)` and see_08(1) are in this line of prose text.
+The call `v09.size(09)` and see_09(1) are in this line of prose text.
+The call `v10.size(10)` and see_10(1) are in this line of prose text.
+The call `v11.size(11)` and see_11(1) are in this line of prose text.
+The call `v12.size(12)` and see_12(1) are in this line of prose text.
+The call `v13.size(13)` and see_13(1) are in this line of prose text.
+The call `v14.size(14)` and see_14(1) are in this line of prose text.
+The call `v15.size(15)` and see_15(1) are in this line of prose text.
+The call `v16.size(16)` and see_16(1) are in this line of prose text.
+The call `v17.size(17)` and see_17(1) are in this line of prose text.
+The call `v18.size(18)` and see_18(1) are in this line of prose text.
+The call `v19.size(19)` and see_19(1) are in this line of prose text.
+The call `v20.size(20)` and see_20(1) are in this line of prose text.
+The call `v21.size(21)` and see_21(1) are in this line of prose text.
+The call `v22.size(22)` and see_22(1) are in this line of prose text.
+The call `v23.size(23)` and see_23(1) are in this line of prose text.
+The call `v24.size(24)` and see_24(1) are in this line of prose text.
+The call `v25.size(25)` and see_25(1) are in this line of prose text.
+The call `v26.size(26)` and see_26(1) are in this line of prose text.
+The call `v27.size(27)` and see_27(1) are in this line of prose text.
+The call `v28.size(28)` and see_28(1) are in this line of prose text.
+The call `v29.size(29)` and see_29(1) are in this line of prose text.
+The call `v30.size(30)` and see_30(1) are in this line of prose text.
+The call `v31.size(31)` and see_31(1) are in this line of prose text.
+The call `v32.size(32)` and see_32(1) are in this line of prose text.
+The call `v33.size(33)` and see_33(1) are in this line of prose text.
+The call `v34.size(34)` and see_34(1) are in this line of prose text.
+The call `v35.size(35)` and see_35(1) are in this line of prose text.
+The call `v36.size(36)` and see_36(1) are in this line of prose text.
+The call `v37.size(37)` and see_37(1) are in this line of prose text.
+The call `v38.size(38)` and see_38(1) are in this line of prose text.
+The call `v39.size(39)` and see_39(1) are in this line of prose text.
+The call `v40.size(40)` and see_40(1) are in this line of prose text.
+The call `v41.size(41)` and see_41(1) are in this line of prose text.
+The call `v42.size(42)` and see_42(1) are in this line of prose text.
+The call `v43.size(43)` and see_43(1) are in this line of prose text.
+The call `v44.size(44)` and see_44(1) are in this line of prose text.
+The call `v45.size(45)` and see_45(1) are in this line of prose text.
+The call `v46.size(46)` and see_46(1) are in this line of prose text.
+The call `v47.size(47)` and see_47(1) are in this line of prose text.
+The call `v48.size(48)` and see_48(1) are in this line of prose text.
+The call `v49.size(49)` and see_49(1) are in this line of prose text.
+The call `v50.size(50)` and see_50(1) are in this line of prose text.
+The call `v51.size(51)` and see_51(1) are in this line of prose text.
+The call `v52.size(52)` and see_52(1) are in this line of prose text.
+The call `v53.size(53)` and see_53(1) are in this line of prose text.
+The call `v54.size(54)` and see_54(1) are in this line of prose text.
+The call `v55.size(55)` and see_55(1) are in this line of prose text.
+The call `v56.size(56)` and see_56(1) are in this line of prose text.
+The call `v57.size(57)` and see_57(1) are in this line of prose text.
+The call `v58.size(58)` and see_58(1) are in this line of prose text.
+The call `v59.size(59)` and see_59(1) are in this line of prose text.
+The call `v60.size(60)` and see_60(1) are in this line of prose text.
+The call `v61.size(61)` and see_61(1) are in this line of prose text.
+The call `v62.size(62)` and see_62(1) are in this line of prose text.
+The call `v63.size(63)` and see_63(1) are in this line of prose text.
+The call `v64.size(64)` and see_64(1) are in this line of prose text.
+The call `v65.size(65)` and see_65(1) are in this line of prose text.
+The call `v66.size(66)` and see_66(1) are in this line of prose text.
+The call `v67.size(67)` and see_67(1) are in this line of prose text.
+The call `v68.size(68)` and see_68(1) are in this line of prose text.
+The call `v69.size(69)` and see_69(1) are in this line of prose text.
+The call `v70.size(70)` and see_70(1) are in this line of prose text.
+The call `v71.size(71)` and see_71(1) are in this line of prose text.
+The call `v72.size(72)` and see_72(1) are in this line of prose text.
+The call `v73.size(73)` and see_73(1) are in this line of prose text.
+The call `v74.size(74)` and see_74(1) are in this line of prose text.
+The call `v75.size(75)` and see_75(1) are in this line of prose text.
+The call `v76.size(76)` and see_76(1) are in this line of prose text.
+The call `v77.size(77)` and see_77(1) are in this line of prose text.
+The call `v78.size(78)` and see_78(1) are in this line of prose text.
+The call `v79.size(79)` and see_79(1) are in this line of prose text.
+The call `v80.size(80)` and see_80(1) are in this line of prose text.
+The call `v81.size(81)` and see_81(1) are in this line of prose text.
+The call `v82.size(82)` and see_82(1) are in this line of prose text.
+The call `v83.size(83)` and see_83(1) are in this line of prose text.
+The call `v84.size(84)` and see_84(1) are in this line of prose text.
+The call `v85.size(85)` and see_85(1) are in this line of prose text.
+The call `v86.size(86)` and see_86(1) are in this line of prose text.
+The call `v87.size(87)` and see_87(1) are in this line of prose text.
+The call `v88.size(88)` and see_88(1) are in this line of prose text.
+The call `v89.size(89)` and see_89(1) are in this line of prose text.
+The call `v90.size(90)` and see_90(1) are in this line of prose text.
+The call `v91.size(91)` and see_91(1) are in this line of prose text.
+The call `v92.size(92)` and see_92(1) are in this line of prose text.
+The call `v93.size(93)` and see_93(1) are in this line of prose text.
+The call `v94.size(94)` and see_94(1) are in this line of prose text.
+The call `v95.size(95)` and see_95(1) are in this line of prose text.
+The call `v96.size(96)` and see_96(1) are in this line of prose text.
+The call `v97.size(97)` and see_97(1) are in this line of prose text.
+The call `v98.size(98)` and see_98(1) are in this line of prose text.
+The call `v99.size(99)` and see_99(1) are in this line of prose text.

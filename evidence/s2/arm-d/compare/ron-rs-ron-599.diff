@@ -1,0 +1,64 @@
+7a8,70
+> === WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+> --- EXAMPLE ISSUE 1 ---
+> 1: Lane version of the trace drops the last cells
+> 2:
+> 3: The lanes are only there for speed. For every grid, `trace_sum` and `trace_sum_lanes` should return the same number.
+> 4:
+> 5: They do not when the side of the grid is not a multiple of 4. The lane code adds the diagonal four cells at a time and never comes back for the rest.
+> 6:
+> 7: ```rust
+> 8: let grid = gridlet::Grid::filled(6, 1);
+> 9: let plain = gridlet::trace_sum(&grid);
+> 10: let lanes = gridlet::trace_sum_lanes(&grid);
+> 11: assert_eq!(plain, lanes); // fails, the lane sum is too small
+> 12: ```
+> 13:
+> 14: A scalar loop over the remainder would fix it.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+> {"claims":[{"line":3,"kind":"same_as","function":"trace_sum","other":"trace_sum_lanes"}]}
+> --- EXAMPLE ISSUE 2 ---
+> 1: Wrap-around is off by one in slot_after
+> 2:
+> 3: loopring 0.3.1, rustc 1.79, Linux
+> 4:
+> 5: I step a cursor round a ring of 8 slots. When the cursor is on the last slot, it walks off the end:
+> 6:
+> 7: ```rust
+> 8: use loopring::slot_after;
+> 9:
+> 10: let next = slot_after(7, 8);
+> 11: // next is 8, so buf[next] is out of range
+> 12: ```
+> 13:
+> 14: The second argument is the number of slots, so the last valid slot is 7. `slot_after(7, 8)` should return `0`.
+> 15:
+> 16: I think the comparison in there is `>` where it needs `>=`.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+> {"claims":[{"line":14,"kind":"returns","call":"slot_after(7, 8)","value":"0"}]}
+> --- EXAMPLE ISSUE 3 ---
+> 1: Panic when marking the bit just past the end
+> 2:
+> 3: Hi, and thanks for flagrow! I hit a crash while I was porting a small scheduler to it.
+> 4:
+> 5: ```rust
+> 6: fn main() {
+> 7:     // first argument: the bit, second argument: how many bits the set has
+> 8:     let set = flagrow::mark_bit(64, 64);
+> 9:     dbg!(set.is_ok());
+> 10: }
+> 11: ```
+> 12:
+> 13: The `dbg!` line is never reached. The output is:
+> 14:
+> 15: ```text
+> 16: thread 'main' panicked at src/row.rs:41:
+> 17: index out of bounds: the len is 64 but the index is 64
+> 18: ```
+> 19:
+> 20: Bits are numbered from zero, so bit 64 is one too far for this set. The function already has a `Result` in its signature, so I expected `mark_bit(64, 64)` to give an `Err` here, not a panic.
+> 21:
+> 22: Seen on the current main branch.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+> {"claims":[{"line":20,"kind":"fails","call":"mark_bit(64, 64)"}]}
+> === END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===

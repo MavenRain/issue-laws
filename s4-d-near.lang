@@ -1,0 +1,77 @@
+-- issue-laws S4, arm D: the embedding step. One program call gives the vectors of 6 issues and 12 examples, and the scores select examples and nothing else.
+-- Entries: embed (LOADS THE MODEL, the main session only), dry (no model). dryRun and dryBusy are the children of dry.
+-- Order: texts, input check, wait, new directory, vectors, scores, files. table.md is made from the score files after a read.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, sanitize, has)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, utf8)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, withLong, langc)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (UptimeText)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-lists.lang" (development, issueFile)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (reading)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-embed.lang" (Message, Vector, Width, Place, Placed, Backend, InputFault, InputFile, query, document, sendable, shownInputFault, charLimit, countLimit, modelWidth, isUnitOf, placedFrom, scoresOf, embedCmd, withVectors)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-rank.lang" (Look, WaitStep, LookCommand, PauseCommand, PauseCount, laterLook, lastLook, startNow, lookAgain, giveUp, lookCmd, pauseCmd, pauses, withSmall)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang" (ExampleName, OrderList, Scores, ShotNames, NearFault, orderOf, nearest, nearText, isQuietD)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-set-rules.lang" (Example, issueIn)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-set-check.lang" (examplesDir, loaded)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-near-rules.lang" (IssueId, DirPath, nearRoot, nearFileIn, shownScores, readScores, tableHead, tableRow)
+
+-- An issue has its text after `sanitize`. A result has the scores and the names from the score file.
+def NearIssue : Type 0 := Prod IssueId IssueText
+def nearIssueOf : IssueId -> IssueText -> NearIssue := fun (n : IssueId) (raw : IssueText) => pair n (sanitize raw)
+def noIssues : List NearIssue := nil
+def IssueScores : Type 0 := Prod IssueId Scores
+def noIssueScores : List IssueScores := nil
+def someIssueScores : List IssueScores -> Option (List IssueScores) := fun (xs : List IssueScores) => some xs
+def NearResult : Type 0 := Prod NearIssue (Prod Scores ShotNames)
+def noResults : List NearResult := nil
+def noPlace : Option Place := none
+def somePlace : Place -> Option Place := fun (p : Place) => some p
+
+def messagesFor : List NearIssue -> List Example -> List Message := fun (is : List NearIssue) (es : List Example) => listAppend (map (fun (i : NearIssue) => query (nearText (second i))) is) (map (fun (e : Example) => document (nearText (sanitize (issueIn e)))) es)
+def firstNotUnit : Width -> List Vector -> Option Place := fun (w : Width) (vs : List Vector) => fold (fun (v : Vector) (next : Place -> Option Place) (i : Place) => boolIf (isUnitOf w v) (next (intAdd i 1)) (somePlace i)) (fun (_ : Place) => noPlace) vs 0
+def waitStep : Look -> UptimeText -> WaitStep := fun (l : Look) (t : UptimeText) => boolIf (isQuietD t) startNow (either (fun (_ : Unit) => lookAgain) (fun (_ : Unit) => giveUp) l)
+def issueScores : List NearIssue -> OrderList -> List Vector -> Option (List IssueScores) := fun (is : List NearIssue) (o : OrderList) (vs : List Vector) => bind (placedFrom 0 (map (fun (i : NearIssue) => first i) is) vs) (fun (asked : List Placed) => bind (placedFrom (natToInt (listLen is)) o vs) (fun (store : List Placed) => fold (fun (p : Placed) (rest : Option (List IssueScores)) => bind (scoresOf (second p) store) (fun (s : Scores) => map (fun (xs : List IssueScores) => cons (pair (first p) s) xs) rest)) (someIssueScores noIssueScores) asked))
+
+-- The wait: a look, and a pause before the next one. The last look gives a start or an error.
+def Wait : Type 0 := Script ExitCode -> Script ExitCode
+def lookOnce : LookCommand -> Look -> Script ExitCode -> Wait := fun (c : LookCommand) (l : Look) (again start : Script ExitCode) => withSmall c (fun (out : Text) => either (fun (_ : Unit) => told "quiet, start: {textTrim out}" start) (fun (a : Sum Unit Unit) => either (fun (_ : Unit) => again) (fun (_ : Unit) => failed "NOT RUN: the machine did not become quiet (1-minute load below 10.00): {textTrim out}") a) (waitStep l out))
+def waitWith : LookCommand -> PauseCommand -> PauseCount -> Wait := fun (c : LookCommand) (p : PauseCommand) (count : PauseCount) (start : Script ExitCode) => fold (fun (again : Script ExitCode) => lookOnce c laterLook (withSmall p (fun (_ : Text) => again)) start) (lookOnce c lastLook (failed "NOT RUN") start) count
+
+-- The files.
+def loadedIssues : (List NearIssue -> Script ExitCode) -> Script ExitCode := fun (next : List NearIssue -> Script ExitCode) => fold (fun (n : IssueId) (rest : List NearIssue -> Script ExitCode) (done : List NearIssue) => reading (issueFile n) (fun (raw : Text) => rest (listAppend done (cons (nearIssueOf n raw) noIssues)))) next development noIssues
+def savedScores : DirPath -> List IssueScores -> Script ExitCode -> Script ExitCode := fun (dir : DirPath) (xs : List IssueScores) (next : Script ExitCode) => fold (fun (x : IssueScores) (rest : Script ExitCode) => save (nearFileIn dir (first x)) (shownScores (second x)) rest) next xs
+def resultFor : OrderList -> NearIssue -> Text -> (NearResult -> Script ExitCode) -> Script ExitCode := fun (o : OrderList) (i : NearIssue) (t : Text) (k : NearResult -> Script ExitCode) => option (failed "STOP: {first i}: the score file is not readable") (fun (xs : Scores) => either (fun (_ : NearFault) => failed "STOP: {first i}: no three nearest examples") (fun (s : ShotNames) => k (pair i (pair xs s))) (nearest o xs)) (readScores t)
+def readBack : DirPath -> OrderList -> List NearIssue -> (List NearResult -> Script ExitCode) -> Script ExitCode := fun (dir : DirPath) (o : OrderList) (is : List NearIssue) (next : List NearResult -> Script ExitCode) => fold (fun (i : NearIssue) (rest : List NearResult -> Script ExitCode) (done : List NearResult) => reading (nearFileIn dir (first i)) (fun (t : Text) => resultFor o i t (fun (r : NearResult) => rest (listAppend done (cons r noResults))))) next is noResults
+def tableOf : List NearResult -> Text := fun (rs : List NearResult) => "{textJoin "\n" (cons tableHead (map (fun (r : NearResult) => tableRow (first (first r)) (second (first r)) (first (second r)) (second (second r))) rs))}\n"
+
+-- The step. `embed` and `dry` differ only in the wait, the backend, the directory and what comes after the table.
+def After : Type 0 := OrderList -> List NearResult -> Script ExitCode
+def withScores : DirPath -> OrderList -> List NearIssue -> After -> List Vector -> Script ExitCode := fun (dir : DirPath) (o : OrderList) (is : List NearIssue) (k : After) (vs : List Vector) => option (option (failed "STOP: a vector has no score") (fun (xs : List IssueScores) => savedScores dir xs (readBack dir o is (fun (rs : List NearResult) => save "{dir}/table.md" (tableOf rs) (told (tableOf rs) (k o rs))))) (issueScores is o vs)) (fun (p : Place) => failed "STOP: vector {intToText p} is not a unit vector") (firstNotUnit modelWidth vs)
+def sentAfter : Wait -> Backend -> DirPath -> List Message -> (List Vector -> Script ExitCode) -> Script ExitCode := fun (wait : Wait) (b : Backend) (dir : DirPath) (ms : List Message) (k : List Vector -> Script ExitCode) => either (fun (f : InputFault) => failed "NOT RUN: {shownInputFault f}") (fun (_ : InputFile) => wait (makeDir dir (withVectors b "{dir}/embed" ms k))) (sendable charLimit countLimit ms)
+def nearRun : Wait -> Backend -> DirPath -> After -> Script ExitCode := fun (wait : Wait) (b : Backend) (dir : DirPath) (k : After) => reading "{examplesDir}/ORDER.txt" (fun (t : Text) => option (failed "STOP: ORDER.txt is refused") (fun (o : OrderList) => loaded examplesDir o (fun (es : List Example) => loadedIssues (fun (is : List NearIssue) => sentAfter wait b dir (messagesFor is es) (withScores dir o is k)))) (orderOf t))
+def embed : Entry := entryOf 1000000000 0 (nearRun (waitWith lookCmd pauseCmd pauses) embedCmd nearRoot (fun (_ : OrderList) (_ : List NearResult) => ended (exitCodeOf 0))) onInt
+
+-- The made-up vectors: only the first 12 components are not always zero. Example i is 1.0 at place i.
+def places : List Place := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+def wrapped : Place -> Place := fun (p : Place) => boolIf (intLt p 12) p (intSub p 12)
+def zeroTail : Nat -> Text := fun (n : Nat) => fold (fun (t : Text) => textConcat t ",0.0000000") "" n
+def fakeCell : Place -> Place -> Text := fun (j i : Place) => boolIf (intEq i j) "0.6400000" (boolIf (intEq i (wrapped (intAdd j 4))) "0.6000000" (boolIf (intEq i (wrapped (intAdd j 7))) "0.4800000" "0.0000000"))
+def fakeRow : (Place -> Text) -> Text := fun (cell : Place -> Text) => "[{textJoin "," (map cell places)}{zeroTail 756}]"
+def fakeVectors : Text := "[{textJoin "," (listAppend (map (fun (j : Place) => fakeRow (fakeCell j)) (filter (fun (j : Place) => intLt j 6) places)) (map (fun (e : Place) => fakeRow (fun (i : Place) => boolIf (intEq i e) "1.0000000" "0.0000000")) places))}]\n"
+
+-- The known answer for issue j, far to near: j+7, j+4, j.
+def nameAt : OrderList -> Place -> ExampleName := fun (o : OrderList) (p : Place) => option "(no name)" (fun (n : ExampleName) => n) (bind (intToNat (wrapped p)) (fun (i : Nat) => listGet o i))
+def verdictLine : OrderList -> NearResult -> Place -> Text := fun (o : OrderList) (r : NearResult) (j : Place) => (fun (got wanted : Text) => boolIf (textEq got wanted) "PASS {first (first r)}: {got}" "FAIL {first (first r)}: {got}, expected {wanted}") "{first (second (second r))}, {first (second (second (second r)))}, {second (second (second (second r)))}" "{nameAt o (intAdd j 7)}, {nameAt o (intAdd j 4)}, {nameAt o j}"
+def noVerdicts : List Text := nil
+def verdicts : OrderList -> List NearResult -> List Text := fun (o : OrderList) (rs : List NearResult) => fold (fun (r : NearResult) (next : Place -> List Text) (j : Place) => cons (verdictLine o r j) (next (intAdd j 1))) (fun (_ : Place) => noVerdicts) rs 0
+def checkedAnswers : After := fun (o : OrderList) (rs : List NearResult) => told (textJoin "\n" (verdicts o rs)) (boolIf (boolAnd (intEq (natToInt (listLen rs)) 6) (boolNot (has (textJoin "\n" (verdicts o rs)) "FAIL"))) (ended (exitCodeOf 0)) (failed "FAIL the known answer"))
+
+def dryChild : UptimeText -> Script ExitCode := fun (load : UptimeText) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: DIR") (fun (b : Bytes) => nearRun (waitWith (command ["/bin/echo", load]) (command ["/bin/sleep", "0"]) 2) (fun (_ : Text) => command ["/bin/cat", "{utf8 b}/fake.json"]) (utf8 b) checkedAnswers) (listGet args 0))
+def dryRun : Entry := entryOf 1000000000 0 (dryChild "load averages: 9.99 1.00 1.00") onInt
+def dryBusy : Entry := entryOf 1000000000 0 (dryChild "load averages: 10.00 1.00 1.00") onInt
+
+def Outcome : Type 0 := Prod Text Bool
+def child : Text -> DirPath -> Int -> Text -> (Outcome -> Script ExitCode) -> Script ExitCode := fun (entry : Text) (dir : DirPath) (code : Int) (words : Text) (k : Outcome -> Script ExitCode) => withLong (command [langc, "run", "{work}/s4-d-near.lang", entry, dir]) (fun (got : Nat) (out err : Text) => (fun (ok : Bool) => k (pair "== {entry} {dir}: exit {intToText (natToInt got)}, expected {intToText code}: {boolIf ok "PASS" "FAIL"}\n{out}{err}" ok)) (boolAnd (intEq (natToInt got) code) (has out words)))
+def dryEnd : DirPath -> List Outcome -> Script ExitCode := fun (dir : DirPath) (os : List Outcome) => withLong (command ["/bin/test", "-e", "{dir}-busy"]) (fun (code : Nat) (_ _ : Text) => (fun (ok : Bool) => (fun (report : Text) => save "{work}/evidence/s2/arm-d/near-dry.txt" report (told report (ended (boolIf ok (exitCodeOf 0) (exitCodeOf 1))))) "{textJoin "\n" (map (fun (x : Outcome) => first x) os)}\nbusy directory not made: {boolIf (intEq (natToInt code) 1) "PASS" "FAIL"}\nRESULT {boolIf ok "PASS" "FAIL"} {dir}\n") (fold (fun (x : Outcome) (rest : Bool) => boolAnd (second x) rest) (intEq (natToInt code) 1) os))
+def dryIn : DirPath -> Script ExitCode := fun (dir : DirPath) => makeDir dir (save "{dir}/fake.json" fakeVectors (child "dryRun" dir 0 "PASS" (fun (a : Outcome) => child "dryRun" dir 1 "NOT RUN, no new directory" (fun (b : Outcome) => child "dryBusy" "{dir}-busy" 1 "did not become quiet" (fun (c : Outcome) => dryEnd dir [a, b, c])))))
+def dry : Entry := entryOf 1000000000 0 (withSmall (command ["/bin/date", "+%s"]) (fun (stamp : Text) => dryIn "{work}/evidence/s2/arm-d/near-dry-{textTrim stamp}")) onInt

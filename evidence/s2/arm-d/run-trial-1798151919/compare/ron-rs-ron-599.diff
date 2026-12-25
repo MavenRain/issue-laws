@@ -1,0 +1,51 @@
+7a8,57
+> === WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+> --- EXAMPLE ISSUE 1 ---
+> 1: Wrap-around is off by one in slot_after
+> 2:
+> 3: loopring 0.3.1, rustc 1.79, Linux
+> 4:
+> 5: I step a cursor round a ring of 8 slots. When the cursor is on the last slot, it walks off the end:
+> 6:
+> 7: ```rust
+> 8: use loopring::slot_after;
+> 9:
+> 10: let next = slot_after(7, 8);
+> 11: // next is 8, so buf[next] is out of range
+> 12: ```
+> 13:
+> 14: The second argument is the number of slots, so the last valid slot is 7. `slot_after(7, 8)` should return `0`.
+> 15:
+> 16: I think the comparison in there is `>` where it needs `>=`.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+> {"claims":[{"line":14,"kind":"returns","call":"slot_after(7, 8)","value":"0"}]}
+> --- EXAMPLE ISSUE 2 ---
+> 1: Wrong week count for a long year
+> 2:
+> 3: The ISO calendar has 52 weeks in most years and 53 in a long one. `almanacle` seems to miss the case of a leap year that starts on a Wednesday.
+> 4:
+> 5: ```rust
+> 6: let weeks = almanacle::iso_weeks_in(2020);
+> 7: // 52 today
+> 8: ```
+> 9:
+> 10: What I expect, checked against a printed calendar:
+> 11:
+> 12: - `iso_weeks_in(2020)` is `53`, because 1 January 2020 was a Wednesday and 2020 is a leap year.
+> 13: - `iso_weeks_in(2021)` is `52`. This one is already correct, so a fix has to keep it.
+> 14:
+> 15: Our payroll run skips a week at the end of the year because of this, so a point release would be very welcome.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+> {"claims":[{"line":12,"kind":"returns","call":"iso_weeks_in(2020)","value":"53"},{"line":13,"kind":"returns","call":"iso_weeks_in(2021)","value":"52"}]}
+> --- EXAMPLE ISSUE 3 ---
+> 1: dice_pool accepts dice with no sides
+> 2:
+> 3: `dice_pool(3, 0)` must return an error: a die with zero sides cannot be rolled. Today it hands back a pool of three such dice and the mistake only shows up later.
+> 4:
+> 5: ```rust
+> 6: let pool = tumblebone::dice_pool(3, 0)?; // no error here
+> 7: let total = pool.roll(&mut rng); // hangs
+> 8: ```
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+> {"claims":[{"line":3,"kind":"fails","call":"dice_pool(3, 0)"}]}
+> === END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===

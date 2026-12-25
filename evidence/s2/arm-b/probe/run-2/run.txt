@@ -1,0 +1,2 @@
+exit 0
+["/opt/homebrew/bin/llama-embedding","-m","/Users/oobi/.ollama/models/blobs/sha256-970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6","-f","/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/probe/run-2/input.txt","--no-escape","--embd-separator","<#sep#>","--embd-output-format","array","--pooling","mean","--embd-normalize","2","-c","2048","-b","2048","-ub","2048","--device","none","--offline"]

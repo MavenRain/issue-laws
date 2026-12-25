@@ -1,0 +1,45 @@
+-- issue-laws output. Open laws: obligations on the fixed code. They are not proved for the real code.
+-- source: https://github.com/paupino/rust-decimal/issues/829
+-- model: qwen3:4b-instruct-2507-q4_K_M sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 (frozen; it selects from per-issue enums)
+-- prelude: issue-laws prelude v1
+
+-- issue-laws prelude v1. Observed behaviour of a Rust codebase, as source text.
+-- The type names are transparent aliases of Bytes: repair-lang refuses a guest `family` (REFUSE_DATA).
+def RustPath : Type 0 := Bytes
+def ArgSource : Type 0 := Bytes
+def RustExpr : Type 0 := Bytes
+def Call : Type 0 := Prod RustPath ArgSource
+def Observation : Type 0 := Sum RustExpr (Sum Unit Unit)
+def returned : RustExpr -> Observation := fun v => inl v
+def failed : Observation := inr (inl unit)
+def panicked : Observation := inr (inr unit)
+def Codebase : Type 0 := Call -> Observation
+def survives : Observation -> Flag := fun o =>
+  either (fun (v : RustExpr) => flagYes)
+    (fun (r : Sum Unit Unit) => either (fun (u : Unit) => flagYes) (fun (u : Unit) => flagNo) r) o
+def andThen : Codebase -> RustPath -> Observation -> Observation := fun run g o =>
+  either (fun (v : RustExpr) => run (pair g v)) (fun (r : Sum Unit Unit) => inr r) o
+
+def Returns : Call -> RustExpr -> Codebase -> Type 0 := fun c v run => Path Observation (run c) (returned v)
+def Fails : Call -> Codebase -> Type 0 := fun c run => Path Observation (run c) failed
+def NeverPanics : RustPath -> Codebase -> Type 0 := fun f run =>
+  (args : ArgSource) -> Path Flag (survives (run (pair f args))) flagYes
+def Coincide : RustPath -> RustPath -> Codebase -> Type 0 := fun f g run =>
+  (args : ArgSource) -> Path Observation (run (pair f args)) (run (pair g args))
+def RoundTrip : RustPath -> RustPath -> Codebase -> Type 0 := fun f g run =>
+  (x : RustExpr) -> Path Observation (andThen run g (run (pair f x))) (returned x)
+
+def alwaysFails : Codebase := fun c => failed
+def alwaysPanics : Codebase := fun c => panicked
+def echo : Codebase := fun c => returned (second c)
+def ownName : Codebase := fun c => returned (first c)
+
+-- line 1: `to_f32` double-rounds through `f64`
+-- claim: fails: to_f32_is_correctly_rounded() must return Err or None, and must not panic
+def issueLaw0 : Codebase -> Type 0 := Fails (pair (bytes (cons 116 (cons 111 (cons 95 (cons 102 (cons 51 (cons 50 (cons 95 (cons 105 (cons 115 (cons 95 (cons 99 (cons 111 (cons 114 (cons 114 (cons 101 (cons 99 (cons 116 (cons 108 (cons 121 (cons 95 (cons 114 (cons 111 (cons 117 (cons 110 (cons 100 (cons 101 (cons 100 nil)))))))))))))))))))))))))))) (bytes nil))
+def issueLaw0Sat : issueLaw0 alwaysFails := refl
+
+-- line 7: | `16777217.000000001` | `16777216.0` | `16777218.0` |
+-- claim: same_as: to_f32 and parse must give the same result on every input
+def issueLaw1 : Codebase -> Type 0 := Coincide (bytes (cons 116 (cons 111 (cons 95 (cons 102 (cons 51 (cons 50 nil))))))) (bytes (cons 112 (cons 97 (cons 114 (cons 115 (cons 101 nil))))))
+def issueLaw1Sat : issueLaw1 alwaysFails := fun args => refl

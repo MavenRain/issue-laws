@@ -1,0 +1,36 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+1: `simplify_vw_idx` drops points when `epsilon` is zero
+2:
+3: ```rust
+4: #![allow(deprecated)]
+5: use geo::{LineString, SimplifyVw, SimplifyVwIdx};
+6:
+7: fn main() {
+8:     let line_string = LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]);
+9:     println!("simplify_vw(0.0):     {:?}", line_string.simplify_vw(0.0));
+10:     println!("simplify_vw_idx(0.0): {:?}", line_string.simplify_vw_idx(0.0));
+11: }
+12: ```
+13:
+14: Output:
+15:
+16: ```
+17: simplify_vw(0.0):     LINESTRING(0.0 0.0,1.0 0.0,2.0 0.0)
+18: simplify_vw_idx(0.0): [0, 2]
+19: ```
+20:
+21: `SimplifyVw`'s docs say "An epsilon less than or equal to zero will return an unaltered version of the geometry", and `simplify_vw_idx` is documented as returning the indices of the points `simplify_vw` retains. It leaves out the middle coordinate that `simplify_vw` keeps; I'd expect `[0, 1, 2]`. Negative epsilons behave the same way, and any positive epsilon agrees with `simplify_vw`.
+22:
+23: Tested on geo 0.33.1 and current main, where both methods are on `SimplifyVw` and the deprecation allow is unnecessary.
+24:
+25: (Another bug found while getting the hegel tests ready)<|im_end|>
+<|im_start|>assistant

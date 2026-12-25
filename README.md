@@ -5,6 +5,7 @@ This repository records development experiments on laws generated from Rust issu
 - [A2](evidence/s2/arm-a2/MARKS.md) replayed six saved outputs with a revised contradiction filter. Two of its three additional laws were useful. The filter was designed after inspecting these cases.
 - [A3](evidence/s2/arm-a3/MARKS.md) changed candidate extraction. Six of [13 laws](evidence/s2/arm-a3/useful/USEFUL.md) were useful.
 - [Arm B](evidence/s2/arm-b/MARKS.md) ranked candidates. It completed five issues and produced the same laws as A3 on those issues. Four of [ten laws](evidence/s2/arm-b/useful/USEFUL.md) were useful. WKT never ran in B and is excluded from this comparison.
+- [Arm D](evidence/s2/arm-d/compare/table.md) adds three worked examples to each A3 prompt. The six requests are ready. This snapshot contains no D model results.
 
 ## Arm E diagnostics
 
@@ -25,6 +26,19 @@ Run these commands from the repository root with the Errand compiler.
 
 The verifier checks the A2 controls and additions, the A3 controls and measurements, and the copies used by B. It compares tables with the parent and fix logs, checks the saved programs against the dry runs byte for byte, and reconstructs the A3 and B summary rows. It reads the recorded evidence without compiling Rust or running a model.
 
+### Arm D inputs
+
+Run from the repository root with Errand and `/usr/bin/shasum`.
+
+```text
+../errand-lang/build/langc check --json s4-d-verify.lang
+../errand-lang/build/langc run s4-d-verify.lang verify
+```
+
+The verifier checks all 36 frozen files in each snapshot and all six request manifests. It also compares each schema with A3 and checks that removing one example block restores the A3 prompt. It reads only checkout files.
+
+The [original manifest](evidence/s2/arm-d/pre-review/FROZEN.txt) and [original runner](evidence/s2/arm-d/pre-review/s4-d-run.lang.txt) belong to the recorded rehearsal. The [active manifest](evidence/s2/arm-d/FROZEN.txt) changes only the runner digest. The reviewed runner recomputes the complete list of expected hashes before starting a run. The examples, order, rankings, prompts and schemas are unchanged.
+
 ### Arm E diagnostics
 
 Use the Errand and repair-lang compilers. The commands below assume sibling checkouts named `errand-lang` and `repair-lang` with their compilers in `build/langc`. To use other locations, set `ERRAND_LANGC` and `REPAIR_LANGC` to the compiler paths and invoke the corresponding Errand binary. Run from the repository root.
@@ -39,6 +53,18 @@ Verification uses a temporary directory. It removes the recorded suffix from eac
 ## Scope
 
 The prompts and handoffs describe the original experiments. Running the replay, build or model drivers requires the full local workspace, including additional Errand modules, crate sources, raw runs and frozen expectations. Some drivers and recorded diagnostics contain absolute paths from that workspace. The checkout verifiers above run independently of those inputs. The archived negative controls record the original runs and retain their original source and diagnostics.
+
+### D scoring in the full workspace
+
+Use `langc run s4-d-run.lang verifyInputs` to check the frozen request inputs without starting a model. The entries in `s4-ab-site-test.lang` exercise scoring in temporary directories using saved answers. They require `fd`.
+
+- `arm`, `regress` and `trial` check arm selection, the A3 digests and a paired replay. The D trial uses copies of A3 answers. Equal scores test the scorer and say nothing about the effect of adding examples.
+- `preflight`, `mixed`, `failure` and `stale` check invalid inputs, incomplete answers, failed writes and stale records.
+- `retry`, `orphan` and `stray` check interruption recovery and reject unrelated output changes.
+
+`decide d` checks the selected runs and frozen inputs before writing. It marks the decision pending until the children return verdicts and the inputs are checked again. A single-issue retry must preserve the other issues' output hashes. After a failed child, retry the same issue or replay all six saved answers. `verifyD [SITE]` in `s4-ab-decide.lang` checks the combined decision record, inputs and scores without writing. `score d [SITE]` runs those checks before publishing `SCORE.md`.
+
+### E diagnostics in the full workspace
 
 - `s4-e-close.lang look` runs read-only checks and lists available local evidence.
 - `s4-e-close.lang stage` stages the named session files. It leaves Git locks alone.

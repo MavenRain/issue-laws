@@ -1,0 +1,10 @@
+| georust-wkt-169 | complete | 3 | 3 | 0 | 3 | 3 | 0 |
+items of `fails` that are not in `calls`: none
+filter of arm A: 3 of 3 decoded claims kept
+KEPT: line 8: returns: w.to_string() must return "POINT(1 2)"
+KEPT: line 9: fails: wkt::Wkt::<f64>::from_str("POINT(1 2))") must return Err or None, and must not panic
+KEPT: line 10: fails: wkt::Wkt::<f64>::from_str("POINT(1 2) foo") must return Err or None, and must not panic
+filter A2: 3 of 3 decoded claims kept
+KEPT: line 8: returns: w.to_string() must return "POINT(1 2)"
+KEPT: line 9: fails: wkt::Wkt::<f64>::from_str("POINT(1 2))") must return Err or None, and must not panic
+KEPT: line 10: fails: wkt::Wkt::<f64>::from_str("POINT(1 2) foo") must return Err or None, and must not panic

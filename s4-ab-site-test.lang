@@ -1,0 +1,238 @@
+-- Regress A3 and exercise D on distinct temporary sites. No model calls or Rust builds.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (command, save, makeDir, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, withLong, langc)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (isZero, shownNat)
+import "/Users/oobi/Documents/issue-laws-work/s4-c-gate.lang" (Continue)
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (texts, has)
+import "/Users/oobi/Documents/issue-laws-work/s4-c-run.lang" (withPlan)
+import "/Users/oobi/Documents/issue-laws-work/s4-guard.lang" (DevIssue)
+import "s4-ab-arm.lang" (ScoredArm, armA3, armD, SiteRoot, scoresIn, scoresOf, runsIn, runsOf, Line, linesIn, rowsIn)
+import "s4-ab-d-test.lang" (goodSite, rejectedAt, quiet)
+import "s4-ab-manifest.lang" (Manifest, sameRecords)
+import "s4-e-checks.lang" (decisions)
+import "s4-e-session.lang" (temporary, readText)
+
+def TestSite : Type 0 := Text
+def SourceName : Type 0 := Text
+def good : Script ExitCode := ended (exitCodeOf 0)
+def verdict : Text -> Continue := fun (t : Text) (ok : Bool) => boolIf ok (told "PASS: {t}" good) (failed "FAIL: {t}")
+def scanPassed : Nat -> Text -> Text -> Bool := fun (code : Nat) (out err : Text) =>
+  boolAnd (isZero code) (boolAnd (textEq out "") (textEq err ""))
+def lawNamesFree : Path (List Bool)
+  (decisions [scanPassed 0 "" "", scanPassed 0 "abd_geo" "", scanPassed 1 "" "", scanPassed 0 "" "error"])
+  (decisions [true, false, false, false]) := refl
+
+-- 1. RED: a stub in a copy of a source file must be refused by its laws. Then the source files themselves are checked.
+def Stub : Type 0 := Prod SourceName (Prod Text Text)
+def stubs : List Stub -> List Stub := fun (xs : List Stub) => xs
+def checked : Text -> (Nat -> Text -> Text -> Script ExitCode) -> Script ExitCode := fun (f : Text) (k : Nat -> Text -> Text -> Script ExitCode) => withLong (command [langc, "check", "--json", f]) k
+def refused : TestSite -> Stub -> Continue -> Continue := fun (place : TestSite) (c : Stub) (k : Continue) (ok : Bool) =>
+  readText "{work}/s4-ab-arm.lang" (fun (t : Text) =>
+    boolIf (has t (first (second c)))
+      (save "{place}/{first c}.lang" (textReplace (first (second c)) (second (second c)) t)
+        (checked "{place}/{first c}.lang" (fun (code : Nat) (out err : Text) =>
+          boolIf (rejectedAt (first c) code out) (told "RED at {first c}" (k ok))
+            (failed "Expected {first c}: {textSlice out 0 500} {textSlice err 0 300}"))))
+      (failed "Missing stub target for {first c}"))
+def accepted : SourceName -> Continue -> Continue := fun (f : SourceName) (k : Continue) (ok : Bool) => checked "{work}/{f}" (fun (code : Nat) (out err : Text) => told "check {f}: exit {shownNat code} {textSlice out 0 (boolIf (isZero code) 120 900)}{textSlice err 0 900}" (k (boolAnd ok (isZero code))))
+def armStubs : List Stub := stubs [
+  pair "lawArmName" (pair "(fun (_ : Unit) => d) r)" "(fun (_ : Unit) => b) r)"),
+  pair "lawArmOf" (pair "(some armD) noArm" "(some armB) noArm"),
+  pair "lawRunnerRecord" (pair "timeLimitText : RunText := \"timed out\"" "timeLimitText : RunText := \"time limit\""),
+  pair "lawSiteArgument" (pair "textStartsWith \"/\" s" "true")]
+def namesFree : Continue -> Continue := fun (k : Continue) (ok : Bool) =>
+  withLong (command ["fd", "--hidden", "--no-ignore", "--show-errors", "-j", "1", "^(abd_|kabd_)", work])
+    (fun (code : Nat) (out err : Text) => told "Arm D bin names: [{textSlice out 0 300}]{textSlice err 0 300}"
+      (k (boolAnd ok (scanPassed code out err))))
+def arm : Entry := entryOf 128000000 0
+  (temporary (fun (place : TestSite) => accepted "s4-ab-arm.lang" (fold (refused place) (namesFree (verdict "arm")) armStubs) true)) onInt
+
+-- A3 and D run independently of the real output directories.
+def setupA3 : SiteRoot -> DevIssue -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (i : DevIssue) (next : Script ExitCode) =>
+    makeDir "{runsIn s armA3}/{first i}"
+      (withLong (command ["/bin/cp", "{runsOf armA3}/{first i}/model.json", "{runsIn s armA3}/{first i}/model.json"])
+        (fun (code : Nat) (_ err : Text) => boolIf (isZero code) next (failed err)))
+def scorerResult : Nat -> Line -> Nat -> Text -> Text -> Bool :=
+  fun (want : Nat) (part : Line) (code : Nat) (out err : Text) =>
+    boolAnd (intEq (natToInt code) (natToInt want)) (boolOr (has out part) (has err part))
+def lawScorerResult : Path (List Bool)
+  (decisions [scorerResult 1 "missing" 1 "missing" "", scorerResult 1 "missing" 1 "" "missing",
+    scorerResult 1 "missing" 0 "missing" "", scorerResult 1 "missing" 1 "" "other"])
+  (decisions [true, true, false, false]) := refl
+def runScorer : List Text -> Nat -> Text -> Script ExitCode -> Script ExitCode :=
+  fun (args : List Text) (want : Nat) (part : Text) (next : Script ExitCode) =>
+    withLong (listAppend (command [langc, "run", "{work}/s4-ab-decide.lang"]) args) (fun (code : Nat) (out err : Text) =>
+      boolIf (scorerResult want part code out err)
+        (told "PASS {textJoin " " args} [{shownNat code}]: {part}" next)
+        (failed "FAIL {textJoin " " args}: exit {shownNat code}, expected {shownNat want} and {part}\n{out}{err}"))
+-- On macOS fd resolves /var and /tmp to their /private paths.
+def atSite : SiteRoot -> Manifest -> Manifest := fun (s : SiteRoot) (t : Manifest) =>
+  boolIf (boolOr (textStartsWith "/var/" s) (textStartsWith "/tmp/" s)) (textReplace "  /private{s}/" "  {s}/" t) t
+def asA3 : SiteRoot -> ScoredArm -> Manifest -> Manifest := fun (s : SiteRoot) (a : ScoredArm) (t : Manifest) =>
+  textReplace "  {runsIn s a}/" "  {runsOf armA3}/" (textReplace "  {scoresIn s a}/" "  {scoresOf armA3}/" (atSite s t))
+def lawSavedLocation : Path (Prod Manifest Manifest)
+  (pair (asA3 "/var/t" armA3 "aa  /private/var/t/out/s4-a3/i/a/report.txt\n")
+    (asA3 "/tmp/t" armD "bb  /tmp/t/evidence/s2/arm-d/score/i.gate.txt\n"))
+  (pair "aa  {runsOf armA3}/i/a/report.txt\n" "bb  {scoresOf armA3}/i.gate.txt\n") := refl
+def compareSaved : SiteRoot -> ScoredArm -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (a : ScoredArm) (next : Script ExitCode) =>
+    readText "{scoresIn s a}/SHA256.txt" (fun (fresh : Text) =>
+      readText "{scoresOf armA3}/SHA256.txt" (fun (old : Text) =>
+        boolIf (sameRecords (asA3 s a fresh) old)
+          (told "PASS all {shownNat (listLen (textLines old))} A3 digests match" next)
+          (failed "FAIL: different score files in {scoresIn s a}")))
+def regress : Entry := entryOf 128000000 0 (temporary (fun (s : TestSite) =>
+  withPlan (fun (xs : List DevIssue) => fold (setupA3 s)
+    (runScorer (texts ["decide", "a3", "all", s]) 0 "hashes in" (compareSaved s armA3 good)) xs))) onInt
+def equalPair : List Line -> Bool := fun (rows : List Line) =>
+  boolAnd (intEq (natToInt (listLen rows)) 2)
+    (option false (fun (a : Line) => option false (textEq a) (listGet rows 1)) (listGet rows 0))
+def lawBothRows : Path (List Bool)
+  (decisions [equalPair (linesIn ["row", "row"]), equalPair (linesIn ["row", "other"]),
+    equalPair (linesIn ["row"]), equalPair (linesIn []), equalPair (linesIn ["row", "row", "row"])])
+  (decisions [true, false, false, false, false]) := refl
+def scorePath : SiteRoot -> Text := fun (s : SiteRoot) => "{scoresIn s armD}/SCORE.md"
+def matchingRows : SiteRoot -> List DevIssue -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (xs : List DevIssue) (next : Script ExitCode) =>
+    readText (scorePath s) (fun (report : Text) =>
+      fold (fun (i : DevIssue) (rest : Script ExitCode) =>
+        boolIf (equalPair (filter (textStartsWith "| {first i} |") (rowsIn report)))
+          rest (failed "FAIL: unequal or missing scores for {first i}"))
+        (told "PASS all A3 and D rows match" next) xs)
+def trial : Entry := entryOf 128000000 0 (temporary (fun (s : TestSite) =>
+  withPlan (fun (xs : List DevIssue) => goodSite s xs
+    (runScorer (texts ["decide", "d", "all", s]) 0 "hashes in" (compareSaved s armD
+      (runScorer (texts ["verifyD", s]) 0 "verified A3 and D scores"
+        (quiet (command ["/bin/test", "!", "-e", scorePath s])
+          (runScorer (texts ["score", "d", s]) 0 "SCORE.md" (matchingRows s xs good))))))))) onInt
+
+-- An incomplete reply, a time limit with valid JSON and a complete empty reply.
+def IssueName : Type 0 := Text
+def imageName : IssueName := "image-rs-image-2693"
+def decimalName : IssueName := "paupino-rust-decimal-829"
+def ronName : IssueName := "ron-rs-ron-599"
+def mixedLines : List Line := linesIn [
+  "| {imageName} | NOT COMPLETE JSON | 0 | 0 | 0 | 0 | 0 |",
+  "- {imageName}: NO COMPLETE ANSWER: the answer is not complete JSON",
+  "| {decimalName} | NOT COMPLETE JSON | 0 | 0 | 0 | 0 | 0 |",
+  "- {decimalName}: NO COMPLETE ANSWER: the run ended at its time limit",
+  "| {ronName} | complete | 0 | 0 | 0 | 0 | 0 |"]
+def includesRow : List Line -> Line -> Bool := fun (rows : List Line) (start : Line) =>
+  boolNot (isZero (listLen (filter (textStartsWith start) rows)))
+def mixedReport : List Line -> Bool := fun (rows : List Line) =>
+  fold (fun (l : Line) (ok : Bool) => boolAnd ok (includesRow rows l))
+    (boolNot (includesRow rows "- {ronName}: NO COMPLETE ANSWER:")) mixedLines
+def lawMixedReport : Path (List Bool)
+  (decisions [mixedReport mixedLines, mixedReport (linesIn []),
+    mixedReport (cons "- {ronName}: NO COMPLETE ANSWER: invalid" mixedLines),
+    mixedReport (filter (fun (l : Line) => boolNot (has l "time limit")) mixedLines)])
+  (decisions [true, false, false, false]) := refl
+def dFile : SiteRoot -> IssueName -> Text -> Text := fun (s : SiteRoot) (n : IssueName) (f : Text) =>
+  "{runsIn s armD}/{n}/{f}"
+def noFile : Text -> Script ExitCode -> Script ExitCode := fun (p : Text) =>
+  quiet (command ["/bin/test", "!", "-e", p])
+def decideD : SiteRoot -> IssueName -> Nat -> Line -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (n : IssueName) => runScorer (texts ["decide", "d", n, s])
+def scoreD : SiteRoot -> Nat -> Line -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) => runScorer (texts ["score", "d", s])
+def withFixture : (SiteRoot -> Script ExitCode) -> Script ExitCode :=
+  fun (test : SiteRoot -> Script ExitCode) => temporary (fun (s : TestSite) =>
+    withPlan (fun (xs : List DevIssue) => goodSite s xs (test s)))
+def checkMixed : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  readText (scorePath s) (fun (report : Text) =>
+    boolIf (mixedReport (textLines report))
+      (noFile (dFile s imageName "a/report.txt") (noFile (dFile s decimalName "a2/laws.lang")
+        (told "PASS time limit, cut answer, empty array and stale reports" good)))
+      (failed "FAIL: incorrect zero-claim results\n{textJoin "\n" (rowsIn report)}"))
+def mixedIn : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  makeDir (dFile s imageName "a") (makeDir (dFile s decimalName "a2")
+    (save (dFile s imageName "a/report.txt") "stale" (save (dFile s decimalName "a2/laws.lang") "stale"
+      (save (dFile s imageName "model.json") "\{\"claims\":["
+        (save (dFile s ronName "model.json") "\{\"claims\":[]}"
+          (save (dFile s decimalName "run.txt") "timed out\n"
+            (decideD s "all" 0 "hashes in" (scoreD s 0 "SCORE.md" (checkMixed s)))))))))
+def mixed : Entry := entryOf 128000000 0 (withFixture mixedIn) onInt
+
+-- The parent must reject an invalid site before creating even the input list.
+def preflightIn : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  quiet (command ["/bin/mv", dFile s ronName "model.json", dFile s ronName "away"])
+    (decideD s "all" 1 "no model.json" (noFile (scoresIn s armD)
+      (quiet (command ["/bin/mv", dFile s ronName "away", dFile s ronName "model.json"])
+        (save (dFile s imageName "prompt.txt") "bad" (decideD s imageName 1 "FAULT prompt.txt"
+          (noFile (scoresIn s armD) (save (dFile s ronName "model.json") "\{}"
+            (decideD s ronName 1 "FAULT the answer has no claims array" (noFile (scoresIn s armD) good)))))))))
+def preflight : Entry := entryOf 128000000 0 (withFixture preflightIn) onInt
+
+-- Make the gate target a directory, so the child fails after writing an account.
+def failedWrite : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  makeDir "{scoresIn s armD}/{ronName}.gate.txt"
+    (decideD s ronName 1 "a child gave no verdict"
+      (quiet (command ["/bin/test", "-s", "{scoresIn s armD}/{ronName}.account.txt"])
+        (noFile "{scoresIn s armD}/SHA256.txt" (noFile (scorePath s)
+          (quiet (command ["/bin/mv", "{scoresIn s armD}/{ronName}.gate.txt", "{s}/blocked"])
+            (decideD s imageName 1 "incomplete hashes"
+              (decideD s ronName 0 "hashes in" (decideD s imageName 0 "hashes in"
+                (scoreD s 1 "Cannot read" (noFile (scorePath s) good))))))))))
+def failure : Entry := entryOf 128000000 0 (withFixture failedWrite) onInt
+
+def omitRecord : Text -> Manifest -> Manifest := fun (suffix : Text) (t : Manifest) =>
+  textJoin "" (map (fun (l : Line) => boolIf (textEndsWith suffix l) "" "{l}\n") (textLines t))
+def lawOneMissing : Path Manifest
+  (omitRecord "/r/model.json" "aa  /r/model.json\nbb  /r/model.json.bak\ncc  /s/model.json\n")
+  "bb  /r/model.json.bak\ncc  /s/model.json\n" := refl
+def rejectedList : SiteRoot -> Text -> Text -> Text -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (name suffix check : Text) (next : Script ExitCode) =>
+    readText "{scoresIn s armD}/{name}" (fun (full : Manifest) =>
+      save "{scoresIn s armD}/{name}" (omitRecord suffix full)
+        (scoreD s 1 "missing, added or changed records in {scoresIn s armD}/{check}"
+          (noFile (scorePath s) (save "{scoresIn s armD}/{name}" full next))))
+def staleGate : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  save "{scoresIn s armD}/{imageName}.gate.txt" "replaced\n"
+    (scoreD s 1 "changed records in {scoresIn s armD}/SHA256.txt"
+      (decideD s ronName 1 "changed records in {scoresIn s armD}/SHA256.txt" (noFile (scorePath s) good)))
+def staleInput : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  readText (dFile s ronName "model.json") (fun (model : Text) =>
+    save (dFile s ronName "model.json") "{model} "
+      (scoreD s 1 "changed records in {scoresIn s armD}/INPUTS-SHA256.txt"
+        (decideD s ronName 1 "a saved arm D input changed or disappeared"
+          (noFile (scorePath s) (save (dFile s ronName "model.json") model (staleGate s))))))
+def staleIn : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  decideD s "all" 0 "hashes in"
+    (rejectedList s "INPUTS-SHA256.txt" "/{ronName}/model.json" "INPUTS-SHA256.txt"
+      (rejectedList s "SHA256.txt" "/{ronName}.gate.txt" "DECISION-SHA256.txt" (staleInput s)))
+def stale : Entry := entryOf 128000000 0 (withFixture staleIn) onInt
+
+-- Interrupt an existing single decision by blocking the selected child's
+-- cleanup. Its retry must leave every other issue exactly as it was.
+def retryGate : SiteRoot -> Text -> Script ExitCode := fun (s : SiteRoot) (gate : Text) =>
+  readText gate (fun (original : Text) =>
+    save gate "unrelated change\n"
+      (decideD s ronName 1 "changed records in {scoresIn s armD}/DECISION-SHA256.txt"
+        (scoreD s 1 "changed records in {scoresIn s armD}/DECISION-SHA256.txt"
+          (noFile (scorePath s) (save gate original
+            (decideD s ronName 0 "hashes in" (scoreD s 0 "SCORE.md" good)))))))
+def failedRetry : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  decideD s "all" 0 "hashes in"
+    (makeDir (dFile s ronName "a/laws.tmp.lang")
+      (decideD s ronName 1 "a child gave no verdict"
+        (quiet (command ["/bin/mv", dFile s ronName "a/laws.tmp.lang", "{s}/blocked"])
+          (retryGate s "{scoresIn s armD}/{imageName}.gate.txt"))))
+def retry : Entry := entryOf 128000000 0 (withFixture failedRetry) onInt
+
+-- A first save may leave only a pending marker. A published decision with
+-- a lost input file must still fail, even on a request to replay all issues.
+def orphanIn : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  makeDir (scoresIn s armD) (save "{scoresIn s armD}/DECISION-SHA256.txt" "pending {ronName}\n"
+    (decideD s imageName 1 "missing input manifest"
+      (decideD s ronName 0 "hashes in"
+        (quiet (command ["/bin/mv", "{scoresIn s armD}/INPUTS-SHA256.txt", "{s}/saved"])
+          (decideD s "all" 1 "missing input manifest" good)))))
+def orphan : Entry := entryOf 128000000 0 (withFixture orphanIn) onInt
+def strayIn : SiteRoot -> Script ExitCode := fun (s : SiteRoot) =>
+  makeDir (scoresIn s armD) (save "{scoresIn s armD}/{imageName}.gate.txt" "unowned\n"
+    (decideD s ronName 1 "changed records in {scoresIn s armD}/DECISION-SHA256.txt"
+      (noFile "{scoresIn s armD}/SHA256.txt" (noFile (scorePath s)
+        (decideD s "all" 0 "hashes in" (scoreD s 0 "SCORE.md" good))))))
+def stray : Entry := entryOf 128000000 0 (withFixture strayIn) onInt

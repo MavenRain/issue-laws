@@ -1,0 +1,9 @@
+control | control | PASS
+lawTies-later | lawTies | REFUSED /s4-b-rank-laws.lang:18:1: the path at i1 is cons (inr (cons \"c\" nil)) (cons (inr (cons \"d\" nil)) (cons (inr (cons \"b\" nil))
+lawFaults-query | lawFaults | REFUSED /s4-b-rank-laws.lang:22:1: the path at i1 is cons (inr nil) (cons (inl (inr (inl unit))) nil), but the type needs cons (inl (inl u
+lawFaults-vector | lawFaults | REFUSED /s4-b-rank-laws.lang:22:1: the path at i1 is cons (inl (inl unit)) (cons (inr (cons \"a\" nil)) nil), but the type needs cons (inl
+lawWhole-drop | lawWhole | REFUSED /s4-b-rank-laws.lang:24:1: the path at i1 is cons (some (cons \"a\" (cons \"b\" (cons \"c\" nil)))) (cons (some (cons \"d\" (cons 
+lawWhole-order | lawWhole | REFUSED /s4-b-rank-laws.lang:24:1: the path at i1 is cons (some (cons \"b\" (cons \"c\" (cons \"a\" (cons \"d\" nil))))) (cons (some (cons
+lawWait-unread | lawWait | REFUSED /s4-b-rank-laws.lang:43:1: the path at i1 is cons (inl unit) (cons (inl unit) (cons (inr (inl unit)) (cons (inr (inr unit)) (cons 
+lawWait-end | lawWait | REFUSED /s4-b-rank-laws.lang:43:1: the path at i1 is cons (inl unit) (cons (inl unit) (cons (inr (inl unit)) (cons (inl unit) (cons (inr (
+as expected: 8 of 8 rows

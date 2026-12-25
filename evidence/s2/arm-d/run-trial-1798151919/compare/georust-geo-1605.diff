@@ -1,0 +1,56 @@
+10a11,65
+> === WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+> --- EXAMPLE ISSUE 1 ---
+> 1: dice_pool accepts dice with no sides
+> 2:
+> 3: `dice_pool(3, 0)` must return an error: a die with zero sides cannot be rolled. Today it hands back a pool of three such dice and the mistake only shows up later.
+> 4:
+> 5: ```rust
+> 6: let pool = tumblebone::dice_pool(3, 0)?; // no error here
+> 7: let total = pool.roll(&mut rng); // hangs
+> 8: ```
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+> {"claims":[{"line":3,"kind":"fails","call":"dice_pool(3, 0)"}]}
+> --- EXAMPLE ISSUE 2 ---
+> 1: Panic when marking the bit just past the end
+> 2:
+> 3: Hi, and thanks for flagrow! I hit a crash while I was porting a small scheduler to it.
+> 4:
+> 5: ```rust
+> 6: fn main() {
+> 7:     // first argument: the bit, second argument: how many bits the set has
+> 8:     let set = flagrow::mark_bit(64, 64);
+> 9:     dbg!(set.is_ok());
+> 10: }
+> 11: ```
+> 12:
+> 13: The `dbg!` line is never reached. The output is:
+> 14:
+> 15: ```text
+> 16: thread 'main' panicked at src/row.rs:41:
+> 17: index out of bounds: the len is 64 but the index is 64
+> 18: ```
+> 19:
+> 20: Bits are numbered from zero, so bit 64 is one too far for this set. The function already has a `Result` in its signature, so I expected `mark_bit(64, 64)` to give an `Err` here, not a panic.
+> 21:
+> 22: Seen on the current main branch.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+> {"claims":[{"line":20,"kind":"fails","call":"mark_bit(64, 64)"}]}
+> --- EXAMPLE ISSUE 3 ---
+> 1: Divide by zero when the column width is 0
+> 2:
+> 3: Version: foldcolumn 1.2.0
+> 4:
+> 5: Our terminal pane can shrink to nothing while the user drags the divider. We then pass a width of zero:
+> 6:
+> 7: ```rust
+> 8: let rows = foldcolumn::fold_columns(text, 0);
+> 9: // attempt to divide by zero
+> 10: ```
+> 11:
+> 12: I do not mind what comes back in that case. An empty list is fine, and so is one long row. What matters to us is that `fold_columns` never panics, whatever text and width it is given.
+> 13:
+> 14: For now we check the width before each call.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+> {"claims":[{"line":12,"kind":"never_panics","function":"fold_columns"}]}
+> === END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===

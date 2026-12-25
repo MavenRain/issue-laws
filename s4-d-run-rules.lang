@@ -1,0 +1,87 @@
+-- issue-laws S4, arm D: the rules of the runner. No entry, no effect. The laws are in s4-d-run-laws.lang.
+-- Arm D is the saved request of arm A3 with a block of 3 worked examples in the prompt, and no other change.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (texts, noTexts, has, member, allTrue)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work)
+import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (ExitNo, RunDecision, acceptsExit, success, missing, alreadyUsed, waitBelow, probeFailed)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath, Folder, RequestPart, partName, Compared)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-set-rules.lang" (byteCount)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang" (ExampleName, OrderList, ShotNames, NearFault, PromptFault, loadLimitD)
+
+-- 1. The places of arm D. The frozen file, the scores, the requests and the run directory are parameters, thus a test and the real entries use the same functions.
+def armD : Folder := "{work}/evidence/s2/arm-d"
+def examplesD : Folder := "{armD}/examples"
+def orderFileD : FilePath := "{examplesD}/ORDER.txt"
+def scoresD : Folder := "{armD}/near"
+def requestsD : Folder := "{armD}/requests"
+def compareD : Folder := "{armD}/compare"
+def runRootD : Folder := "{work}/out/s4-d"
+def frozenD : FilePath := "{armD}/FROZEN.txt"
+def RunSetup : Type 0 := Prod FilePath (Prod Folder (Prod Folder Folder))
+def setupOf : FilePath -> Folder -> Folder -> Folder -> RunSetup := fun (frozen : FilePath) (scores requests root : Folder) => pair frozen (pair scores (pair requests root))
+def frozenOf : RunSetup -> FilePath := fun (s : RunSetup) => first s
+def scoresOf : RunSetup -> Folder := fun (s : RunSetup) => first (second s)
+def requestsOf : RunSetup -> Folder := fun (s : RunSetup) => first (second (second s))
+def rootOf : RunSetup -> Folder := fun (s : RunSetup) => second (second (second s))
+def withRoot : RunSetup -> Folder -> RunSetup := fun (s : RunSetup) (root : Folder) => setupOf (frozenOf s) (scoresOf s) (requestsOf s) root
+def setupD : RunSetup := setupOf frozenD scoresD requestsD runRootD
+def requestIn : Folder -> IssueName -> RequestPart -> FilePath := fun (requests : Folder) (n : IssueName) (p : RequestPart) => "{requests}/{n}/{partName p}"
+def shotsFile : Folder -> IssueName -> FilePath := fun (requests : Folder) (n : IssueName) => "{requests}/{n}/shots.txt"
+
+-- 2. The start of one issue, from the exit code of `/bin/test -e DIR`. The limit is 10.00 for all 6 issues.
+def planD : ExitNo -> RunDecision := fun (code : ExitNo) => boolIf (acceptsExit success code) alreadyUsed (boolIf (acceptsExit missing code) (waitBelow loadLimitD) probeFailed)
+
+-- 3. The size rule: the context is 8192 tokens and the answer has 900. A token has at least one byte, thus a prompt of at most 7291 bytes always fits.
+def PromptBytes : Type 0 := Int
+def TokenCount : Type 0 := Int
+def contextTokens : TokenCount := 8192
+def answerTokens : TokenCount := 900
+def SizeCheck : Type 0 := Sum PromptBytes PromptBytes
+def tooLarge : PromptBytes -> SizeCheck := fun (n : PromptBytes) => inl n
+def fitsIn : PromptBytes -> SizeCheck := fun (n : PromptBytes) => inr n
+def sizeCheck : PromptBytes -> SizeCheck := fun (n : PromptBytes) => boolIf (intLt (intAdd n answerTokens) contextTokens) (fitsIn n) (tooLarge n)
+def SizedPrompt : Type 0 := Prod IssueName SizeCheck
+def noSizes : List SizedPrompt := nil
+def allFit : List SizedPrompt -> Bool := fun (rs : List SizedPrompt) => allTrue (map (fun (r : SizedPrompt) => either (fun (_ : PromptBytes) => false) (fun (_ : PromptBytes) => true) (second r)) rs)
+def sizeLine : SizedPrompt -> Text := fun (r : SizedPrompt) => either (fun (n : PromptBytes) => "{first r}: {intToText n} bytes, TOO LARGE") (fun (n : PromptBytes) => "{first r}: {intToText n} bytes, fits") (second r)
+
+-- 4. The frozen files, in this order: the 5 code files, the 2 files of each example, ORDER.txt, the score files.
+def SumsText : Type 0 := Text
+def FrozenText : Type 0 := Text
+def keepLineD : Text := "examples = 3"
+def codeFilesD : List FilePath := texts ["{work}/s4-d-rules.lang", "{work}/s4-d-near-rules.lang", "{work}/s4-d-near.lang", "{work}/s4-d-run-rules.lang", "{work}/s4-d-run.lang"]
+def exampleFiles : ExampleName -> List FilePath := fun (n : ExampleName) => texts ["{examplesD}/{n}/issue.md", "{examplesD}/{n}/answer.json"]
+def frozenFilesD : OrderList -> List FilePath -> List FilePath := fun (o : OrderList) (scores : List FilePath) => listAppend codeFilesD (listAppend (fold (fun (n : ExampleName) (rest : List FilePath) => listAppend (exampleFiles n) rest) noTexts o) (cons orderFileD scores))
+def frozenTextD : SumsText -> FrozenText := fun (s : SumsText) => "{s}{keepLineD}\n"
+def isFrozenD : List FilePath -> FrozenText -> Bool := fun (ps : List FilePath) (t : FrozenText) => boolAnd (member (textLines t) keepLineD) (allTrue (map (fun (p : FilePath) => has t "  {p}\n") ps))
+
+-- 5. The names of the examples and of the faults.
+def ShotsText : Type 0 := Text
+def FaultName : Type 0 := Text
+def shownNames : ShotNames -> ShotsText := fun (n : ShotNames) => "{first n}\n{first (second n)}\n{second (second n)}\n"
+def nearFaultName : NearFault -> FaultName := fun (f : NearFault) => either (fun (_ : Unit) => "fewExamples") (fun (g : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "missingScore") (fun (h : Sum Unit Unit) => either (fun (_ : Unit) => "doubleName") (fun (_ : Unit) => "strangeName") h) g) f
+def promptFaultName : PromptFault -> FaultName := fun (f : PromptFault) => either (fun (_ : Unit) => "noPlace") (fun (g : Sum Unit Unit) => either (fun (_ : Unit) => "markInside") (fun (_ : Unit) => "backslashInside") g) f
+
+-- 6. The comparison with arm A3. A diff text is correct if it only adds lines, and it adds one line or more.
+def DiffText : Type 0 := Text
+def DiffVerdict : Type 0 := Sum Unit Unit
+def linesAdded : DiffVerdict := inl unit
+def linesChanged : DiffVerdict := inr unit
+def startsWith : Text -> Text -> Bool := fun (mark line : Text) => option false (fun (n : Nat) => intEq (natToInt n) 0) (textFind mark line)
+def linesWith : Text -> DiffText -> List Text := fun (mark : Text) (t : DiffText) => filter (startsWith mark) (textLines t)
+def diffVerdict : ExitNo -> DiffText -> DiffVerdict := fun (code : ExitNo) (t : DiffText) => boolIf (boolAnd (acceptsExit missing code) (boolAnd (intEq (natToInt (listLen (linesWith "<" t))) 0) (intLt 0 (natToInt (listLen (linesWith ">" t)))))) linesAdded linesChanged
+def BackslashCount : Type 0 := Int
+def backslashes : Text -> BackslashCount := fun (t : Text) => intAdd (byteCount t) (intNeg (byteCount (textReplace "\\" "" t)))
+-- The parts of a check: the schema files, the A3 prompt against the D prompt without its block, the diff of the prompts.
+def CheckD : Type 0 := Prod Compared (Prod Compared DiffVerdict)
+def checkOf : Compared -> Compared -> DiffVerdict -> CheckD := fun (schema prompt : Compared) (d : DiffVerdict) => pair schema (pair prompt d)
+def isPassD : CheckD -> Bool := fun (c : CheckD) => boolAnd (either (fun (_ : Unit) => true) (fun (_ : Unit) => false) (first c)) (boolAnd (either (fun (_ : Unit) => true) (fun (_ : Unit) => false) (first (second c))) (either (fun (_ : Unit) => true) (fun (_ : Unit) => false) (second (second c))))
+def TableRow : Type 0 := Text
+def CheckedRow : Type 0 := Prod CheckD TableRow
+def noRows : List CheckedRow := nil
+def shownSame : Compared -> Text := fun (c : Compared) => either (fun (_ : Unit) => "equal") (fun (_ : Unit) => "DIFFERENT") c
+def shownDiff : DiffVerdict -> Text := fun (d : DiffVerdict) => either (fun (_ : Unit) => "only added lines") (fun (_ : Unit) => "CHANGED LINES") d
+def shownCheck : CheckD -> Text := fun (c : CheckD) => "{boolIf (isPassD c) "PASS" "FAIL"}: schema {shownSame (first c)}, prompt without block {shownSame (first (second c))}, diff {shownDiff (second (second c))}"
+def namesLine : ShotsText -> Text := fun (t : ShotsText) => textJoin ", " (filter (fun (l : Text) => boolNot (textEq l "")) (textLines t))
+def rowOf : IssueName -> Text -> ShotsText -> CheckD -> CheckedRow := fun (n : IssueName) (sizes : Text) (names : ShotsText) (c : CheckD) => pair c "| {n} | {sizes} | {namesLine names} | {shownCheck c} |"
+def tableD : List CheckedRow -> Text := fun (rows : List CheckedRow) => "| Issue | prompt A3 | prompt D | schema A3 | schema D | Examples, far to near | Result |\n| --- | --- | --- | --- | --- | --- | --- |\n{textJoin "\n" (map (fun (r : CheckedRow) => second r) rows)}\n"
+def allPass : List CheckedRow -> Bool := fun (rows : List CheckedRow) => allTrue (map (fun (r : CheckedRow) => isPassD (first r)) rows)

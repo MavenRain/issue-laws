@@ -1,0 +1,54 @@
+-- issue-laws S4, arm D: the laws of the rules in s4-d-run-rules.lang. No runtime file imports this file. The entries prepare and runs check it first.
+-- The entry `alone` of s4-d-run-test.lang checks each law alone: it splits this file at the LAW marks.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (texts)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (noLoad, loads, loadOfThree)
+import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (RunDecision, alreadyUsed, waitBelow, probeFailed)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (FilePath, RequestPart, promptPart, schemaPart, sumsPart, isBelow, comparedOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang" (OrderList, ScoredName, Scores, NearFault, fewExamples, missingScore, doubleName, strangeName, PromptFault, noPlace, markInside, backslashInside, loadLimitD, nearest)
+import "/Users/oobi/Documents/issue-laws-work/s4-d-run-rules.lang" (RunSetup, setupOf, setupD, withRoot, requestIn, shotsFile, planD, SizeCheck, SizedPrompt, tooLarge, fitsIn, sizeCheck, allFit, frozenFilesD, FrozenText, frozenTextD, isFrozenD, ShotsText, shownNames, FaultName, nearFaultName, promptFaultName, DiffVerdict, linesAdded, linesChanged, diffVerdict, BackslashCount, backslashes, CheckD, checkOf, isPassD)
+
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+def requestParts : List RequestPart -> List RequestPart := fun (xs : List RequestPart) => xs
+def scoreList : List ScoredName -> Scores := fun (xs : List ScoredName) => xs
+def sizeLists : List (List SizedPrompt) -> List (List SizedPrompt) := fun (xs : List (List SizedPrompt)) => xs
+def checks : List CheckD -> List CheckD := fun (xs : List CheckD) => xs
+def nearFaults : List NearFault -> List NearFault := fun (xs : List NearFault) => xs
+def promptFaults : List PromptFault -> List PromptFault := fun (xs : List PromptFault) => xs
+def maybeFiles : List (Option FilePath) -> List (Option FilePath) := fun (xs : List (Option FilePath)) => xs
+-- Made-up examples: e-5 is the nearest one, then e-2, then e-9.
+def madeOrder : OrderList := texts ["e-1", "e-2", "e-3", "e-4", "e-5", "e-6", "e-7", "e-8", "e-9", "e-10", "e-11", "e-12"]
+def madeScores : Scores := scoreList [pair "e-1" 1, pair "e-2" 800, pair "e-3" 3, pair "e-4" 4, pair "e-5" 900, pair "e-6" 6, pair "e-7" 7, pair "e-8" 8, pair "e-9" 700, pair "e-10" 10, pair "e-11" 11, pair "e-12" 12]
+def madeFiles : List FilePath := frozenFilesD madeOrder (texts ["/s/1", "/s/2", "/s/3", "/s/4", "/s/5", "/s/6"])
+
+-- LAW lawPlaces The real places of arm D, another run directory with the same frozen file, and the 4 files of one request.
+def lawPlaces : Path (Prod (Prod RunSetup RunSetup) (List FilePath)) (pair (pair setupD (withRoot (setupOf "/f" "/s" "/q" "/r") "/t")) (listAppend (map (requestIn "/q" "a-1") (requestParts [promptPart, schemaPart, sumsPart])) (texts [shotsFile "/q" "a-1"]))) (pair (pair (setupOf "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/FROZEN.txt" "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/near" "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/requests" "/Users/oobi/Documents/issue-laws-work/out/s4-d") (setupOf "/f" "/s" "/q" "/t")) (texts ["/q/a-1/prompt.txt", "/q/a-1/schema.json", "/q/a-1/SHA256.txt", "/q/a-1/shots.txt"])) := refl
+
+-- LAW lawPlanD Exit code 0 = the directory exists, thus no second run. 1 = start below 10.00. Each other code is an error. The limit itself and a load that cannot be read are not below the limit.
+def lawPlanD : Path (Prod (List RunDecision) (List Bool)) (pair (map planD [0, 1, 2, 137]) (map (isBelow loadLimitD) (loads [loadOfThree 999 9000 9000, loadOfThree 1000 0 0, noLoad]))) (pair [alreadyUsed, waitBelow 1000, probeFailed, probeFailed] (flags [true, false, false])) := refl
+
+-- LAW lawSize 7291 bytes fit and 7292 bytes do not.
+def lawSize : Path (List SizeCheck) (map sizeCheck [0, 7291, 7292, 40000]) [fitsIn 0, fitsIn 7291, tooLarge 7292, tooLarge 40000] := refl
+
+-- LAW lawAllFit One prompt that is too large is an error for the full set.
+def lawAllFit : Path (List Bool) (map allFit (sizeLists [[pair "a-1" (fitsIn 10), pair "b-2" (fitsIn 7291)], [pair "a-1" (fitsIn 10), pair "b-2" (tooLarge 7292)], [pair "a-1" (tooLarge 7292), pair "b-2" (fitsIn 10)]])) (flags [true, false, false]) := refl
+
+-- LAW lawFrozenFiles With 12 examples and 6 issues there are 36 frozen files. The first one is the prompt rules and the last one is the score file of the last issue. A small set shows each file.
+def lawFrozenFiles : Path (Prod (Prod Int (List (Option FilePath))) (List FilePath)) (pair (pair (natToInt (listLen madeFiles)) (maybeFiles [listGet madeFiles 0, listGet madeFiles 35, listGet madeFiles 36])) (frozenFilesD (texts ["e-1"]) (texts ["/s/1"]))) (pair (pair 36 (maybeFiles [some "/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang", some "/s/6", none])) (texts ["/Users/oobi/Documents/issue-laws-work/s4-d-rules.lang", "/Users/oobi/Documents/issue-laws-work/s4-d-near-rules.lang", "/Users/oobi/Documents/issue-laws-work/s4-d-near.lang", "/Users/oobi/Documents/issue-laws-work/s4-d-run-rules.lang", "/Users/oobi/Documents/issue-laws-work/s4-d-run.lang", "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/examples/e-1/issue.md", "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/examples/e-1/answer.json", "/Users/oobi/Documents/issue-laws-work/evidence/s2/arm-d/examples/ORDER.txt", "/s/1"])) := refl
+
+-- LAW lawFrozenText The frozen file has the hashes and the line for the number of examples. A text without this line, with another number, without one of the files, or with a longer file name is refused.
+def lawFrozenText : Path (Prod FrozenText (List Bool)) (pair (frozenTextD "11  /w/a\n") (map (isFrozenD (texts ["/w/a", "/w/b"])) (texts [frozenTextD "11  /w/a\n22  /w/b\n", "11  /w/a\n22  /w/b\n", "11  /w/a\n22  /w/b\nexamples = 30\n", "11  /w/a\n22  /w/b\nexamples = 4\n", frozenTextD "11  /w/a\n", frozenTextD "11  /w/a\n22  /w/bc\n"]))) (pair "11  /w/a\nexamples = 3\n" (flags [true, false, false, false, false, false])) := refl
+
+-- LAW lawShownNames The names are shown from far to near, also for a selection of `nearest`.
+def lawShownNames : Path (Prod ShotsText ShotsText) (pair (shownNames (pair "far" (pair "middle" "near"))) (either (fun (_ : NearFault) => "refused") shownNames (nearest madeOrder madeScores))) (pair "far\nmiddle\nnear\n" "e-9\ne-2\ne-5\n") := refl
+
+-- LAW lawFaultNames Each fault of `nearest` and of `promptD` has its own name in the stop message.
+def lawFaultNames : Path (Prod (List FaultName) (List FaultName)) (pair (map nearFaultName (nearFaults [fewExamples, missingScore, doubleName, strangeName])) (map promptFaultName (promptFaults [noPlace, markInside, backslashInside]))) (pair (texts ["fewExamples", "missingScore", "doubleName", "strangeName"]) (texts ["noPlace", "markInside", "backslashInside"])) := refl
+
+-- LAW lawDiff A diff with only added lines is accepted, also if an added line has the sign <. A removed line, a changed line, no added line, or another exit code of diff than 1 is refused.
+def lawDiff : Path (Prod (List DiffVerdict) (List DiffVerdict)) (pair (map (diffVerdict 1) (texts ["3a4,5\n> x\n> < y\n", "3c3\n< a\n---\n> b\n", "3d2\n< a\n", ""])) (map (fun (code : Nat) => diffVerdict code "3a4\n> x\n") [0, 2])) (pair [linesAdded, linesChanged, linesChanged, linesChanged] [linesChanged, linesChanged]) := refl
+
+-- LAW lawBackslashes Each backslash counts, also two together. A slash does not count.
+def lawBackslashes : Path (List BackslashCount) (map backslashes (texts ["", "a/b", "a\\b", "\\\\n\\\""])) [0, 0, 1, 3] := refl
+
+-- LAW lawPass A comparison passes only if its three parts pass.
+def lawPass : Path (List Bool) (map isPassD (checks [checkOf (comparedOf 0) (comparedOf 0) linesAdded, checkOf (comparedOf 1) (comparedOf 0) linesAdded, checkOf (comparedOf 0) (comparedOf 1) linesAdded, checkOf (comparedOf 0) (comparedOf 0) linesChanged])) (flags [true, false, false, false]) := refl

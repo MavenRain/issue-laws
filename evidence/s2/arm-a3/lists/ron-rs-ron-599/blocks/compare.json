@@ -1,0 +1,62 @@
+{
+  "issue": "ron-rs-ron-599",
+  "sameOld": true,
+  "lists": [
+    {
+      "list": "calls",
+      "old": 4,
+      "oldAll": 4,
+      "a3": 3,
+      "a3All": 3,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "target(s)"
+      ],
+      "new": []
+    },
+    {
+      "list": "fails",
+      "old": 4,
+      "oldAll": 4,
+      "a3": 3,
+      "a3All": 3,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "target(s)"
+      ],
+      "new": []
+    },
+    {
+      "list": "values",
+      "old": 9,
+      "oldAll": 9,
+      "a3": 8,
+      "a3All": 8,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "target(s)"
+      ],
+      "new": []
+    },
+    {
+      "list": "functions",
+      "old": 1,
+      "oldAll": 1,
+      "a3": 0,
+      "a3All": 0,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "target"
+      ],
+      "new": []
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+1: `ImageFormat::from_mime_type` does not respect that MIME types are (mostly) case-insensitive
+2:
+3: Quoting [Wikipedia](https://en.wikipedia.org/wiki/Media_type#Structure):
+4:
+5: > Types, subtypes, and parameter names are case-insensitive. Parameter values are usually case-sensitive, but may be interpreted in a case-insensitive fashion depending on the intended use.[[6]](https://en.wikipedia.org/wiki/Media_type#cite_note-RFC2045-6)
+6:
+7: E.g. for `text/plain;charset=UTF-8` everything but `UTF-8` is case-insensitive and `UTF-8` *might* be treated case-insensitive.
+8:
+9: Unfortunately, `ImageFormat::from_mime_type` does not respect this and uses a case-sensitive comparison.
+10:
+11: https://github.com/image-rs/image/blob/4c05148eda02c8619dd864a827cad39f47be1ead/src/io/format.rs#L150-L157
+12:
+13: It would probably be easiest to just lower-case everything and treat everything as case-insensitive.
+14:
+15: ## Expected
+16:
+17: ```rust
+18: assert_eq!(ImageFormat::from_mime_type("IMAGE/PNG"), Some(ImageFormat::Png));
+19: ```
+20:
+21: ## Actual behaviour
+22:
+23: ```rust
+24: assert_eq!(ImageFormat::from_mime_type("IMAGE/PNG"), None);
+25: ```
+26:
+27:<|im_end|>
+<|im_start|>assistant

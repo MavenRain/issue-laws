@@ -1,0 +1,8 @@
+0.00.000.620 I main: n_parallel == 1 -> unified KV cache is enabled
+0.00.272.434 W load: special_eos_id is not in special_eog_ids - the tokenizer config may be incorrect
+0.00.288.095 I cmn          init: llama threadpool init, n_threads = 8
+0.00.288.115 W init: embeddings required but some input tokens were not marked as outputs -> overriding
+OMP: Warning #179: Function Can't set size of /tmp file failed:
+0.00.303.204 I 
+0.00.303.261 I system_info: n_threads = 8 (n_threads_batch = 8) / 12 | MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1 | ARM_FMA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | ACCELERATE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.305.165 I batch_decode: n_tokens = 750, n_seq = 24

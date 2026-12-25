@@ -1,0 +1,98 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+=== WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+--- EXAMPLE ISSUE 1 ---
+1: Green channel is damaged by packing
+2:
+3: I use swatchbox for the palette of a small LED panel. A colour there is three channels of five bits each, packed in one `u16`.
+4:
+5: Any colour that goes through `pack_rgb5` and then `unpack_rgb5` should come back unchanged. Red and blue survive, but green does not once it is above 15:
+6:
+7: ```rust
+8: let word = pack_rgb5((4, 20, 9));
+9: let (r, g, b) = unpack_rgb5(word);
+10: // g is 4 now
+11: ```
+12:
+13: My guess: the mask for the middle channel is `0x0f` and should be `0x1f`. I have not tried a fix yet.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+{"claims":[{"line":5,"kind":"round_trip","first":"pack_rgb5","then":"unpack_rgb5"}]}
+--- EXAMPLE ISSUE 2 ---
+1: Panic when marking the bit just past the end
+2:
+3: Hi, and thanks for flagrow! I hit a crash while I was porting a small scheduler to it.
+4:
+5: ```rust
+6: fn main() {
+7:     // first argument: the bit, second argument: how many bits the set has
+8:     let set = flagrow::mark_bit(64, 64);
+9:     dbg!(set.is_ok());
+10: }
+11: ```
+12:
+13: The `dbg!` line is never reached. The output is:
+14:
+15: ```text
+16: thread 'main' panicked at src/row.rs:41:
+17: index out of bounds: the len is 64 but the index is 64
+18: ```
+19:
+20: Bits are numbered from zero, so bit 64 is one too far for this set. The function already has a `Result` in its signature, so I expected `mark_bit(64, 64)` to give an `Err` here, not a panic.
+21:
+22: Seen on the current main branch.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+{"claims":[{"line":20,"kind":"fails","call":"mark_bit(64, 64)"}]}
+--- EXAMPLE ISSUE 3 ---
+1: Is an empty slice allowed?
+2:
+3: The docs of sumnibble do not say, and right now an empty slice takes our whole process down:
+4:
+5: ```rust
+6: use sumnibble::nibble_sum;
+7:
+8: let frame: Vec<u8> = Vec::new();
+9: nibble_sum(&frame);
+10: // index out of bounds: the len is 0 but the index is 0
+11: ```
+12:
+13: I had a quick look at the source. The sum starts from `data[0]`, which explains it.
+14:
+15: We read frames from a serial port and cannot promise anything about what is in them. No input should make `nibble_sum` panic. The result for an empty frame is your choice, we throw those away anyway.
+--- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+{"claims":[{"line":15,"kind":"never_panics","function":"nibble_sum"}]}
+=== END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===
+1: `ImageFormat::from_mime_type` does not respect that MIME types are (mostly) case-insensitive
+2:
+3: Quoting [Wikipedia](https://en.wikipedia.org/wiki/Media_type#Structure):
+4:
+5: > Types, subtypes, and parameter names are case-insensitive. Parameter values are usually case-sensitive, but may be interpreted in a case-insensitive fashion depending on the intended use.[[6]](https://en.wikipedia.org/wiki/Media_type#cite_note-RFC2045-6)
+6:
+7: E.g. for `text/plain;charset=UTF-8` everything but `UTF-8` is case-insensitive and `UTF-8` *might* be treated case-insensitive.
+8:
+9: Unfortunately, `ImageFormat::from_mime_type` does not respect this and uses a case-sensitive comparison.
+10:
+11: https://github.com/image-rs/image/blob/4c05148eda02c8619dd864a827cad39f47be1ead/src/io/format.rs#L150-L157
+12:
+13: It would probably be easiest to just lower-case everything and treat everything as case-insensitive.
+14:
+15: ## Expected
+16:
+17: ```rust
+18: assert_eq!(ImageFormat::from_mime_type("IMAGE/PNG"), Some(ImageFormat::Png));
+19: ```
+20:
+21: ## Actual behaviour
+22:
+23: ```rust
+24: assert_eq!(ImageFormat::from_mime_type("IMAGE/PNG"), None);
+25: ```
+26:
+27:<|im_end|>
+<|im_start|>assistant

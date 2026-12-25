@@ -1,0 +1,1 @@
+["de::Text::trimmed()","quick_xml::de::Text::trimmed()","main()","Text::from(\"café\").trimmed()","text.rfind(is_non_whitespace).map_or(0, |i| i + 1)","c.len_utf8()","\"{:?}\"","4","\"日本語\"","\"🦀\"","0","1","de::Text::trimmed","quick_xml::de::Text::trimmed","main","Text::new","str::rfind","trimmed","char_indices","rfind","Text::from","map_or","clone","len_utf8"]

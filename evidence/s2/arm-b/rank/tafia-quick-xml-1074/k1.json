@@ -1,0 +1,5 @@
+{"fails": ["de::Text::trimmed()","quick_xml::de::Text::trimmed()","main()","Text::from(\"café\").trimmed()","text.rfind(is_non_whitespace).map_or(0, |i| i + 1)","c.len_utf8()"],
+"calls": ["de::Text::trimmed()","quick_xml::de::Text::trimmed()","main()","Text::from(\"café\").trimmed()","text.rfind(is_non_whitespace).map_or(0, |i| i + 1)","c.len_utf8()"],
+"values": ["de::Text::trimmed()","quick_xml::de::Text::trimmed()","main()","\"{:?}\"","Text::from(\"café\").trimmed()","\"日本語\"","text.rfind(is_non_whitespace).map_or(0, |i| i + 1)","c.len_utf8()"],
+"functions": ["de::Text::trimmed","quick_xml::de::Text::trimmed","main","Text::new","str::rfind","trimmed","char_indices","rfind","clone","len_utf8"],
+"lines": 25}

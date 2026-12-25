@@ -1,0 +1,26 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+1: Text after the geometry is ignored: POINT(1 2),POINT(3 4) parses as POINT(1 2)
+2:
+3: Parsing stops once the geometry is complete. Any text after it is ignored without an error:
+4:
+5: ```rust
+6: use std::str::FromStr;
+7: let w = wkt::Wkt::<f64>::from_str("POINT(1 2),POINT(3 4)").unwrap();
+8: assert_eq!(w.to_string(), "POINT(1 2)"); // second point dropped
+9: wkt::Wkt::<f64>::from_str("POINT(1 2))").unwrap();   // Ok
+10: wkt::Wkt::<f64>::from_str("POINT(1 2) foo").unwrap(); // Ok
+11: ```
+12:
+13: GEOS (`shapely.from_wkt`) and PostGIS reject these ("Unexpected text after end of geometry"). I hit it while comparing the parser with GEOS on random WKT: 151 of 20k inputs had trailing text and all were accepted.
+14:
+15: The fix is a check for leftover tokens at the end of `Wkt::from_tokens`. I have a PR ready. The `visit_wkt` in #163 ends the same way, so it would need the same check.<|im_end|>
+<|im_start|>assistant

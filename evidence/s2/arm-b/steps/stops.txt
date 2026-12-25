@@ -1,0 +1,93 @@
+exit 0
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/prompt.txt /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/georust-wkt-169/prompt.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/schema.json /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/georust-wkt-169/schema.json
+[exit 0]
+written: /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/georust-wkt-169/SHA256.txt
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/prompt.txt /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/changed/georust-wkt-169/prompt.txt
+[exit 0]
+$ /bin/cp /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/requests/georust-wkt-169/schema.json /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/changed/georust-wkt-169/schema.json
+[exit 0]
+written: /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/changed/georust-wkt-169/SHA256.txt
+-- case: control
+$ /usr/bin/shasum -a 256 --quiet -c /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/FROZEN-same.txt
+shasum: WARNING: 1 line is improperly formatted
+[exit 0]
+the files of arm B have the frozen hashes, and k = 3
+$ /usr/bin/shasum -a 256 --quiet -c /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/georust-wkt-169/SHA256.txt
+[exit 0]
+the saved requests of arm B have the saved hashes
+$ /usr/bin/shasum -a 256 --quiet -c /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/georust-wkt-169/SHA256.txt
+[exit 0]
+$ /bin/cp /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/georust-wkt-169/prompt.txt /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-same/georust-wkt-169/prompt.txt
+[exit 0]
+$ /bin/cp /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/georust-wkt-169/schema.json /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-same/georust-wkt-169/schema.json
+[exit 0]
+== /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-same/georust-wkt-169
+exit 0
+start 1798115311, end 1798115311, stdout 1796 bytes
+before:  4:28  1 user, load averages: 4.96 4.98 6.70
+after:   4:28  1 user, load averages: 4.96 4.98 6.70
+
+$ /usr/bin/cmp /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-same/georust-wkt-169/prompt.txt /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-same/georust-wkt-169/model.json
+[exit 0]
+PASS control: with correct hashes the program starts, 1 run
+-- case: a wrong hash in the frozen file
+$ /usr/bin/shasum -a 256 --quiet -c /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/FROZEN-wrong.txt
+/Users/oobi/Documents/issue-laws-work/s4-b-rank.lang: FAILED
+shasum: WARNING: 1 line is improperly formatted
+shasum: WARNING: 1 computed checksum did NOT match
+[exit 1]
+STOP
+$ /bin/test ! -e /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-frozen
+[exit 0]
+PASS a wrong hash in the frozen file: stops with exit 1, and /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-frozen does not exist
+-- case: another k in the frozen file
+$ /usr/bin/shasum -a 256 --quiet -c /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/FROZEN-k.txt
+shasum: WARNING: 1 line is improperly formatted
+[exit 0]
+STOP: /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/FROZEN-k.txt does not have the line `k = 3`
+$ /bin/test ! -e /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-k
+[exit 0]
+PASS another k in the frozen file: stops with exit 1, and /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-k does not exist
+-- case: a request that changed
+$ /usr/bin/shasum -a 256 --quiet -c /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-b/FROZEN.txt
+shasum: WARNING: 1 line is improperly formatted
+[exit 0]
+the files of arm B have the frozen hashes, and k = 3
+$ /usr/bin/shasum -a 256 --quiet -c /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/changed/georust-wkt-169/SHA256.txt
+/private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/changed/georust-wkt-169/schema.json: FAILED
+shasum: WARNING: 1 computed checksum did NOT match
+[exit 1]
+STOP
+$ /bin/test ! -e /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-request
+[exit 0]
+PASS a request that changed: stops with exit 1, and /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-request does not exist
+-- case: a request that changed after the first check
+$ /usr/bin/shasum -a 256 --quiet -c /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/changed/georust-wkt-169/SHA256.txt
+/private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/changed/georust-wkt-169/schema.json: FAILED
+shasum: WARNING: 1 computed checksum did NOT match
+[exit 1]
+STOP
+$ /bin/test ! -e /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-late/georust-wkt-169/model.json
+[exit 0]
+PASS a request that changed after the first check: stops with exit 1, and /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/run-late/georust-wkt-169/model.json does not exist
+-- case: list same: exit 0
+georust-wkt-169: each of the four ranked lists is a subsequence of its A3 list
+written: /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/requests/georust-wkt-169/prompt.txt
+written: /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/requests/georust-wkt-169/schema.json
+written: /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/same/requests/georust-wkt-169/SHA256.txt
+
+-- case: list new-item: exit 1
+STOP: georust-wkt-169: the ranked list `values` has an item that is not in the A3 list
+
+$ /bin/test ! -e /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/new-item/requests
+[exit 0]
+PASS list new-item: no request
+-- case: list other-order: exit 1
+STOP: georust-wkt-169: the ranked list `calls` does not have the order of the A3 list
+
+$ /bin/test ! -e /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310/other-order/requests
+[exit 0]
+PASS list other-order: no request
+stops: all cases pass, in /private/tmp/claude-501/s/341080789286/scratchpad/arm-b/stop-1798115310

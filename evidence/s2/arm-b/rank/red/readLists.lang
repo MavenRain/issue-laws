@@ -1,0 +1,148 @@
+-- issue-laws S2 step 4, arm B: the ranking of the A3 lists. The rule is in HANDOFF-S4-B-RANK.md, the laws are in s4-b-rank-laws.lang.
+-- Entries: texts (no model), embed (LOADS THE MODEL, the main session only), rank K (no model), quiet (the wait alone, no model). The children are textsOne, embedOne and rankOne.
+-- The similarity only ranks candidates. It does not add an item, and it does not decide that an issue implies a law.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (IssueText, LineNo, CallSite, callText, member, dedup, sanitize, linesOf, takeLines)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, say, save, utf8, makeDir, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, withLong, langc)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3.lang" (CandidatesA3)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-lists.lang" (IssueId, development, issueFile, folder, told)
+import "/Users/oobi/Documents/issue-laws-work/s4-b-embed.lang" (Passage, Candidate, Vector, Keep, Shortlist, Message, Placed, InputFault, InputFile, CharLimit, CountLimit, DecodeFault, Captured, StopNote, FilePath, RunDir, noInput, query, document, inputOf, sendable, shownInputFault, shownDecodeFault, charLimit, countLimit, noVectors, noCandidates, placedFrom, shortlists, decoded, modelWidth, embedCmd, withVectors, capture)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (UptimeText, loadOf, isQuiet)
+
+-- The four ranked lists: calls of `fails`, calls of the other kinds, values, functions. The line numbers are not ranked.
+def TextLists : Type 0 := Prod (List Candidate) (Prod (List Candidate) (Prod (List Candidate) (List Candidate)))
+def listsFrom : List Candidate -> List Candidate -> List Candidate -> List Candidate -> TextLists := fun (f c v g : List Candidate) => pair f (pair c (pair v g))
+def failsOf : TextLists -> List Candidate := fun (t : TextLists) => first t
+def callsOf : TextLists -> List Candidate := fun (t : TextLists) => first (second t)
+def valuesOf : TextLists -> List Candidate := fun (t : TextLists) => first (second (second t))
+def functionsOf : TextLists -> List Candidate := fun (t : TextLists) => second (second (second t))
+def sizeOf : List Text -> Int := fun (xs : List Text) => natToInt (listLen xs)
+
+-- Results. An error is never a shorter list.
+def RankFault : Type 0 := Sum Unit (Sum Unit Unit)
+def Ranked : Type 0 := Sum RankFault (List Candidate)
+def RankedLists : Type 0 := Sum RankFault TextLists
+def noQuery : RankFault := inl unit
+def missingVector : RankFault := inr (inl unit)
+def wrongVectors : RankFault := inr (inr unit)
+def shownRankFault : RankFault -> Text := fun (f : RankFault) => either (fun (_ : Unit) => "there is no query") (fun (a : Sum Unit Unit) => either (fun (_ : Unit) => "an item has no vector") (fun (_ : Unit) => "the number of vectors is not the number of texts") a) f
+def rankedAs : List Candidate -> Ranked := fun (xs : List Candidate) => inr xs
+def notRanked : RankFault -> Ranked := fun (f : RankFault) => inl f
+def listsRanked : TextLists -> RankedLists := fun (t : TextLists) => inr t
+def listsNotRanked : RankFault -> RankedLists := fun (f : RankFault) => inl f
+
+-- The texts of one issue: the lines that are not blank, then each item one time.
+def Planned : Type 0 := Sum InputFault (Prod (List Passage) (List Passage))
+def plannedAs : List Passage -> List Passage -> Planned := fun (qs ds : List Passage) => inr (pair qs ds)
+def unplanned : InputFault -> Planned := fun (f : InputFault) => inl f
+def notBlank : Passage -> Bool := fun (p : Passage) => boolNot (textEq (textTrim p) "")
+def queriesOf : List Passage -> List Passage := fun (ls : List Passage) => dedup (filter notBlank ls)
+def documentsOf : TextLists -> List Passage := fun (t : TextLists) => dedup (listAppend (failsOf t) (listAppend (callsOf t) (listAppend (valuesOf t) (functionsOf t))))
+def messagesOf : List Passage -> List Passage -> List Message := fun (qs ds : List Passage) => listAppend (map query qs) (map document ds)
+def planOf : CharLimit -> CountLimit -> List Passage -> List Passage -> Planned := fun (chars : CharLimit) (count : CountLimit) (qs ds : List Passage) => either unplanned (fun (_ : InputFile) => plannedAs qs ds) (sendable chars count (messagesOf qs ds))
+def planned : CharLimit -> CountLimit -> List Passage -> TextLists -> Planned := fun (chars : CharLimit) (count : CountLimit) (ls : List Passage) (t : TextLists) => planOf chars count (queriesOf ls) (documentsOf t)
+
+-- One list. `asked` has each query with its vector, `store` has each document with its vector.
+def noVector : Option Vector := none
+def vectorOf : List Placed -> Candidate -> Option Vector := fun (store : List Placed) (c : Candidate) => fold (fun (p : Placed) (rest : Option Vector) => boolIf (textEq (first p) c) (some (second p)) rest) noVector store
+def vectorsFor : List Placed -> List Candidate -> Option (List Vector) := fun (store : List Placed) (cs : List Candidate) => fold (fun (c : Candidate) (rest : Option (List Vector)) => bind (vectorOf store c) (fun (v : Vector) => map (fun (vs : List Vector) => cons v vs) rest)) (some noVectors) cs
+def bestOf : Keep -> List Placed -> List Placed -> List Candidate -> Option (List Shortlist) := fun (k : Keep) (asked store : List Placed) (xs : List Candidate) => bind (vectorsFor store xs) (fun (vs : List Vector) => shortlists k (map (fun (p : Placed) => first p) asked) xs (listAppend (map (fun (p : Placed) => second p) asked) vs))
+def joinOf : List Candidate -> List Shortlist -> List Candidate := fun (xs : List Candidate) (ss : List Shortlist) => filter (fun (x : Candidate) => fold (fun (s : Shortlist) (rest : Bool) => boolOr (member (second s) x) rest) false ss) xs
+def joinedAll : Keep -> List Placed -> List Placed -> List Candidate -> Option (List Candidate) := fun (k : Keep) (asked store : List Placed) (xs : List Candidate) => map (joinOf xs) (bestOf k asked store xs)
+def rankedList : Keep -> List Placed -> List Placed -> List Candidate -> Ranked := fun (k : Keep) (asked store : List Placed) (xs : List Candidate) => boolIf (intLe (sizeOf xs) (natToInt k)) (rankedAs xs) (boolIf (intEq (natToInt (listLen asked)) 0) (notRanked noQuery) (option (notRanked missingVector) rankedAs (joinedAll k asked store xs)))
+
+-- The four lists, each alone. The vectors are those of `messagesOf QUERIES (documentsOf LISTS)`.
+def rankedFour : (List Candidate -> Ranked) -> TextLists -> RankedLists := fun (r : List Candidate -> Ranked) (t : TextLists) => either listsNotRanked (fun (f : List Candidate) => either listsNotRanked (fun (c : List Candidate) => either listsNotRanked (fun (v : List Candidate) => either listsNotRanked (fun (g : List Candidate) => listsRanked (listsFrom f c v g)) (r (functionsOf t))) (r (valuesOf t))) (r (callsOf t))) (r (failsOf t))
+def rankedWith : Keep -> List Passage -> List Passage -> TextLists -> List Vector -> RankedLists := fun (k : Keep) (qs ds : List Passage) (t : TextLists) (vs : List Vector) => boolIf (intEq (natToInt (listLen vs)) (intAdd (sizeOf qs) (sizeOf ds))) (option (listsNotRanked missingVector) (fun (asked : List Placed) => option (listsNotRanked missingVector) (fun (store : List Placed) => rankedFour (rankedList k asked store) t) (placedFrom (sizeOf qs) ds vs)) (placedFrom 0 qs vs)) (listsNotRanked wrongVectors)
+def rankedLists : Keep -> List Passage -> TextLists -> List Vector -> RankedLists := fun (k : Keep) (qs : List Passage) (t : TextLists) (vs : List Vector) => rankedWith k qs (documentsOf t) t vs
+
+-- The typed lists for the schema and the prompt of arm B: `promptA3 (cutA3 RANKED A3)`.
+def textListsOf : CandidatesA3 -> TextLists := fun (c : CandidatesA3) => listsFrom (map callText (first c)) (map callText (first (second c))) (first (second (second c))) (first (second (second (second c))))
+def sitesIn : List Candidate -> List CallSite -> List CallSite := fun (keep : List Candidate) (cs : List CallSite) => filter (fun (c : CallSite) => member keep (callText c)) cs
+def cutA3 : TextLists -> CandidatesA3 -> CandidatesA3 := fun (t : TextLists) (c : CandidatesA3) => pair (sitesIn (failsOf t) (first c)) (pair (sitesIn (callsOf t) (first (second c))) (pair (filter (member (valuesOf t)) (first (second (second c)))) (pair (filter (member (functionsOf t)) (first (second (second (second c))))) (second (second (second (second c)))))))
+
+-- The list files have the form of evidence/s2/arm-a3/lists/ID/blocks/a3.json. The last field is the number of lines.
+def LineCount : Type 0 := Int
+def ReadLists : Type 0 := Prod TextLists LineCount
+def readAs : TextLists -> LineCount -> Option ReadLists := fun (t : TextLists) (n : LineCount) => some (pair t n)
+def shownTexts : List Passage -> Text := fun (xs : List Passage) => jsonPrint (jsonArray (map (fun (t : Passage) => jsonText t) xs))
+def shownLists : TextLists -> LineCount -> Text := fun (t : TextLists) (n : LineCount) => "\{\"fails\": {shownTexts (failsOf t)},\n\"calls\": {shownTexts (callsOf t)},\n\"values\": {shownTexts (valuesOf t)},\n\"functions\": {shownTexts (functionsOf t)},\n\"lines\": {intToText n}}\n"
+def textsIn : Json -> Option (List Passage) := fun (j : Json) => bind (jsonAsArray j) (fun (items : List Json) => fold (fun (x : Json) (rest : Option (List Passage)) => bind (jsonAsText x) (fun (t : Text) => map (fun (ts : List Passage) => cons t ts) rest)) (some noCandidates) items)
+def readTexts : Text -> Option (List Passage) := fun (s : Text) => bind (jsonDecode s) textsIn
+def listAt : Json -> Text -> Option (List Candidate) := fun (j : Json) (name : Text) => bind (jsonField j name) textsIn
+def readFields : Json -> Option ReadLists := fun (j : Json) => bind (listAt j "fails") (fun (f : List Candidate) => bind (listAt j "calls") (fun (c : List Candidate) => bind (listAt j "values") (fun (v : List Candidate) => bind (listAt j "functions") (fun (g : List Candidate) => bind (bind (jsonField j "lines") jsonAsInt) (fun (n : LineCount) => readAs (listsFrom f c v g) n)))))
+def noLists : Option ReadLists := none
+def readLists : Text -> Option ReadLists := fun (_ : Text) => noLists
+def noTexts : Option (List Passage) := none
+def rowsAt : List Passage -> List LineNo -> Option (List Passage) := fun (rows : List Passage) (ns : List LineNo) => fold (fun (n : LineNo) (rest : Option (List Passage)) => bind (bind (intToNat (intSub n 1)) (fun (i : Nat) => listGet rows i)) (fun (l : Passage) => map (fun (ls : List Passage) => cons l ls) rest)) (some noCandidates) ns
+def citedTexts : List LineNo -> IssueText -> Option (List Passage) := fun (ns : List LineNo) (s : IssueText) => rowsAt (textSplit "\n" s) ns
+def noKeep : Option Keep := none
+def keepOf : Text -> Option Keep := fun (t : Text) => bind (textToInt t) (fun (n : Int) => boolIf (intLt 0 n) (intToNat n) noKeep)
+
+-- Files. `slurped` reads up to 4000000 bytes, because the vectors of one issue are about 2 MB.
+def here : FilePath := "{work}/s4-b-rank.lang"
+def home : IssueId -> RunDir := fun (n : IssueId) => "{work}/evidence/s2/arm-b/rank/{n}"
+def heldOf : FilePath -> (Text -> Script ExitCode) -> Captured -> Script ExitCode := fun (p : FilePath) (k : Text -> Script ExitCode) (h : Captured) => either (fun (n : StopNote) => failed "STOP: cannot read {p}: {n}") (fun (_ : Unit) => k (utf8 (first (second h)))) (first h)
+def slurped : FilePath -> (Text -> Script ExitCode) -> Script ExitCode := fun (p : FilePath) (k : Text -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => heldOf p k (capture r))) (cmdSpec (map textToBytes (command ["/bin/cat", p])) (durationOf 100000000000) 4000000 400000)
+-- A small command of the wait: 60 s and 5000 bytes, thus 121 of them stay far below the budget of the entry. Each result that is not exit 0 is an error.
+def withSmall : Command -> (Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Text -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => heldOf (textJoin " " c) k (capture r))) (cmdSpec (map textToBytes c) (durationOf 60000000000) 4000 1000)
+def withLists : IssueId -> (TextLists -> LineCount -> Script ExitCode) -> Script ExitCode := fun (n : IssueId) (k : TextLists -> LineCount -> Script ExitCode) => slurped "{folder n}/blocks/a3.json" (fun (t : Text) => option (failed "STOP: {n}: the A3 lists are not readable") (fun (r : ReadLists) => k (first r) (second r)) (readLists t))
+def withTexts : FilePath -> (List Passage -> Script ExitCode) -> Script ExitCode := fun (p : FilePath) (k : List Passage -> Script ExitCode) => slurped p (fun (t : Text) => option (failed "STOP: {p} is not a list of texts") k (readTexts t))
+def argument : Nat -> (Text -> Script ExitCode) -> Script ExitCode := fun (i : Nat) (k : Text -> Script ExitCode) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: texts | embed | rank K") (fun (b : Bytes) => k (utf8 b)) (listGet args i))
+def onDevelopment : (IssueId -> Script ExitCode) -> Text -> Script ExitCode := fun (f : IssueId -> Script ExitCode) (n : Text) => boolIf (member development n) (f n) (failed "not a development issue: {n}")
+-- One child process for each issue, one after the other. The first failure stops the run with the name of the issue, also when the child has no exit code.
+def Spawn : Type 0 := Command -> Option CmdSpec
+def shortChild : Spawn := fun (c : Command) => cmdSpec (map textToBytes c) (durationOf 220000000000) 400000 100000
+def childEnd : IssueId -> Script ExitCode -> Captured -> Script ExitCode := fun (n : IssueId) (next : Script ExitCode) (h : Captured) => told (textConcat (utf8 (first (second h))) (utf8 (second (second h)))) (either (fun (s : StopNote) => failed "STOP at {n}: {s}") (fun (_ : Unit) => next) (first h))
+def childRun : Spawn -> Command -> IssueId -> Script ExitCode -> Script ExitCode := fun (spawn : Spawn) (c : Command) (n : IssueId) (next : Script ExitCode) => option (failed "STOP at {n}: bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => childEnd n next (capture r))) (spawn c)
+def childrenWith : Spawn -> (IssueId -> Command) -> Script ExitCode := fun (spawn : Spawn) (c : IssueId -> Command) => fold (fun (n : IssueId) (next : Script ExitCode) => childRun spawn (c n) n next) (ended (exitCodeOf 0)) development
+def children : (IssueId -> Command) -> Script ExitCode := childrenWith shortChild
+
+-- texts: the queries and the documents of each issue, with their SHA256.
+def longest : List Message -> Int := fun (ms : List Message) => fold (fun (m : Message) (best : Int) => (fun (size : Int) => boolIf (intLt best size) size best) (natToInt (textLen (inputOf (first m) (second m))))) 0 ms
+def report : IssueId -> List Passage -> List Passage -> Text := fun (n : IssueId) (qs ds : List Passage) => "{n}: {intToText (sizeOf qs)} queries, {intToText (sizeOf ds)} documents, {intToText (intAdd (sizeOf qs) (sizeOf ds))} texts, longest with prefix: query {intToText (longest (map query qs))}, document {intToText (longest (map document ds))}"
+def digested : IssueId -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (next : Script ExitCode) => withLong (command ["/usr/bin/shasum", "-a", "256", "{home n}/queries.json", "{home n}/documents.json"]) (fun (code : Nat) (out err : Text) => boolIf (intEq (natToInt code) 0) (save "{home n}/texts.sha256" out next) (failed "STOP: no digest: {err}"))
+def savedTexts : IssueId -> List Passage -> List Passage -> Script ExitCode := fun (n : IssueId) (qs ds : List Passage) => makeDir (home n) (save "{home n}/queries.json" (shownTexts qs) (save "{home n}/documents.json" (shownTexts ds) (digested n (told (report n qs ds) (ended (exitCodeOf 0))))))
+def textsWith : IssueId -> TextLists -> LineCount -> IssueText -> List LineNo -> Script ExitCode := fun (n : IssueId) (t : TextLists) (count : LineCount) (s : IssueText) (ns : List LineNo) => boolIf (intEq (natToInt (listLen ns)) count) (option (failed "STOP: {n}: a line number is not in the text") (fun (ls : List Passage) => either (fun (f : InputFault) => failed "NOT WRITTEN: {n}: {shownInputFault f}") (fun (p : Prod (List Passage) (List Passage)) => savedTexts n (first p) (second p)) (planned charLimit countLimit ls t)) (citedTexts ns s)) (failed "STOP: {n}: the number of lines is not the number in the A3 file")
+def textsFor : IssueId -> Script ExitCode := fun (n : IssueId) => withLists n (fun (t : TextLists) (count : LineCount) => slurped (issueFile n) (fun (raw : Text) => textsWith n t count (sanitize raw) (takeLines (linesOf (sanitize raw)))))
+def textsOne : Entry := entryOf 64000000 0 (argument 0 (onDevelopment textsFor)) onInt
+def texts : Entry := entryOf 64000000 0 (children (fun (n : IssueId) => command [langc, "run", here, "textsOne", n])) onInt
+
+-- The wait before each start of the model. The USER limit for arm B is 8.00 for the 1-minute load. `isQuiet` of s4-rerun.lang has the limit, and lawWait holds it at 8.00.
+-- A load that cannot be read is not quiet. The last look gives a start or an error, never a start on a machine that is not quiet.
+def Look : Type 0 := Sum Unit Unit
+def laterLook : Look := inl unit
+def lastLook : Look := inr unit
+def WaitStep : Type 0 := Sum Unit (Sum Unit Unit)
+def startNow : WaitStep := inl unit
+def lookAgain : WaitStep := inr (inl unit)
+def giveUp : WaitStep := inr (inr unit)
+def waitStep : Look -> UptimeText -> WaitStep := fun (l : Look) (t : UptimeText) => boolIf (isQuiet (loadOf t)) startNow (either (fun (_ : Unit) => lookAgain) (fun (_ : Unit) => giveUp) l)
+def LookCommand : Type 0 := Command
+def PauseCommand : Type 0 := Command
+def PauseCount : Type 0 := Nat
+def lookCmd : LookCommand := command ["/usr/bin/uptime"]
+def pauseCmd : PauseCommand := command ["/bin/sleep", "30"]
+def pauses : PauseCount := 60
+def lookOnce : LookCommand -> IssueId -> Look -> Script ExitCode -> Script ExitCode -> Script ExitCode := fun (c : LookCommand) (n : IssueId) (l : Look) (again start : Script ExitCode) => withSmall c (fun (out : Text) => either (fun (_ : Unit) => told "{n}: quiet, start: {textTrim out}" start) (fun (a : Sum Unit Unit) => either (fun (_ : Unit) => again) (fun (_ : Unit) => failed "NOT RUN: {n}: the machine did not become quiet (1-minute load below 8.00): {textTrim out}") a) (waitStep l out))
+def waitWith : LookCommand -> PauseCommand -> PauseCount -> IssueId -> Script ExitCode -> Script ExitCode := fun (c : LookCommand) (p : PauseCommand) (count : PauseCount) (n : IssueId) (start : Script ExitCode) => fold (fun (again : Script ExitCode) => lookOnce c n laterLook (withSmall p (fun (_ : Text) => again)) start) (lookOnce c n lastLook (failed "NOT RUN: {n}") start) count
+def whenQuiet : IssueId -> Script ExitCode -> Script ExitCode := waitWith lookCmd pauseCmd pauses
+-- quiet: the wait alone, with no model.
+def quiet : Entry := entryOf 64000000 0 (whenQuiet "wait only" (ended (exitCodeOf 0))) onInt
+
+-- embed: one program call for each issue, from the saved texts. `withVectors` refuses a directory that exists, checks the pinned digests, and saves input.txt, stdout.txt (the raw vectors), stderr.txt and run.txt.
+-- The wait is before `withVectors`, thus a wait that fails makes no `embed` directory. A child can wait 30 minutes, thus its limit is 40 minutes.
+def longChild : Spawn := fun (c : Command) => cmdSpec (map textToBytes c) (durationOf 2400000000000) 400000 100000
+def embedWith : IssueId -> List Passage -> List Passage -> Script ExitCode := fun (n : IssueId) (qs ds : List Passage) => whenQuiet n (withVectors embedCmd "{home n}/embed" (messagesOf qs ds) (fun (vs : List Vector) => told "{n}: {intToText (natToInt (listLen vs))} vectors saved" (ended (exitCodeOf 0))))
+def embedFor : IssueId -> Script ExitCode := fun (n : IssueId) => withLong (command ["/usr/bin/shasum", "-a", "256", "-c", "{home n}/texts.sha256"]) (fun (code : Nat) (out err : Text) => boolIf (intEq (natToInt code) 0) (withTexts "{home n}/queries.json" (fun (qs : List Passage) => withTexts "{home n}/documents.json" (embedWith n qs))) (failed "NOT RUN: {n}: a saved text file changed: {out}{err}"))
+def embedOne : Entry := entryOf 64000000 0 (argument 0 (onDevelopment embedFor)) onInt
+def embed : Entry := entryOf 64000000 0 (childrenWith longChild (fun (n : IssueId) => command [langc, "run", here, "embedOne", n])) onInt
+
+-- rank K: the ranked lists from the saved vectors. input.txt must be exactly the input of the saved queries and the A3 lists.
+def sizes : TextLists -> Text := fun (t : TextLists) => "fails {intToText (sizeOf (failsOf t))}, calls {intToText (sizeOf (callsOf t))}, values {intToText (sizeOf (valuesOf t))}, functions {intToText (sizeOf (functionsOf t))}"
+def savedRank : IssueId -> Text -> LineCount -> TextLists -> RankedLists -> Script ExitCode := fun (n : IssueId) (k : Text) (count : LineCount) (old : TextLists) (r : RankedLists) => either (fun (f : RankFault) => failed "STOP: {n}: {shownRankFault f}") (fun (t : TextLists) => save "{home n}/k{k}.json" (shownLists t count) (told "{n} k = {k}: A3 {sizes old}; ranked {sizes t}" (ended (exitCodeOf 0)))) r
+def rankFrom : Keep -> IssueId -> Text -> List Passage -> TextLists -> LineCount -> Text -> Script ExitCode := fun (keep : Keep) (n : IssueId) (k : Text) (qs : List Passage) (t : TextLists) (count : LineCount) (out : Text) => either (fun (f : DecodeFault) => failed "STOP: {n}: {shownDecodeFault f}") (fun (vs : List Vector) => savedRank n k count t (rankedLists keep qs t vs)) (decoded modelWidth (listLen (messagesOf qs (documentsOf t))) out)
+def sameInput : IssueId -> List Message -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (ms : List Message) (next : Script ExitCode) => slurped "{home n}/embed/input.txt" (fun (saved : Text) => either (fun (f : InputFault) => failed "STOP: {n}: {shownInputFault f}") (fun (t : InputFile) => boolIf (textEq t saved) next (failed "STOP: {n}: input.txt is not the input of these lists")) (sendable charLimit countLimit ms))
+def rankFor : Text -> IssueId -> Script ExitCode := fun (k : Text) (n : IssueId) => option (failed "K must be 1 or more: {k}") (fun (keep : Keep) => withLists n (fun (t : TextLists) (count : LineCount) => withTexts "{home n}/queries.json" (fun (qs : List Passage) => sameInput n (messagesOf qs (documentsOf t)) (slurped "{home n}/embed/stdout.txt" (rankFrom keep n k qs t count))))) (keepOf k)
+def rankOne : Entry := entryOf 64000000 0 (argument 0 (fun (k : Text) => argument 1 (onDevelopment (rankFor k)))) onInt
+def rank : Entry := entryOf 64000000 0 (argument 0 (fun (k : Text) => children (fun (n : IssueId) => command [langc, "run", here, "rankOne", k, n]))) onInt

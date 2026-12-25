@@ -1,0 +1,45 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+- never_panics: function must not panic on any input.
+- same_as: function and other must give the same result on every input.
+- round_trip: applying first, and then applying then to its output, must give back the original input.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+1: de::Text::trimmed() panics when the text ends with a multi-byte UTF-8 character
+2:
+3: `quick_xml::de::Text::trimmed()` panics whenever the last
+4: non-whitespace character is multi-byte:
+5:
+6: ```rust
+7: use quick_xml::de::Text;
+8:
+9: fn main() {
+10:     println!("{:?}", Text::from("café").trimmed());
+11:     // panics: end byte index 4 is not a char boundary;
+12:     // it is inside 'é' (bytes 3..5 of string)
+13: }
+14: ```
+15:
+16: `"日本語"` and `"🦀"` panic the same way. ASCII endings work.
+17:
+18: The cause is in `Text::new` (src/de/mod.rs): the end of the
+19: trimmed range is computed as
+20:
+21: ```rust
+22: let end = text.rfind(is_non_whitespace).map_or(0, |i| i + 1);
+23: ```
+24:
+25: `str::rfind` returns the *starting* byte index of the last matching
+26: char, so `i + 1` is the char's end only for ASCII. For a multi-byte
+27: char it lands inside the char, and `trimmed()` then slices
+28: `&text[self.content.clone()]` at a non-boundary index.
+29:
+30: Would you accept a fix that computes the end as
+31: `i + c.len_utf8()` (using `char_indices` or `rfind` on a pattern
+32: that yields the char)? Happy to send a PR with tests and a
+33: changelog entry if that direction sounds right.
+34:<|im_end|>
+<|im_start|>assistant

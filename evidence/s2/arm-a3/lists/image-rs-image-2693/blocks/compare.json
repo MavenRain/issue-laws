@@ -1,0 +1,54 @@
+{
+  "issue": "image-rs-image-2693",
+  "sameOld": true,
+  "lists": [
+    {
+      "list": "calls",
+      "old": 2,
+      "oldAll": 2,
+      "a3": 2,
+      "a3All": 2,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": []
+    },
+    {
+      "list": "fails",
+      "old": 2,
+      "oldAll": 2,
+      "a3": 2,
+      "a3All": 2,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": []
+    },
+    {
+      "list": "values",
+      "old": 5,
+      "oldAll": 5,
+      "a3": 5,
+      "a3All": 5,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": []
+    },
+    {
+      "list": "functions",
+      "old": 1,
+      "oldAll": 1,
+      "a3": 1,
+      "a3All": 1,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": []
+    }
+  ]
+}

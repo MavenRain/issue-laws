@@ -1,0 +1,72 @@
+{
+  "issue": "georust-geo-1605",
+  "sameOld": true,
+  "lists": [
+    {
+      "list": "calls",
+      "old": 7,
+      "oldAll": 7,
+      "a3": 7,
+      "a3All": 7,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "simplify_vw(0.0)",
+        "simplify_vw_idx(0.0)"
+      ],
+      "new": [
+        "LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw(0.0)",
+        "LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw_idx(0.0)"
+      ]
+    },
+    {
+      "list": "fails",
+      "old": 7,
+      "oldAll": 7,
+      "a3": 7,
+      "a3All": 7,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "simplify_vw(0.0)",
+        "simplify_vw_idx(0.0)"
+      ],
+      "new": [
+        "LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw(0.0)",
+        "LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw_idx(0.0)"
+      ]
+    },
+    {
+      "list": "values",
+      "old": 15,
+      "oldAll": 15,
+      "a3": 15,
+      "a3All": 15,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [
+        "simplify_vw(0.0)",
+        "simplify_vw_idx(0.0)"
+      ],
+      "new": [
+        "LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw(0.0)",
+        "LineString::from(vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]).simplify_vw_idx(0.0)"
+      ]
+    },
+    {
+      "list": "functions",
+      "old": 7,
+      "oldAll": 7,
+      "a3": 7,
+      "a3All": 7,
+      "capOk": true,
+      "cutOld": [],
+      "cutA3": [],
+      "lost": [],
+      "new": []
+    }
+  ]
+}

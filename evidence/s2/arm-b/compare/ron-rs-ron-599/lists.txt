@@ -1,0 +1,5 @@
+  fails.call: A3 3, B 3, only in A3 0, only in B 0
+  fails.line: A3 36, B 36, only in A3 0, only in B 0
+  returns.call: A3 3, B 3, only in A3 0, only in B 0
+  returns.line: A3 36, B 36, only in A3 0, only in B 0
+  returns.value: A3 8, B 6, only in A3 2, only in B 0

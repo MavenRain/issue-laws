@@ -1,0 +1,5 @@
+use std::str::FromStr;
+let w = wkt::Wkt::<f64>::from_str("POINT(1 2),POINT(3 4)").unwrap();
+assert_eq!(w.to_string(), "POINT(1 2)"); // second point dropped
+wkt::Wkt::<f64>::from_str("POINT(1 2))").unwrap();   // Ok
+wkt::Wkt::<f64>::from_str("POINT(1 2) foo").unwrap(); // Ok

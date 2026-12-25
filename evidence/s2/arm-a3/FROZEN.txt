@@ -1,0 +1,10 @@
+17a2240015aa372e9a1bbd3523189303c94ef32521cbc16c0be49524b274526f  /Users/oobi/Documents/issue-laws-work/s4-a3.lang
+e2290fac219c61644dc54635b59caa9f4546a45c7dbd7bc2c14f4ab45f37d6d6  /Users/oobi/Documents/issue-laws-work/s4-a3-forms.lang
+adb0379fe8bc94213241ecf8a406b3224981fd51322df86a74fc7d71ea709bb2  /Users/oobi/Documents/issue-laws-work/s4-a3-join.lang
+d30a03c0f9d63bee67e37569dc70435bfc9bf0c6a6b9e4128102740c1965f024  /Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang
+72ed50f810186abe599772065b7342257e2266f3385e5268d920bfa69ea5a82e  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/lists/ron-rs-ron-599/blocks/a3.json
+608707dac8f38fe6db3ed4b10a8c6dc4c47c202bf2ffc4347b01f2568bc0c118  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/lists/georust-geo-1605/blocks/a3.json
+322ada5018ecaef3e66cc9722e74076c318b3eb7227a39791eaabc3747928fe2  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/lists/image-rs-image-2693/blocks/a3.json
+3285d0d80459136077d6f3bd78883ee89ae75ee732239392412fb75c6a3ea8f6  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/lists/paupino-rust-decimal-829/blocks/a3.json
+4c69e34e922d8292ced239591e6bbc66a246b08f7099ddfcfb434a6b2c24e976  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/lists/tafia-quick-xml-1074/blocks/a3.json
+63b4a0a876a9a1d0029010a6806db4b0f39ac435defb199bd47465deb12fc9dd  /Users/oobi/Documents/issue-laws-work/evidence/s2/arm-a3/lists/georust-wkt-169/blocks/a3.json

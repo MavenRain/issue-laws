@@ -1,0 +1,49 @@
+-- issue-laws S4, arm D: the check of the 6 runs before the score. Entry: check [SITE]. It writes nothing. The rules and the laws are in s4-ab-d-rules.lang.
+-- SITE is the directory above `out`. Only the D runs come from SITE. The A3 runs, the D requests and the hash lists always come from the work directory.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, ended, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, withLong, langc)
+import "/Users/oobi/Documents/issue-laws-work/s4-guard.lang" (DevIssue)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims-gate.lang" (isZero)
+import "/Users/oobi/Documents/issue-laws-work/s4-c-run.lang" (withPlan)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (reading)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath, Folder)
+import "s4-ab-d-rules.lang" (FileName, FileText, commandFile, promptFile, schemaFile, expectedFiles, RunFacts, Source, sourceOf, IssueVerdict, issueVerdict, SiteVerdict, sitePass, siteFault, passes, siteVerdict, selectedVerdict, verdictName)
+
+def SiteRoot : Type 0 := Text
+def runA3 : IssueName -> Folder := fun (n : IssueName) => "{work}/out/s4-a3/{n}"
+def runD : SiteRoot -> IssueName -> Folder := fun (s : SiteRoot) (n : IssueName) => "{s}/out/s4-d/{n}"
+def requestD : IssueName -> Folder := fun (n : IssueName) => "{work}/evidence/s2/arm-d/requests/{n}"
+def noText : Option FileText := none
+def noRunFactss : List RunFacts := nil
+def noVerdicts : List IssueVerdict := nil
+def noHashes : List SiteVerdict := nil
+def RunFactsStep : Type 0 := List RunFacts -> Script ExitCode
+def foundOne : Folder -> FileName -> RunFactsStep -> RunFactsStep := fun (d : Folder) (n : FileName) (rest : RunFactsStep) (fs : List RunFacts) => withLong (command ["/bin/cat", "{d}/{n}"]) (fun (code : Nat) (out _ : Text) => rest (listAppend fs (cons (pair n (boolIf (isZero code) (some out) noText)) noRunFactss)))
+def withRunFactss : Folder -> RunFactsStep -> Script ExitCode := fun (d : Folder) (k : RunFactsStep) => fold (foundOne d) k expectedFiles noRunFactss
+def withSourceOf : IssueName -> (Source -> Script ExitCode) -> Script ExitCode := fun (n : IssueName) (k : Source -> Script ExitCode) => reading "{runA3 n}/{commandFile}" (fun (c : Text) => reading "{requestD n}/{promptFile}" (fun (p : Text) => reading "{runA3 n}/{schemaFile}" (fun (s : Text) => k (sourceOf c p s))))
+def VerdictStep : Type 0 := List IssueVerdict -> Script ExitCode
+def checkOne : SiteRoot -> DevIssue -> VerdictStep -> VerdictStep := fun (s : SiteRoot) (i : DevIssue) (rest : VerdictStep) (vs : List IssueVerdict) => withSourceOf (first i) (fun (source : Source) => withRunFactss (runD s (first i)) (fun (fs : List RunFacts) => told "{first i}: {verdictName (issueVerdict (runA3 (first i)) (runD s (first i)) source fs)}" (rest (listAppend vs (cons (issueVerdict (runA3 (first i)) (runD s (first i)) source fs) noVerdicts)))))
+def HashStep : Type 0 := List SiteVerdict -> Script ExitCode
+def frozenD : FilePath := "{work}/evidence/s2/arm-d/FROZEN.txt"
+-- The runner knows every expected D filename, including all three inputs per request.
+def hashCommand : FilePath -> Command := fun (p : FilePath) =>
+  boolIf (textEq p frozenD) (command [langc, "run", "{work}/s4-d-run.lang", "verifyInputs"])
+    (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", p])
+def lawHashCommand : Path (Prod Command Command)
+  (pair (hashCommand frozenD) (hashCommand "other"))
+  (pair (command [langc, "run", "{work}/s4-d-run.lang", "verifyInputs"])
+    (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "other"])) := refl
+def hashOne : FilePath -> HashStep -> HashStep := fun (p : FilePath) (rest : HashStep) (hs : List SiteVerdict) => withLong (hashCommand p) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (rest (listAppend hs (cons sitePass noHashes))) (told "FAULT, the hashes of {p}: {out}{err}" (rest (listAppend hs (cons siteFault noHashes)))))
+def hashLists : List DevIssue -> List FilePath := fun (xs : List DevIssue) => cons "{work}/evidence/s2/arm-a3/FROZEN.txt" (cons frozenD (map (fun (i : DevIssue) => "{requestD (first i)}/SHA256.txt") xs))
+def totalLine : List IssueVerdict -> List SiteVerdict -> Script ExitCode := fun (vs : List IssueVerdict) (hs : List SiteVerdict) => boolIf (passes (siteVerdict vs hs)) (told "check of arm D: PASS, {intToText (natToInt (listLen vs))} issues, {intToText (natToInt (listLen hs))} hash lists" (ended (exitCodeOf 0))) (told "check of arm D: FAULT, do not score" (ended (exitCodeOf 1)))
+def checkIn : SiteRoot -> Script ExitCode := fun (s : SiteRoot) => withPlan (fun (xs : List DevIssue) => fold (checkOne s) (fun (vs : List IssueVerdict) => fold hashOne (totalLine vs) (hashLists xs) noHashes) xs noVerdicts)
+-- Single-issue decisions check that run and the same complete set of frozen inputs.
+def beforeDecision : SiteRoot -> List DevIssue -> List DevIssue -> Script ExitCode -> Script ExitCode :=
+  fun (s : SiteRoot) (all wanted : List DevIssue) (next : Script ExitCode) =>
+    fold (checkOne s) (fun (vs : List IssueVerdict) =>
+      fold hashOne (fun (hs : List SiteVerdict) =>
+        boolIf (passes (selectedVerdict vs hs)) next (told "STOP: invalid D inputs" (ended (exitCodeOf 1))))
+        (hashLists all) noHashes) wanted noVerdicts
+def siteFrom : List Bytes -> SiteRoot := fun (args : List Bytes) => option work (fun (b : Bytes) => option "(not UTF-8)" (fun (t : Text) => t) (bytesToText b)) (listGet args 0)
+def check : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => checkIn (siteFrom args))) onInt

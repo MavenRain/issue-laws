@@ -1,0 +1,22 @@
+{
+  "claims": [
+    {
+      "line": 18,
+      "kind": "returns",
+      "call": "ImageFormat::from_mime_type(\"IMAGE/PNG\")",
+      "value": "Some(ImageFormat::Png)"
+    },
+    {
+      "line": 24,
+      "kind": "fails",
+      "call": "ImageFormat::from_mime_type(\"IMAGE/PNG\")"
+    },
+    {
+      "line": 13,
+      "kind": "never_panics",
+      "function": "ImageFormat::from_mime_type"
+    }
+  ]
+} [end of text]
+
+

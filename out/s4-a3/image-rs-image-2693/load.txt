@@ -1,0 +1,4 @@
+before:  4:37  1 user, load averages: 3.89 4.83 5.90
+after:   4:37  1 user, load averages: 5.60 5.17 6.00
+start 1798115855
+end   1798115874

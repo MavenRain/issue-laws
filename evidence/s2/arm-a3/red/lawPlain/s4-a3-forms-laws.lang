@@ -1,0 +1,26 @@
+-- issue-laws S4, extractor A3, unit 2: the laws of s4-a3-forms.lang. No runtime file imports this file. All texts are made up.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (SourceText, noTexts, texts)
+import "s4-a3-forms.lang" (Encoded, Statement, Spent, statements, rowsOf, statementsOf, casesWithin, formsOf)
+
+def Block : Type 0 := SourceText
+def Forms : Type 0 := List SourceText
+def blocks : List Block -> List Block := fun (xs : List Block) => xs
+def formLists : List Forms -> List Forms := fun (xs : List Forms) => xs
+
+-- Rule 2, part 1: a chain on three lines, a call with its arguments on separate lines and a comment, and a statement of one line.
+def splitBlock : Block := "make_a(1)\n    .step(2)\n\n    .end_b();\nlet v = join_c(\n    7, // first (\n    \"a//b\",\n);\nplain_d(3);"
+def splitStatements : List Statement := statements [pair (texts ["make_a(1)", ".step(2)", ".end_b();"]) "make_a(1).step(2).end_b();", pair (texts ["let v = join_c(", "7,", "\"a//b\",", ");"]) "let v = join_c(7, \"a//b\");", pair (texts ["plain_d(3);"]) "plain_d(3);"]
+
+-- Rule 2, part 2: a simple let, a let mut, a second let with the same name, a chain of two bindings, a new fn, a new block, a range, a prefix operator, an operator with spaces (not a simple binding, so no form).
+def receiverBlocks : List Block := blocks ["let a = make_a(-1);\na.size();\nother_a.size();", "let mut a = make_a(1);\na.size();", "let a = make_a(1);\na.size();\nlet a: &[u8] = &items;\na.len();\nlet mut a = 3;\na.pow(2);", "let a = make_a(1);\nlet b = a.part(2);\nb.size(a);", "fn one() \{\nlet a = make_a(1);\n}\nfn two() \{\na.size();\n}", "a.size();", "let r = 0..4;\nr.len();", "let a = !x;\na.f_a();", "let a = x + 1;\na.f_a();"]
+def receiverForms : List Forms := formLists [texts ["make_a(-1).size()"], noTexts, texts ["make_a(1).size()", "(&items).len()"], texts ["make_a(1).part(2)", "make_a(1).part(2).size(a)"], noTexts, noTexts, texts ["(0..4).len()"], texts ["(!x).f_a()"], noTexts]
+
+-- Rule 4: one name and the end of the body, a tuple, a bound array with `*name`, unequal tuple sizes, a repeated array, a loop name after `..`.
+def caseBlocks : List Block := blocks ["for s in [\"1\", \"-2\"] \{\n    assert!(parse_a(s).is_ok());\n}\nparse_a(s);", "for &(t, n) in &[(\"a\", 1), (\"t, c\", 2)] \{\n    assert_eq!(len_a(t, \"t\"), n);\n}", "let cs = vec![3, -4];\nfor x in cs.iter() \{\n    x.abs();\n    half_a(*x, x::B, y.x);\n}", "for (a, b) in [(1, 2), (3, 4, 5)] \{\n    add_a(a, b);\n}", "for x in [0; 3] \{\n    half_a(x);\n}", "for n in [1, 2] \{\n    half_a(0..n);\n}"]
+def caseForms : List Forms := formLists [texts ["\"1\"", "\"-2\"", "parse_a(\"1\").is_ok()", "parse_a(\"-2\").is_ok()"], texts ["\"a\"", "1", "\"t, c\"", "2", "len_a(\"a\", \"t\")", "len_a(\"t, c\", \"t\")"], texts ["vec![3, -4].iter()", "3", "-4", "3.abs()", "(-4).abs()", "half_a(3, x::B, y.x)", "half_a(-4, x::B, y.x)"], noTexts, noTexts, texts ["1", "2", "half_a(0..1)", "half_a(0..2)"]]
+
+-- The limit of cases times expressions: a budget of 2 stops at the second of three cases, and an expression without a loop name spends nothing.
+
+-- A block with no binding, no loop and no split statement has no additional form.
+def plainBlock : Block := "make_a(1);\nassert_eq!(make_b(\"x\"), 2);\n// a note with an open (\nmake_c(3).size();"
+def lawPlain : Path Forms (formsOf plainBlock) noTexts := refl

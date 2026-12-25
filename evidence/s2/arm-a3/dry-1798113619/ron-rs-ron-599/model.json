@@ -1,0 +1,48 @@
+<|im_start|>system
+You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.
+Each claim has a kind:
+- returns: after the fix, call must return value.
+- fails: after the fix, call must return Err or None, and must not panic.
+Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour.<|im_end|>
+<|im_start|>user
+1: Non-decimal ints with suffixes fail to parse
+2:
+3: <table>
+4: <thead>
+5: <tr>
+6: <th><code>Cargo.toml</code></th>
+7: <th><code>src/main.rs</code></th>
+8: </tr>
+9: </thead>
+10: <tbody>
+11: <tr>
+12: <td><pre><code>[package]
+13: name = "rontest"
+14: version = "0.1.0"
+15: edition = "2024"
+16:
+17: [dependencies]
+18: ron = "0.12"</code></pre></td>
+19: <td><pre><code>fn main() {
+20:   assert_eq!(
+21:     ron::from_str::<u32>("0xAu32"),
+22:     Ok(0xAu32)
+23:   );
+24: }</code></pre></td>
+25: </tr>
+26: </tbody>
+27: </table>
+28:
+29: Result:
+30: ```
+31: $ cargo r
+32:     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+33:      Running `target/debug/rontest`
+34:
+35: thread 'main' (741474) panicked at src/main.rs:2:3:
+36: assertion `left == right` failed
+37:   left: Err(SpannedError { code: TrailingCharacters, span: Span { start: Position { line: 1, col: 4 }, end: Position { line: 1, col: 4 } } })
+38:  right: Ok(10)
+39: note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+40: ```<|im_end|>
+<|im_start|>assistant

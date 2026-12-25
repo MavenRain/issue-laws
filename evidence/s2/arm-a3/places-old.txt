@@ -1,0 +1,13 @@
+issue | law | kind | result | missing items
+ron-rs-ron-599 | E1 | returns | missing | values: Ok(0xAu32)
+paupino-rust-decimal-829 | E1 | returns | missing | calls: Decimal::from_str("16777217.000000001").unwrap().to_f32() ; values: Some(16777218.0)
+paupino-rust-decimal-829 | E2 | returns | missing | calls: Decimal::from_str("-16777217.000000001").unwrap().to_f32() ; values: Some(-16777218.0)
+paupino-rust-decimal-829 | E3 | returns | missing | calls: Decimal::from_str("33554434.000000001").unwrap().to_f32() ; values: Some(33554436.0)
+paupino-rust-decimal-829 | E4 | returns | missing | calls: Decimal::from_str("1.0000000596046447753906250001").unwrap().to_f32() ; values: Some(1.0000001)
+paupino-rust-decimal-829 | E5 | same_as | missing | functions: parse
+tafia-quick-xml-1074 | E1 | never_panics | yes | -
+georust-geo-1605 | E1 | returns | missing | values: vec![0, 1, 2]
+image-rs-image-2693 | E1 | returns | yes | -
+georust-wkt-169 | E1 | fails | missing | fails: wkt::Wkt::<f64>::from_str("POINT(1 2),POINT(3 4)")
+georust-wkt-169 | E2 | fails | missing | fails: wkt::Wkt::<f64>::from_str("POINT(1 2))")
+georust-wkt-169 | E3 | fails | missing | fails: wkt::Wkt::<f64>::from_str("POINT(1 2) foo")

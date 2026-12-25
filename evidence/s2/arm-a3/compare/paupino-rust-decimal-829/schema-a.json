@@ -1,0 +1,140 @@
+{
+  "type": "object",
+  "properties": {
+    "claims": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 12,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "line": {
+                "enum": "LIST"
+              },
+              "kind": {
+                "enum": [
+                  "returns"
+                ]
+              },
+              "call": {
+                "enum": "LIST"
+              },
+              "value": {
+                "enum": "LIST"
+              }
+            },
+            "required": [
+              "line",
+              "kind",
+              "call",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "line": {
+                "enum": "LIST"
+              },
+              "kind": {
+                "enum": [
+                  "fails"
+                ]
+              },
+              "call": {
+                "enum": "LIST"
+              }
+            },
+            "required": [
+              "line",
+              "kind",
+              "call"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "line": {
+                "enum": "LIST"
+              },
+              "kind": {
+                "enum": [
+                  "never_panics"
+                ]
+              },
+              "function": {
+                "enum": "LIST"
+              }
+            },
+            "required": [
+              "line",
+              "kind",
+              "function"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "line": {
+                "enum": "LIST"
+              },
+              "kind": {
+                "enum": [
+                  "same_as"
+                ]
+              },
+              "function": {
+                "enum": "LIST"
+              },
+              "other": {
+                "enum": "LIST"
+              }
+            },
+            "required": [
+              "line",
+              "kind",
+              "function",
+              "other"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "line": {
+                "enum": "LIST"
+              },
+              "kind": {
+                "enum": [
+                  "round_trip"
+                ]
+              },
+              "first": {
+                "enum": "LIST"
+              },
+              "then": {
+                "enum": "LIST"
+              }
+            },
+            "required": [
+              "line",
+              "kind",
+              "first",
+              "then"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "claims"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,17 @@
+{
+  "claims": [
+    {
+      "line": 1,
+      "kind": "fails",
+      "call": "line_string.simplify_vw_idx(0.0)"
+    },
+    {
+      "line": 18,
+      "kind": "returns",
+      "call": "line_string.simplify_vw_idx(0.0)",
+      "value": "[0, 1, 2]"
+    }
+  ]
+} [end of text]
+
+

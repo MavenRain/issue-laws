@@ -1,0 +1,62 @@
+10a11,71
+> === WORKED EXAMPLES: 3 other issues, each with its correct answer ===
+> --- EXAMPLE ISSUE 1 ---
+> 1: Parallel peel shuffles jobs of equal rank
+> 2:
+> 3: I moved a job runner to the parallel function in heapling and some of our snapshot tests began to fail. After some digging, this is the smallest case I have:
+> 4:
+> 5: ```rust
+> 6: use heapling::{peel_ranked, peel_ranked_par};
+> 7:
+> 8: // (rank, job id)
+> 9: let jobs = vec![(2, 10), (1, 11), (2, 12), (1, 13)];
+> 10: let a = peel_ranked(&jobs);
+> 11: let b = peel_ranked_par(&jobs);
+> 12: // a and b differ, but not on every run
+> 13: ```
+> 14:
+> 15: What I found so far:
+> 16:
+> 17: - With one thread I see no difference.
+> 18: - With two or more threads, about one run in five is different.
+> 19: - It looks like the chunks are merged in the order in which the threads finish.
+> 20:
+> 21: The README calls the parallel function a drop-in replacement, and I read that literally: `peel_ranked` and `peel_ranked_par` should give the same result for each input, ties included.
+> 22:
+> 23: I can send a patch that tags each job with its index before the split. Would you take that?
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 1 ---
+> {"claims":[{"line":21,"kind":"same_as","function":"peel_ranked","other":"peel_ranked_par"}]}
+> --- EXAMPLE ISSUE 2 ---
+> 1: Lane version of the trace drops the last cells
+> 2:
+> 3: The lanes are only there for speed. For every grid, `trace_sum` and `trace_sum_lanes` should return the same number.
+> 4:
+> 5: They do not when the side of the grid is not a multiple of 4. The lane code adds the diagonal four cells at a time and never comes back for the rest.
+> 6:
+> 7: ```rust
+> 8: let grid = gridlet::Grid::filled(6, 1);
+> 9: let plain = gridlet::trace_sum(&grid);
+> 10: let lanes = gridlet::trace_sum_lanes(&grid);
+> 11: assert_eq!(plain, lanes); // fails, the lane sum is too small
+> 12: ```
+> 13:
+> 14: A scalar loop over the remainder would fix it.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 2 ---
+> {"claims":[{"line":3,"kind":"same_as","function":"trace_sum","other":"trace_sum_lanes"}]}
+> --- EXAMPLE ISSUE 3 ---
+> 1: Furlongs to rods and back loses one
+> 2:
+> 3: ```rust
+> 4: use oldmeasure::{furlongs_to_rods, rods_to_furlongs};
+> 5:
+> 6: let rods = furlongs_to_rods(3);
+> 7: let back = rods_to_furlongs(rods);
+> 8: // back is 2, I started with 3
+> 9: ```
+> 10:
+> 11: A furlong is 40 rods and both functions work on integers, so nothing can get lost on the way out. Whatever number of furlongs I start with, `furlongs_to_rods` followed by `rods_to_furlongs` should give me that number back.
+> 12:
+> 13: I ask this for one direction only. A length of 50 rods is not a whole number of furlongs, so the reverse trip has to round.
+> --- CORRECT ANSWER FOR EXAMPLE ISSUE 3 ---
+> {"claims":[{"line":11,"kind":"round_trip","first":"furlongs_to_rods","then":"rods_to_furlongs"}]}
+> === END OF THE WORKED EXAMPLES. The real issue comes next. List the claims of the real issue only. ===
