@@ -1,0 +1,14 @@
+Project: issue-laws, step S2. W = /Users/oobi/Documents/issue-laws-work (a git repository, HEAD 995e0cf, nothing staged, many untracked files: leave them as they are).
+A frozen qwen3:4b-instruct turns GitHub issues into laws. Arm A3 with the filter A2 is frozen for the 24 test issues. The runner (W/s5-run.lang) and the download script (W/s5-fetch.lang) are written. The first verifiers were stopped by a budget hook, so the reports of the builders are claims that nobody checked. You check ONE narrow part (7 findings max, 56 agents max; do not start other agents). Try to show that the part is wrong. No finding is a good result only if you did the check.
+
+Rules:
+- Work economically: a hook stops you at about 100,000 tokens of context or after a few Bash calls. Do not read a file that your part does not name. Do not read hand-off files. Read at most 300 lines in total, in windows. Do the check with a script early, not after long reading.
+- W is READ-ONLY for you, except paths that your part names. Your own scripts and test sites go below $TMPDIR or /private/tmp/claude-501/s/159953758663/scratchpad/[[part]]. If you find a defect, report it with proof and do not correct it: the files are frozen by hash.
+- No model program (llama-completion must never start, also not with --help), no Rust build, no download, no network, no `git add`, no commit.
+- Do not Read, print or edit W/expected/s2-expected.json. Do not print the text of a test issue, a prompt, a schema or a candidate list of a test issue. Counts, names, sizes, hashes and exit codes are permitted. Never start the entry `forms` of s5-run.lang by hand. Never start the entries `tarballs` or `one` of s5-fetch.lang. Never start the entry `runs` of s5-run.lang.
+- Write new scripts in errand-lang only. Example of the style with processes: /private/tmp/claude-501/s/159953758663/scratchpad/step0.lang (35 lines). Read that first. Check with mcp__langc__check, run with mcp__langc__run, never langc in Bash. For Bash only one `errgrep` call. Never use grep, rg, sed or awk. No `;`, `&&`, `||`, pipe or env prefix in Bash.
+- If a hook refuses a call for low disk space or budget, do not go around it. Stop, and return what you have, with the text of the hook in notChecked.
+- Plain, short sentences. No em-dashes. Give each check with its command and exit code. State clearly what you did not check.
+
+Your part: [[part]].
+[[task]]

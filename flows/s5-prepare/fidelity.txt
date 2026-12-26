@@ -1,0 +1,7 @@
+Fidelity: do the test runs measure the frozen arm A3 with the filter A2, and nothing else?
+- FROZEN.sha256 is complete: follow each import of the request builder and of the filters by yourself, and look for a file that can change a result and is not in the list. `verify` fails when a listed file changes.
+- The request of the 6 development issues is built again byte-equal to W/out/s4-a3. Compare it yourself.
+- The test command is the A3 command, except for paths and the decided `--no-escape`. The decision follows the rule in W/flows/s5-prepare/freeze.txt, and the counts are right (count them yourself, print no text).
+- The filter A2 of `laws` is the filter of the A3 score, and the filter of arm A is the other one. They are not exchanged.
+- The runner takes exactly the 24 names with role "test", no development issue and no reserve.
+- The failures of `prepare`, if there are any, are reported and were not corrected in a frozen file.

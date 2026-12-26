@@ -1,0 +1,20 @@
+Project: issue-laws, step S2. W = /Users/oobi/Documents/issue-laws-work (its own git repository, HEAD 995e0cf on 2026-12-25, nothing staged, many untracked files that belong to earlier steps: leave them as they are).
+A frozen qwen3:4b-instruct turns a GitHub issue into laws. The arms A, A2, A3, B, C, D and E ran on 6 development issues. Now the test issues are prepared.
+
+USER decisions of 2026-12-25, do not ask again:
+- No control run for arm D.
+- Arm A3 with the filter A2 is frozen for the test. The filter of arm A is reported as a second number from the same saved output, with no extra model run.
+- All 24 test issues run one time each: 20 with a law and 4 with no law (role "test" in W/evidence/s2/issues/selection.json). Load below 10.00 at the start of each run. Builds of other sessions are permitted.
+- The import headers of the 20 test issues with a law are written and frozen BEFORE the first test run. The main session downloads the sources; you do not.
+
+Rules (7 findings max, 56 agents max):
+- You start NO model program, NO build of a Rust crate and NO download. No network. Do not start other agents.
+- Do not Read, print or edit W/expected/s2-expected.json. You may compute its SHA256.
+- Do not Read or print the text of a test issue, its candidate lists, its request or its schema. Counts, names, sizes, hashes and exit codes are permitted. The purpose: nothing may be tuned after someone saw a test text.
+- Do not change the extractor, a prompt, a filter, the outputs or evidence of an earlier arm, or a file named in a FROZEN.txt. If you find a defect in one of them, report it and do not correct it.
+- New scripts in errand-lang only: read /Users/oobi/Documents/errand-lang/SKILL.md in windows, and copy the style of the s4-*.lang scripts. Prefer copy-then-delta from an existing script, and import existing definitions where possible. Check with the tool mcp__langc__check and run with mcp__langc__run (sandbox, limit 600 s).
+- Laws first for each new pure definition with logic: write `def lawNAME : Path TYPE LHS RHS := refl` below the definitions it names, see the check refuse it with a stub (RED), then implement (GREEN). Use precise types, not only Text and Nat. Never weaken a law. If the language cannot declare a precise type there, say so.
+- Bash permits only `errgrep` or one `langc run`, one call, with no pipe, no `;`, no `&&`, no `||`, no env prefix. A second Bash call in a turn can be refused: put the steps in one errand script. Never use grep, rg, sed or awk. Read long files in windows of at most 120 lines.
+- No commit, no push, no `git add`. Do not stop programs of other sessions. If a hook refuses a command for low disk space, stop and return BLOCKED with the text of the hook. Do not use a marker or another route to get past a hook.
+- Write for the reader in plain, short sentences. No em-dashes. No match on Option or Result, no exceptions.
+- Report what you ran with its exit code. If something was not checked, say so.

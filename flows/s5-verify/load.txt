@@ -1,0 +1,6 @@
+The loop of 24 runs, with a stand-in and never with the model.
+1. Read only the definitions `runAll`, `fakeRequest`, `trial` and `trialIn` in W/s5-run.lang (find them with one errgrep) and what you need to call them.
+2. Write a script in your scratch directory that imports them by absolute path and starts `runAll` with 24 made-up names and a stand-in command that writes about 200,000 bytes to stdout and 20,000 bytes to stderr, in a test site below your scratch directory, with a load value that permits a start. A real output has at most 900 tokens, so 200,000 bytes is a hard case.
+3. Show: the exit code; that all 24 directories have run.txt and the full output (byte sizes); the time. The question is if langc reaches its step limit (RUN_FUEL, exit 125) or a byte cap in the middle of the loop, so that a run directory has no run.txt and a real run is lost. If 200,000 bytes fails, find by halving a size that passes and report both sizes. Also test 24 names with 5,000 bytes.
+4. Repeat with a stand-in that fails (exit 1) for name 13: the loop must stop with exit 1, and name 13 must have a run.txt with the exit code, and names 14 to 24 must have no directory.
+5. Repeat with a stand-in that takes longer than a short time limit, if the limit is a parameter of runAll. If it is not, say so.

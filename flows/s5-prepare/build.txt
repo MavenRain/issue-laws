@@ -1,0 +1,11 @@
+[[rules]]
+
+Your part: [[part]]. This is round [[round]] of 3.
+
+[[task]]
+
+The agent before you on this part returned this (null for the first round):
+[[last]]
+If it is null, look for W/flows/s5-prepare/HANDOFF-[[part]].md from an earlier run. If there is a hand-off file, read it first and continue from there. Do not repeat finished work. A law that was not seen RED must be seen RED with a stub before you keep its implementation.
+
+A hook stops you after 12 messages with tool calls. Send independent tool calls in one message. By message 10, write a hand-off file W/flows/s5-prepare/HANDOFF-[[part]].md (what is done, the exact commands with exit codes, what remains) and return. Status: DONE when each item of the task is done and checked, CONTINUE when a next round can finish it, BLOCKED when a rule, a hook or a missing decision stops you.

@@ -1,0 +1,13 @@
+-- issue-laws S2, second verification of the preparation: five narrow, independent checks (the first verifiers were stopped by a budget hook).
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tFinding : Ty := closed (tObj [need "file" tText, need "fault" tText, need "proof" (about "the line, the output or the hash that shows it" tText), need "mustFix" (about "true if a test result would be wrong or lost, a file of the USER could be damaged, or a rule is broken" tBool)])
+def tVerdict : Ty := closed (tObj [need "complete" (about "true only if each numbered item of the part was done" tBool), need "checked" (about "each check that you did, with its command and exit code" (tList tText)), need "findings" (maxItems 7 (tList tFinding)), need "notChecked" (tList tText)])
+
+def verification : Flow := done (obj [own "load", own "command", own "fetch", own "requests", own "mutate", own "run.dead", own "run.dropped"])
+def lawVerification : Path Flow verification (done (obj [own "load", own "command", own "fetch", own "requests", own "mutate", put "dead" (v "run.dead"), put "dropped" (v "run.dropped")])) := refl
+
+def flow : Flow := workflow "s5-verify" "issue-laws S2: five narrow checks of the test runner and the download script (no model run, no download)" [title "Verify" "loop, command, download script, requests, laws"] noArgs [par [branch "load" [ask "a" [label (lit "verify:load"), phase "Verify", crew "wf-builder" "opus" "xhigh", schema tVerdict] (file "frame.txt" [put "part" (lit "load"), put "task" (file "load.txt" [])]), done (v "a")], branch "command" [ask "b" [label (lit "verify:command"), phase "Verify", crew "wf-builder" "opus" "xhigh", schema tVerdict] (file "frame.txt" [put "part" (lit "command"), put "task" (file "command.txt" [])]), done (v "b")], branch "fetch" [ask "c" [label (lit "verify:fetch"), phase "Verify", crew "wf-builder" "opus" "xhigh", schema tVerdict] (file "frame.txt" [put "part" (lit "fetch"), put "task" (file "fetch.txt" [])]), done (v "c")], branch "requests" [ask "d" [label (lit "verify:requests"), phase "Verify", crew "wf-builder" "opus" "xhigh", schema tVerdict] (file "frame.txt" [put "part" (lit "requests"), put "task" (file "requests.txt" [])]), done (v "d")], branch "mutate" [ask "e" [label (lit "verify:mutate"), phase "Verify", crew "wf-builder" "opus" "xhigh", schema tVerdict] (file "frame.txt" [put "part" (lit "mutate"), put "task" (file "mutate.txt" [])]), done (v "e")]], verification]
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-verify/s5-verify.lang" flow) onInt

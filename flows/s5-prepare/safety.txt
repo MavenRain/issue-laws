@@ -1,0 +1,6 @@
+Safety: can a run be lost, repeated, started too early, or can a script damage other data?
+- `runs`: the refusal without frozen headers, the load rule at the limit, the order of the load check and the new directory, the skip rule, what happens after a time limit, a crash or an interrupt (is a half-finished directory then skipped as if it were complete?), and only one model at a time.
+- `laws` and `prepare` cannot write over a saved model output.
+- s5-fetch.lang: the disk rule, partial downloads, files that exist, the names in the archives (absolute paths, `..`, links), and the development directories stay unchanged. The fix archives stay packed. The `gh api` calls only read. The byte budget of each entry is large enough for its caps (OUTCAP plus ERRCAP must be below the budget of entryOf).
+- Leaks: no entry prints the text of a test issue, a candidate, an expected law, or which test issues have no law. No file that will be staged contains such text, except the files that had it before.
+- git status of W: no tracked file is changed, and the new files are only those of this work.

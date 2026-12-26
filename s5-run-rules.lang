@@ -1,0 +1,101 @@
+-- issue-laws S5: the pure rules of the test runner s5-run.lang. No process and no model run in this file.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (member, allTrue)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command)
+import "/Users/oobi/Documents/issue-laws-work/s4-rerun.lang" (CentiLoad, Load, UptimeText, noLoad, loadOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (ExitNo, acceptsExit, success, missing)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath, Folder, commandFor, commandLine, isBelow)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-d-rules.lang" (RunText, CommandText, CommandVerdict, onlyPaths, otherCommand, noPath, commandVerdict)
+import "/Users/oobi/Documents/issue-laws-work/s5-freeze.lang" (Manifest, FileList, files, pathsIn, missingFrom)
+
+-- 1. The directories. A trial has its own site.
+def Site : Type 0 := Folder
+def preparedDir : Site -> IssueName -> Folder := fun (s : Site) (n : IssueName) => "{s}/out/s5-prepared/{n}"
+def testRoot : Site -> Folder := fun (s : Site) => "{s}/out/s5-test"
+def testDirOf : Site -> IssueName -> Folder := fun (s : Site) (n : IssueName) => "{testRoot s}/{n}"
+
+-- 2. The start of one issue: the exit codes of `/bin/test -e DIR` and `/bin/test -s DIR/run.txt`, then the load.
+-- A directory with no run.txt is an interrupted run or a run of another `runs` at this moment: stop. A load that cannot be read is not below the limit.
+def testLoadLimit : CentiLoad := 1000
+def DirExit : Type 0 := ExitNo
+def RecordExit : Type 0 := ExitNo
+def StartAct : Type 0 := Sum Unit (Sum Unit (Sum Unit (Sum Unit Unit)))
+def skipsRun : StartAct := inl unit
+def startsRun : StartAct := inr (inl unit)
+def stopsBusy : StartAct := inr (inr (inl unit))
+def stopsOpen : StartAct := inr (inr (inr (inl unit)))
+def stopsProbe : StartAct := inr (inr (inr (inr unit)))
+def startActs : List StartAct -> List StartAct := fun (xs : List StartAct) => xs
+def uptimeWith : Text -> UptimeText := fun (l : Text) => "15:38  1 user, load averages: {l} 1.00 1.00\n"
+def usedAct : RecordExit -> StartAct := fun (runCode : RecordExit) => boolIf (acceptsExit success runCode) skipsRun (boolIf (acceptsExit missing runCode) stopsOpen stopsProbe)
+def startAct : DirExit -> RecordExit -> Option Load -> StartAct := fun (dirCode : DirExit) (runCode : RecordExit) (l : Option Load) => boolIf (acceptsExit success dirCode) (usedAct runCode) (boolIf (acceptsExit missing dirCode) (boolIf (isBelow testLoadLimit l) startsRun stopsBusy) stopsProbe)
+def lawStart : Path (List StartAct) (startActs [startAct 0 0 (loadOf (uptimeWith "9.99")), startAct 0 0 (loadOf (uptimeWith "41.64")), startAct 1 1 (loadOf (uptimeWith "9.99")), startAct 1 1 (loadOf (uptimeWith "10.00")), startAct 1 1 noLoad, startAct 2 1 (loadOf (uptimeWith "9.99")), startAct 0 1 (loadOf (uptimeWith "9.99")), startAct 0 1 (loadOf (uptimeWith "41.64")), startAct 0 2 (loadOf (uptimeWith "9.99")), startAct 0 0 noLoad, startAct 0 1 noLoad, startAct 0 2 noLoad, startAct 2 1 noLoad]) (startActs [skipsRun, skipsRun, startsRun, stopsBusy, stopsBusy, stopsProbe, stopsOpen, stopsOpen, stopsProbe, skipsRun, stopsOpen, stopsProbe, stopsProbe]) := refl
+
+-- 3. After a run: only exit 0 goes on.
+def AfterAct : Type 0 := Sum Unit Unit
+def goesOn : AfterAct := inl unit
+def stopsLoop : AfterAct := inr unit
+def afterActs : List AfterAct -> List AfterAct := fun (xs : List AfterAct) => xs
+def afterAct : RunText -> AfterAct := fun (r : RunText) => boolIf (textEq r "exit 0\n") goesOn stopsLoop
+def lawAfter : Path (List AfterAct) (afterActs [afterAct "exit 0\n", afterAct "exit 1\n", afterAct "timed out\n", afterAct "killed by signal 9\n", afterAct "cannot start\n", afterAct "over the output cap\n", afterAct ""]) (afterActs [goesOn, stopsLoop, stopsLoop, stopsLoop, stopsLoop, stopsLoop, stopsLoop]) := refl
+
+-- 4. The command of the test: the A3 command with `--no-escape` after `--no-display-prompt`. The wanted line is the line of FREEZE.md.
+def escapeOption : Text := "--no-escape"
+def withEscapeOption : Command -> Command := fun (c : Command) => bind c (fun (w : Text) => boolIf (textEq w "--no-display-prompt") (command [w, escapeOption]) (command [w]))
+def testCommand : Folder -> Command := fun (d : Folder) => withEscapeOption (commandFor d)
+def lawTestCommand : Path CommandText (commandLine (testCommand "RUNDIR")) "/opt/homebrew/bin/llama-completion -m /Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 -c 8192 -n 900 --temp 0 --seed 1 --device none -no-cnv --no-display-prompt --no-escape -jf RUNDIR/schema.json -f RUNDIR/prompt.txt" := refl
+
+-- 5. The comparison in `dry`. Permitted differences: the paths and the option, and the option must be there.
+def verdicts : List CommandVerdict -> List CommandVerdict := fun (xs : List CommandVerdict) => xs
+def frozenVerdict : Folder -> Folder -> CommandText -> CommandText -> CommandVerdict := fun (dev test : Folder) (old new : CommandText) => boolIf (textEq new (textReplace " {escapeOption} " " " new)) otherCommand (commandVerdict dev test old (textReplace " {escapeOption} " " " new))
+def oldLine : CommandText := commandLine (commandFor "/w/dev")
+def newLine : CommandText := commandLine (testCommand "/w/test")
+def lawVerdict : Path (List CommandVerdict) (verdicts [frozenVerdict "/w/dev" "/w/test" oldLine newLine, frozenVerdict "/w/dev" "/w/test" oldLine (commandLine (commandFor "/w/test")), frozenVerdict "/w/dev" "/w/test" oldLine (textReplace "--seed 1" "--seed 2" newLine), frozenVerdict "/w/dev" "/w/test" oldLine (commandLine (testCommand "/w/dev")), frozenVerdict "/w/other" "/w/test" oldLine newLine]) (verdicts [onlyPaths, otherCommand, otherCommand, otherCommand, noPath]) := refl
+
+-- 6. The headers: the fresh line of shasum must be one of the saved lines, and not empty.
+def SumsText : Type 0 := Text
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+def headersHeld : SumsText -> SumsText -> Bool := fun (fresh saved : SumsText) => boolAnd (boolNot (textEq (textTrim fresh) "")) (member (textLines saved) (textTrim fresh))
+def lawHeaders : Path (List Bool) (flags [headersHeld "h1  /a\n" "h1  /a\n", headersHeld "h2  /a\n" "h1  /a\n", headersHeld "" "h1  /a\n", headersHeld "" "", headersHeld "h1  /a\n" ""]) (flags [true, false, false, false, false]) := refl
+
+-- 7. The record of a request. An exit code is final. No record, a time-out or a signal is open: `prepare` tries again and `runs` refuses.
+def RequestState : Type 0 := Sum Unit (Sum Unit Unit)
+def builtRequest : RequestState := inl unit
+def noRequest : RequestState := inr (inl unit)
+def openRequest : RequestState := inr (inr unit)
+def noRecord : Option RunText := none
+def requestStates : List RequestState -> List RequestState := fun (xs : List RequestState) => xs
+def requestState : Option RunText -> RequestState := fun (r : Option RunText) => option openRequest (fun (t : RunText) => boolIf (textEq t "exit 0\n") builtRequest (boolIf (textStartsWith "exit " t) noRequest openRequest)) r
+def lawRequest : Path (List RequestState) (requestStates [requestState (some "exit 0\n"), requestState (some "exit 125\n"), requestState (some "exit 1\n"), requestState (some "timed out\n"), requestState (some ""), requestState noRecord]) (requestStates [builtRequest, noRequest, noRequest, openRequest, openRequest, openRequest]) := refl
+
+-- 8. What `laws` does with one issue: the state of its request and its run.txt.
+def ScoreAct : Type 0 := Sum Unit (Sum Unit Unit)
+def scoresRun : ScoreAct := inl unit
+def reportsNone : ScoreAct := inr (inl unit)
+def refusesLaws : ScoreAct := inr (inr unit)
+def scoreActs : List ScoreAct -> List ScoreAct := fun (xs : List ScoreAct) => xs
+def scoreAct : RequestState -> Option RunText -> ScoreAct := fun (q : RequestState) (r : Option RunText) => either (fun (_ : Unit) => option refusesLaws (fun (t : RunText) => boolIf (textEq t "") refusesLaws scoresRun) r) (fun (p : Sum Unit Unit) => either (fun (_ : Unit) => reportsNone) (fun (_ : Unit) => refusesLaws) p) q
+def lawScore : Path (List ScoreAct) (scoreActs [scoreAct builtRequest (some "exit 0\n"), scoreAct builtRequest (some "timed out\n"), scoreAct builtRequest noRecord, scoreAct builtRequest (some ""), scoreAct noRequest noRecord, scoreAct openRequest (some "exit 0\n"), scoreAct openRequest noRecord]) (scoreActs [scoresRun, scoresRun, refusesLaws, refusesLaws, reportsNone, refusesLaws, refusesLaws]) := refl
+
+-- A run uses its own copies of the two input files, both pinned by the prepared manifest.
+def inputFiles : Folder -> FileList := fun (d : Folder) => files ["{d}/prompt.txt", "{d}/schema.json"]
+def copiesMatch : Folder -> Folder -> Manifest -> Manifest -> Bool := fun (source dest : Folder) (saved fresh : Manifest) => boolAnd (intEq (natToInt (listLen (pathsIn fresh))) 2) (boolAnd (allTrue (map (member (pathsIn fresh)) (inputFiles dest))) (intEq (natToInt (listLen (missingFrom (textReplace "  {dest}/" "  {source}/" fresh) saved))) 0))
+def preparedExample : Manifest := "one  /p/prompt.txt\ntwo  /p/schema.json\nthree  /p/a3.json\n"
+def copiesExample : Manifest := "one  /r/prompt.txt\ntwo  /r/schema.json\n"
+def lawCopies : Path (List Bool) (flags (map (copiesMatch "/p" "/r" preparedExample) [copiesExample, textReplace "one" "zero" copiesExample, textReplace "two" "one" copiesExample, textReplace "/r/" "/other/" copiesExample, "one  /r/prompt.txt\n", "two  /r/schema.json\n", "", textReplace "/r/schema.json" "/r/prompt.txt" copiesExample])) (flags [true, false, false, false, false, false, false, false]) := refl
+
+-- 9. The second list of frozen files, RUNNER.sha256: the records of each request, and the rule that a list has each file that it must have.
+def requestFiles : Site -> List IssueName -> FileList := fun (s : Site) (ns : List IssueName) => bind ns (fun (n : IssueName) => files ["{preparedDir s n}/SHA256.txt", "{preparedDir s n}/status.txt"])
+def lawRequestFiles : Path FileList (requestFiles "/w" ["a", "b"]) (files ["/w/out/s5-prepared/a/SHA256.txt", "/w/out/s5-prepared/a/status.txt", "/w/out/s5-prepared/b/SHA256.txt", "/w/out/s5-prepared/b/status.txt"]) := refl
+def covers : Manifest -> FileList -> Bool := fun (m : Manifest) (needed : FileList) => allTrue (map (member (pathsIn m)) needed)
+def lawCovers : Path (List Bool) (flags [covers "h1  /a\nh2  /b\n" (files ["/b", "/a"]), covers "h1  /a\n" (files ["/a", "/b"]), covers "" (files ["/a"]), covers "h1  /ab\n" (files ["/a"])]) (flags [true, false, false, false]) := refl
+
+-- 10. Before a new run directory is made, no issue may have a directory that is open or that cannot be looked at. The load has no part in this rule.
+def blocksRuns : StartAct -> Bool := fun (a : StartAct) => either (fun (_ : Unit) => false) (fun (b : Sum Unit (Sum Unit (Sum Unit Unit))) => either (fun (_ : Unit) => false) (fun (c : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => false) (fun (_ : Sum Unit Unit) => true) c) b) a
+def lawBlocks : Path (List Bool) (flags (map blocksRuns (startActs [skipsRun, startsRun, stopsBusy, stopsOpen, stopsProbe]))) (flags [false, false, false, true, true]) := refl
+
+-- 11. The fault code in the stderr of a child. Only the code is printed, not the rest of the text.
+def StderrText : Type 0 := Text
+def FaultCode : Type 0 := Text
+def faultCodes : List FaultCode -> List FaultCode := fun (xs : List FaultCode) => xs
+def faultOf : StderrText -> FaultCode := fun (t : StderrText) => boolIf (textStartsWith "langc: " t) (option "" (fun (x : Text) => x) (listGet (textSplit ": " t) 1)) "no langc fault"
+def lawFault : Path (List FaultCode) (faultCodes [faultOf "langc: RUN_FUEL: main: the evaluation takes more than 20000000 steps\n", faultOf "langc: RUN_OOM: x\n", faultOf "", faultOf "some text: more"]) (faultCodes ["RUN_FUEL", "RUN_OOM", "no langc fault", "no langc fault"]) := refl

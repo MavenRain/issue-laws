@@ -1,0 +1,28 @@
+-- Both S5 entry points need a complete list of distinct destinations.
+def SelectionSize : Type 0 := Nat
+def SelectionExit : Type 0 := Nat
+def SelectionName : Type 0 := Text
+def SelectionNames : Type 0 := List SelectionName
+def SelectionFilter : Type 0 := Text
+def SelectionPath : Type 0 := Text
+def SelectionCommand : Type 0 := List Text
+def selectionCommand : SelectionCommand -> SelectionCommand := fun (c : SelectionCommand) => c
+-- Slurp first so even a valid first value followed by a second document fails before any row is used.
+def testRows : SelectionFilter := "if length == 1 and (.[0] | type == \"array\") then .[0][] else error(\"need one selection array\") end | select(.role == \"test\")"
+def checkedId : SelectionFilter := "if (.id | test(\"^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+#[0-9]+$\") and (test(\"[^A-Za-z0-9_./#-]\") | not)) then . else error(\"bad issue id\") end"
+def readSelection : SelectionFilter -> SelectionPath -> SelectionCommand := fun (fields : SelectionFilter) (path : SelectionPath) => selectionCommand ["/usr/bin/jq", "-ers", "{testRows} | {checkedId} | {fields}", path]
+def lawReadSelection : Path SelectionCommand (readSelection ".id" "/selection.json") (selectionCommand ["/usr/bin/jq", "-ers", "if length == 1 and (.[0] | type == \"array\") then .[0][] else error(\"need one selection array\") end | select(.role == \"test\") | if (.id | test(\"^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+#[0-9]+$\") and (test(\"[^A-Za-z0-9_./#-]\") | not)) then . else error(\"bad issue id\") end | .id", "/selection.json"]) := refl
+def Selection : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def completePlan : Selection := inl unit
+def failedQuery : Selection := inr (inl unit)
+def wrongCount : Selection := inr (inr (inl unit))
+def badName : Selection := inr (inr (inr unit))
+def selections : List Selection -> List Selection := fun (xs : List Selection) => xs
+def planNames : SelectionNames -> SelectionNames := fun (xs : SelectionNames) => xs
+def isDestination : SelectionName -> Bool := fun (n : SelectionName) => boolAnd (boolNot (textEq n "")) (boolAnd (boolNot (textEq n ".")) (boolAnd (boolNot (textEq n "..")) (option true (fun (_ : Nat) => false) (textFind "/" n))))
+def freshName : SelectionName -> SelectionNames -> Bool := fun (n : SelectionName) (seen : SelectionNames) => fold (fun (s : SelectionName) (ok : Bool) => boolAnd ok (boolNot (textEq n s))) (isDestination n) seen
+-- Compare filesystem keys without changing the spelling of the selected names.
+def distinctNames : SelectionNames -> Bool := fun (xs : SelectionNames) => fold (fun (n : SelectionName) (rest : SelectionNames -> Bool) (seen : SelectionNames) => boolIf (freshName n seen) (rest (cons n seen)) false) (fun (_ : SelectionNames) => true) (map (fun (n : SelectionName) => textLower n) xs) nil
+def selectionOf : SelectionSize -> SelectionExit -> SelectionNames -> Selection := fun (expected : SelectionSize) (code : SelectionExit) (xs : SelectionNames) => boolIf (intEq (natToInt code) 0) (boolIf (intEq (natToInt (listLen xs)) (natToInt expected)) (boolIf (distinctNames xs) completePlan badName) wrongCount) failedQuery
+def planComplete : Selection -> Bool := fun (s : Selection) => either (fun (_ : Unit) => true) (fun (_ : Sum Unit (Sum Unit Unit)) => false) s
+def lawSelection : Path (List Selection) (selections [selectionOf 2 0 (planNames ["a-b-1", "a-b-2"]), selectionOf 2 4 (planNames ["a-b-1", "a-b-2"]), selectionOf 2 0 (planNames ["a-b-1"]), selectionOf 2 0 (planNames ["a-b-1", "a-b-2", "a-b-3"]), selectionOf 3 0 (planNames ["a-b-1", "a-b-2", "a-b-1"]), selectionOf 2 0 (planNames ["a-b-1", ""]), selectionOf 1 0 (planNames [".."]), selectionOf 1 0 (planNames ["a/b"]), selectionOf 1 0 (planNames ["."]), selectionOf 3 0 (planNames ["Org-pkg-7", "extra-lib-1", "org-PKG-7"]), selectionOf 2 0 (planNames ["Org-pkg-7", "org-PKG-8"])]) (selections [completePlan, failedQuery, wrongCount, wrongCount, badName, badName, badName, badName, badName, badName, completePlan]) := refl

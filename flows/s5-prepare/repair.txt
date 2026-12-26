@@ -1,0 +1,7 @@
+Two verifiers found these faults:
+[[faults]]
+
+The work as the builders reported it:
+[[work]]
+
+For each fault: do the steps of its proof first. If the fault is real, correct it in the new s5 files (law or test first, RED then GREEN). If it is not real, say why with a proof. If the correction needs a change to a frozen file, do not make it and return it in `open`. If you change a file that is named in W/evidence/s2/test/FROZEN.sha256 and that is new in this work, write its hash again and say so. Then run `check` and `dry` of W/s5-run.lang, `verify` of W/s5-freeze.lang and `dry` of W/s5-fetch.lang again, and give the exit codes.

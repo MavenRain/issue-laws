@@ -1,0 +1,199 @@
+-- issue-laws S5: the pure rules of s5-fetch.lang, each group with its laws. No process, no file and no network in this file.
+-- errand-lang has no newtype, so a domain type here is a named Text or Int, and each choice is a sum type.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command)
+
+-- 1. The test issues, from the rows of jq: name, owner/repository, parent SHA, fix SHA.
+def IssueName : Type 0 := Text
+def RepoName : Type 0 := Text
+def Sha : Type 0 := Text
+def TestIssue : Type 0 := Prod IssueName (Prod RepoName (Prod Sha Sha))
+def TsvRow : Type 0 := Text
+def noIssue : Option TestIssue := none
+def noIssues : List TestIssue := nil
+def issues : List TestIssue -> List TestIssue := fun (xs : List TestIssue) => xs
+def isFull : Text -> Bool := fun (t : Text) => boolIf (textEq t "") false true
+def linesOf : Text -> List Text := fun (t : Text) => filter isFull (textLines t)
+def nth : List Text -> Nat -> Text := fun (xs : List Text) (n : Nat) => option "" (fun (t : Text) => t) (listGet xs n)
+def names : List Text -> List Text := fun (xs : List Text) => xs
+def hexDigits : List Text := names ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+def isSha : Text -> Bool := fun (t : Text) => boolAnd (intEq (natToInt (textLen t)) 40) (textEq (fold (fun (d rest : Text) => textReplace d "" rest) t hexDigits) "")
+def issueOfCells : List Text -> Option TestIssue := fun (xs : List Text) => boolIf (boolAnd (intEq (natToInt (listLen xs)) 4) (boolAnd (isSha (nth xs 2)) (isSha (nth xs 3)))) (some (pair (nth xs 0) (pair (nth xs 1) (pair (nth xs 2) (nth xs 3))))) noIssue
+def issuesOf : Text -> List TestIssue := fun (t : Text) => fold (fun (row : TsvRow) (rest : List TestIssue) => option rest (fun (i : TestIssue) => cons i rest) (issueOfCells (textSplit "\t" row))) noIssues (linesOf t)
+def shaA : Sha := "0123456789abcdef0123456789abcdef01234567"
+def shaB : Sha := "89abcdef0123456789abcdef0123456789abcdef"
+def sample : TestIssue := pair "a-b-1" (pair "a/b" (pair shaA shaB))
+-- A row with a short SHA, with a SHA that is not hexadecimal, with 3 cells or with 5 cells gives no issue.
+def lawRows : Path (List TestIssue) (issuesOf "a-b-1\ta/b\t{shaA}\t{shaB}\nshort\ta/b\tabc\t{shaB}\nnohex\ta/b\tg123456789abcdef0123456789abcdef01234567\t{shaB}\nthree\ta/b\t{shaA}\n\nfive\ta/b\t{shaA}\t{shaB}\tx\n") (issues [sample]) := refl
+
+-- 2. The two revisions, their files, and one read-only call for each.
+def Rev : Type 0 := Sum Unit Unit
+def parentRev : Rev := inl unit
+def fixRev : Rev := inr unit
+def noRev : Option Rev := none
+def revOf : Text -> Option Rev := fun (t : Text) => boolIf (textEq t "parent") (some parentRev) (boolIf (textEq t "fix") (some fixRev) noRev)
+def maybeRevs : List (Option Rev) -> List (Option Rev) := fun (xs : List (Option Rev)) => xs
+def lawRevs : Path (List (Option Rev)) (map revOf (names ["parent", "fix", "Fix", ""])) (maybeRevs [some parentRev, some fixRev, noRev, noRev]) := refl
+def revName : Rev -> Text := fun (r : Rev) => either (fun (_ : Unit) => "parent") (fun (_ : Unit) => "fix") r
+def shaOf : TestIssue -> Rev -> Sha := fun (i : TestIssue) (r : Rev) => either (fun (_ : Unit) => first (second (second i))) (fun (_ : Unit) => second (second (second i))) r
+def Root : Type 0 := Text
+def DirPath : Type 0 := Text
+def ArchivePath : Type 0 := Text
+def Job : Type 0 := Prod TestIssue Rev
+def noJobs : List Job := nil
+def dirOf : Root -> Job -> DirPath := fun (root : Root) (j : Job) => "{root}/{first (first j)}/{revName (second j)}"
+def archiveOf : Root -> Job -> ArchivePath := fun (root : Root) (j : Job) => "{dirOf root j}.tar.gz"
+def callOf : Job -> Command := fun (j : Job) => command ["/opt/homebrew/bin/gh", "api", "--method", "GET", "repos/{first (second (first j))}/tarball/{shaOf (first j) (second j)}"]
+def jobsOf : List TestIssue -> List Job := fun (xs : List TestIssue) => fold (fun (i : TestIssue) (rest : List Job) => cons (pair i parentRev) (cons (pair i fixRev) rest)) noJobs xs
+def Target : Type 0 := Prod ArchivePath Command
+def targets : List Target -> List Target := fun (xs : List Target) => xs
+def targetOf : Root -> Job -> Target := fun (root : Root) (j : Job) => pair (archiveOf root j) (callOf j)
+def lawTargets : Path (List Target) (map (targetOf "/r") (jobsOf (issues [sample]))) (targets [pair "/r/a-b-1/parent.tar.gz" (command ["/opt/homebrew/bin/gh", "api", "--method", "GET", "repos/a/b/tarball/0123456789abcdef0123456789abcdef01234567"]), pair "/r/a-b-1/fix.tar.gz" (command ["/opt/homebrew/bin/gh", "api", "--method", "GET", "repos/a/b/tarball/89abcdef0123456789abcdef0123456789abcdef"])]) := refl
+-- The plan is whole with 20 issues and at most 40 calls.
+def isWhole : List TestIssue -> Bool := fun (xs : List TestIssue) => boolAnd (intEq (natToInt (listLen xs)) 20) (intLt (natToInt (listLen (jobsOf xs))) 41)
+def repeated : Nat -> List TestIssue := fun (n : Nat) => fold (fun (xs : List TestIssue) => cons sample xs) noIssues n
+def manyIssues : List (List TestIssue) -> List (List TestIssue) := fun (xs : List (List TestIssue)) => xs
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+def lawWhole : Path (List Bool) (map isWhole (manyIssues [noIssues, repeated 19, repeated 20, repeated 21])) (flags [false, false, true, false]) := refl
+
+-- 3. The names in an archive. An entry name must stay under its directory.
+def EntryName : Type 0 := Text
+def Component : Type 0 := Text
+def Fault : Type 0 := Sum Unit (Sum Unit (Sum Unit (Sum Unit Unit)))
+def absolutePath : Fault := inl unit
+def parentStep : Fault := inr (inl unit)
+def outsideLink : Fault := inr (inr (inl unit))
+def unclearLink : Fault := inr (inr (inr (inl unit)))
+def otherCommit : Fault := inr (inr (inr (inr unit)))
+def Verdict : Type 0 := Option Fault
+def accepted : Verdict := none
+def refused : Fault -> Verdict := fun (f : Fault) => some f
+def verdicts : List Verdict -> List Verdict := fun (xs : List Verdict) => xs
+def partsOf : EntryName -> List Component := fun (n : EntryName) => textSplit "/" n
+def isAbsolute : Text -> Bool := fun (t : Text) => textEq (nth (partsOf t) 0) ""
+def hasParentStep : EntryName -> Bool := fun (n : EntryName) => fold (fun (c : Component) (rest : Bool) => boolOr (textEq c "..") rest) false (partsOf n)
+def nameVerdict : EntryName -> Verdict := fun (n : EntryName) => boolIf (isAbsolute n) (refused absolutePath) (boolIf (hasParentStep n) (refused parentStep) accepted)
+def lawNames : Path (List Verdict) (map nameVerdict (names ["top/a.rs", "top/..a/b..", "top/", "/etc/x", "", "top/../../x", "..", "top/.."])) (verdicts [accepted, accepted, accepted, refused absolutePath, refused absolutePath, refused parentStep, refused parentStep, refused parentStep]) := refl
+
+-- 4. The links. A symbolic link may go up with `..` only at the start of its target, and not above the directory under the top name.
+-- A `..` after a name is refused, because a chain of links could leave the directory with it. `tar -xz --strip-components 1` removes the top name.
+def LinkTarget : Type 0 := Text
+def Depth : Type 0 := Int
+def Climb : Type 0 := Option Depth
+def notPlain : Climb := none
+def climbs : Depth -> Climb := fun (d : Depth) => some d
+def climbList : List Climb -> List Climb := fun (xs : List Climb) => xs
+def isNothing : Component -> Bool := fun (c : Component) => boolOr (textEq c "") (textEq c ".")
+def isReal : Component -> Bool := fun (c : Component) => boolIf (isNothing c) false true
+def climbStep : Component -> Climb -> Climb := fun (c : Component) (rest : Climb) => boolIf (isNothing c) rest (option notPlain (fun (d : Depth) => boolIf (textEq c "..") (climbs (intAdd d 1)) (boolIf (intLt 0 d) notPlain (climbs 0))) rest)
+def climbOf : LinkTarget -> Climb := fun (t : LinkTarget) => fold climbStep (climbs 0) (partsOf t)
+def lawClimbs : Path (List Climb) (map climbOf (names ["a/b", "../a", ".././../a", "..", "a/..", "../a/../b"])) (climbList [climbs 0, climbs 1, climbs 2, climbs 1, notPlain, notPlain]) := refl
+def depthOf : EntryName -> Depth := fun (n : EntryName) => intSub (natToInt (listLen (filter isReal (partsOf n)))) 2
+def symlinkVerdict : EntryName -> LinkTarget -> Verdict := fun (n : EntryName) (t : LinkTarget) => boolIf (isAbsolute t) (refused outsideLink) (option (refused outsideLink) (fun (d : Depth) => boolIf (intLt (depthOf n) d) (refused outsideLink) accepted) (climbOf t))
+def hardLinkVerdict : LinkTarget -> Verdict := fun (t : LinkTarget) => option accepted (fun (_ : Fault) => refused outsideLink) (nameVerdict t)
+-- One line of `tar -tvz --uname "" --gname ""`: 8 fields without spaces, then the name, and the target of a link.
+def ListingLine : Type 0 := Text
+def LinkSides : Type 0 := Prod EntryName LinkTarget
+def noSides : Option LinkSides := none
+def wordsOf : Text -> List Text := fun (t : Text) => filter isFull (textSplit " " t)
+def dropWords : List Text -> Int -> List Text := fun (xs : List Text) => fold (fun (x : Text) (rest : Int -> List Text) (n : Int) => boolIf (intLt 0 n) (rest (intSub n 1)) (cons x (rest 0))) (fun (_ : Int) => names []) xs
+def nameInLine : Text -> EntryName := fun (t : Text) => textJoin " " (dropWords (wordsOf t) 8)
+def sidesOf : List Text -> Option LinkSides := fun (xs : List Text) => boolIf (intEq (natToInt (listLen xs)) 2) (some (pair (nameInLine (nth xs 0)) (nth xs 1))) noSides
+def bySides : (EntryName -> LinkTarget -> Verdict) -> Option LinkSides -> Verdict := fun (rule : EntryName -> LinkTarget -> Verdict) (s : Option LinkSides) => option (refused unclearLink) (fun (x : LinkSides) => rule (first x) (second x)) s
+def linkVerdict : ListingLine -> Verdict := fun (l : ListingLine) => boolIf (textEq (textSlice l 0 1) "l") (bySides symlinkVerdict (sidesOf (textSplit " -> " l))) (boolIf (boolOr (textEq (textSlice l 0 1) "h") (option false (fun (_ : Nat) => true) (textFind " link to " l))) (bySides (fun (_ : EntryName) (t : LinkTarget) => hardLinkVerdict t) (sidesOf (textSplit " link to " l))) accepted)
+def row : Text -> ListingLine := fun (t : Text) => "{textSlice t 0 1}rwxr-xr-x  0 501    20          0 Dec 25 15:00 {textSlice t 1 200}"
+-- `-t/a -> ../../b` is a plain file with an arrow in its name, so it is not a link. A line with ` link to ` is read as a hard link for each type letter.
+def lawLinks : Path (List Verdict) (map linkVerdict (map row (names ["lt/sub/l -> ../Cargo.toml", "lt/l -> sub/x", "lt/l -> ../x", "lt/sub/l -> ../../x", "lt/sub/l -> /etc", "lt/l -> sub/../../x", "lt//l -> ../x", "lt/l -> a -> b", "ht/h link to t/Cargo.toml", "ht/h link to ../x", "ht/h link to /etc/x", "-t/a -> ../../b", "-t/h link to ../x", "-t/h link to t/a", "-t/a link to b link to c", "ht/h"]))) (verdicts [accepted, accepted, refused outsideLink, refused outsideLink, refused outsideLink, refused outsideLink, refused outsideLink, refused unclearLink, accepted, refused outsideLink, refused outsideLink, accepted, refused outsideLink, accepted, refused unclearLink, refused unclearLink]) := refl
+
+-- 5. One archive: each name, each link, and the top name, which ends with the first 7 digits of the SHA. An empty archive has no top name.
+-- GitHub can use more than 7 digits, so the last part after "-" must be the start of the SHA, with 7 digits or more.
+def startsSha : Sha -> Text -> Bool := fun (s : Sha) (h : Text) => boolAnd (intLt 6 (natToInt (textLen h))) (option false (fun (n : Nat) => intEq (natToInt n) 0) (textFind h s))
+def noText : Option Text := none
+def lastOf : List Text -> Text := fun (xs : List Text) => option "" (fun (t : Text) => t) (fold (fun (x : Text) (rest : Option Text) => option (some x) (fun (y : Text) => some y) rest) noText xs)
+def commitVerdict : Sha -> EntryName -> Verdict := fun (s : Sha) (n : EntryName) => boolIf (boolAnd (intEq (natToInt (listLen (filter isReal (partsOf n)))) 1) (startsSha s (lastOf (textSplit "-" (nth (partsOf n) 0))))) accepted (refused otherCommit)
+def lawCommit : Path (List Verdict) (map (commitVerdict shaA) (names ["a-b-0123456/", "a-b-0123456", "a-b-012345678/", "a-b-012345/", "a-b-01234568/", "a-b-89abcde/", "a-0123456-b/", "a-0123456-/", "", "x/a-0123456"])) (verdicts [accepted, accepted, accepted, refused otherCommit, refused otherCommit, refused otherCommit, refused otherCommit, refused otherCommit, refused otherCommit, refused otherCommit]) := refl
+def Refusal : Type 0 := Prod Text Fault
+def noRefusals : List Refusal := nil
+def refusals : List Refusal -> List Refusal := fun (xs : List Refusal) => xs
+def refuseBy : (Text -> Verdict) -> List Text -> List Refusal := fun (check : Text -> Verdict) (xs : List Text) => fold (fun (x : Text) (rest : List Refusal) => option rest (fun (f : Fault) => cons (pair x f) rest) (check x)) noRefusals xs
+-- Extraction strips one component. Every path must belong to the same tree.
+def treeName : EntryName -> Component := fun (n : EntryName) => nth (partsOf n) 0
+def inTree : Component -> EntryName -> Verdict := fun (root : Component) (n : EntryName) => option (boolIf (textEq root (treeName n)) accepted (refused otherCommit)) refused (nameVerdict n)
+def refusalsOf : Sha -> List EntryName -> List ListingLine -> List Refusal := fun (s : Sha) (ns : List EntryName) (ls : List ListingLine) => listAppend (refuseBy (inTree (treeName (nth ns 0))) ns) (listAppend (refuseBy linkVerdict ls) (refuseBy (commitVerdict s) (names [nth ns 0])))
+def badRow : ListingLine := row "lt/l -> ../x"
+def lawArchiveRoot : Path (Prod (List Refusal) (Prod (List Refusal) (List Refusal))) (pair (refusalsOf shaA (names ["t-0123456/", "t-0123456/src/a", "other-0123456/Cargo.toml", "t-01234567/file"]) (names [])) (pair (refusalsOf shaA (names ["t-0123456/", "t-0123456/Cargo.toml"]) (names [])) (refusalsOf shaA (names ["t-0123456/", "second/Cargo.toml"]) (names [])))) (pair (refusals [pair "other-0123456/Cargo.toml" otherCommit, pair "t-01234567/file" otherCommit]) (pair noRefusals (refusals [pair "second/Cargo.toml" otherCommit]))) := refl
+def lawArchive : Path (Prod (List Refusal) (Prod (List Refusal) (List Refusal))) (pair (refusalsOf shaA (names ["t-0123456/", "t-0123456/a"]) (names [row "-t/a"])) (pair (refusalsOf shaA (names ["t-0123456/", "t-0123456/../../a"]) (names [row "-t/a", badRow])) (refusalsOf shaA (names []) (names [])))) (pair noRefusals (pair (refusals [pair "t-0123456/../../a" parentStep, pair badRow outsideLink]) (refusals [pair "" otherCommit]))) := refl
+def faultText : Fault -> Text := fun (f : Fault) => either (fun (_ : Unit) => "absolute path") (fun (g : Sum Unit (Sum Unit (Sum Unit Unit))) => either (fun (_ : Unit) => "a `..` in the name") (fun (h : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "a link that points out of the directory") (fun (k : Sum Unit Unit) => either (fun (_ : Unit) => "a link line that is not clear") (fun (_ : Unit) => "the top name is not of the wanted commit") k) h) g) f
+
+-- 6. The free disk space, from `df -k`. Less than 30 GiB plus 300 MiB stops the work, and so does an answer that cannot be read.
+def Free : Type 0 := Int
+def Floor : Type 0 := Int
+def unreadable : Option Free := none
+def frees : List (Option Free) -> List (Option Free) := fun (xs : List (Option Free)) => xs
+def Room : Type 0 := Sum Unit Unit
+def enough : Room := inl unit
+def tooLittle : Room := inr unit
+def rooms : List Room -> List Room := fun (xs : List Room) => xs
+def baseKib : Floor := 31457280
+def floorKib : Floor := intAdd baseKib 307200
+def freeOf : Text -> Option Free := fun (t : Text) => textToInt (nth (wordsOf (nth (textLines t) 1)) 3)
+def roomOf : Floor -> Option Free -> Room := fun (f : Floor) (x : Option Free) => option tooLittle (fun (n : Free) => boolIf (intLt n f) tooLittle enough) x
+def dfText : Text := "Filesystem   1024-blocks      Used Available Capacity  Mounted on\n/dev/disk3s5   482797652 410006156  31686692    93%   /System/Volumes/Data\n"
+def lawDisk : Path (Prod (List (Option Free)) (List Room)) (pair (map freeOf (names [dfText, "", "df: no such file"])) (map (roomOf floorKib) (frees [some 31764480, some 31764479, unreadable]))) (pair (frees [some 31686692, unreadable, unreadable]) (rooms [enough, tooLittle, tooLittle])) := refl
+
+-- 7. The size of one download. After one download of the largest size, 30 GiB are still free (both sides in bytes).
+def ByteCount : Type 0 := Int
+def ByteCap : Type 0 := Nat
+def SizeVerdict : Type 0 := Sum Unit (Sum Unit Unit)
+def emptyFile : SizeVerdict := inl unit
+def goodSize : SizeVerdict := inr (inl unit)
+def tooBig : SizeVerdict := inr (inr unit)
+def mostBytes : ByteCap := 250000000
+def sizeVerdict : ByteCount -> SizeVerdict := fun (n : ByteCount) => boolIf (intEq n 0) emptyFile (boolIf (intLt (natToInt mostBytes) n) tooBig goodSize)
+def sizes : List ByteCount -> List ByteCount := fun (xs : List ByteCount) => xs
+def sizeVerdicts : List SizeVerdict -> List SizeVerdict := fun (xs : List SizeVerdict) => xs
+def lawSizes : Path (Prod (List SizeVerdict) Room) (pair (map sizeVerdict (sizes [0, 1, 250000000, 250000001])) (roomOf (intMul baseKib 1024) (some (intSub (intMul floorKib 1024) (natToInt mostBytes))))) (pair (sizeVerdicts [emptyFile, goodSize, goodSize, tooBig]) enough) := refl
+
+-- 8. A file that exists is skipped if it is whole, and refused if it is not. The pair has the exit codes of `test -e` and `gzip -t`.
+def ToolExit : Type 0 := Nat
+def SavedFile : Type 0 := Prod ToolExit ToolExit
+def savedFiles : List SavedFile -> List SavedFile := fun (xs : List SavedFile) => xs
+def Act : Type 0 := Sum Unit (Sum Unit Unit)
+def gets : Act := inl unit
+def skips : Act := inr (inl unit)
+def refusesFile : Act := inr (inr unit)
+def acts : List Act -> List Act := fun (xs : List Act) => xs
+def isZero : ToolExit -> Bool := fun (n : ToolExit) => intEq (natToInt n) 0
+def actFor : SavedFile -> Act := fun (f : SavedFile) => boolIf (isZero (first f)) (boolIf (isZero (second f)) skips refusesFile) gets
+def lawActs : Path (List Act) (map actFor (savedFiles [pair 1 1, pair 0 0, pair 0 1, pair 1 0])) (acts [gets, skips, refusesFile, gets]) := refl
+
+-- 9. After the process of one download: 0 goes on, 3 stops all (the disk rule), and each other code is a fault, and the next one starts.
+def NextStep : Type 0 := Sum Unit (Sum Unit Unit)
+def goesOn : NextStep := inl unit
+def stopsAll : NextStep := inr (inl unit)
+def notesFault : NextStep := inr (inr unit)
+def nextSteps : List NextStep -> List NextStep := fun (xs : List NextStep) => xs
+def exits : List ToolExit -> List ToolExit := fun (xs : List ToolExit) => xs
+def afterChild : ToolExit -> NextStep := fun (n : ToolExit) => boolIf (isZero n) goesOn (boolIf (intEq (natToInt n) 3) stopsAll notesFault)
+def lawAfterChild : Path (List NextStep) (map afterChild (exits [0, 1, 2, 3, 4])) (nextSteps [goesOn, notesFault, notesFault, stopsAll, notesFault]) := refl
+
+-- 10. A sequence is done only if each part is done.
+def Outcome : Type 0 := Sum Unit Unit
+def done : Outcome := inl unit
+def notDone : Outcome := inr unit
+def Outcomes : Type 0 := Prod Outcome Outcome
+def outcomePairs : List Outcomes -> List Outcomes := fun (xs : List Outcomes) => xs
+def outcomes : List Outcome -> List Outcome := fun (xs : List Outcome) => xs
+def worse : Outcomes -> Outcome := fun (p : Outcomes) => either (fun (_ : Unit) => second p) (fun (_ : Unit) => notDone) (first p)
+def lawWorse : Path (List Outcome) (map worse (outcomePairs [pair done done, pair done notDone, pair notDone done, pair notDone notDone])) (outcomes [done, notDone, notDone, notDone]) := refl
+
+-- 11. For the tests: the top name of a made-up archive, and how many times a text is in an output.
+def jobs : List Job -> List Job := fun (xs : List Job) => xs
+def topOf : Job -> EntryName := fun (j : Job) => "{textReplace "/" "-" (first (second (first j)))}-{textSlice (shaOf (first j) (second j)) 0 7}"
+def lawTop : Path (List EntryName) (map topOf (jobs [pair sample parentRev, pair sample fixRev])) (names ["a-b-0123456", "a-b-89abcde"]) := refl
+def TextBit : Type 0 := Text
+def Count : Type 0 := Prod TextBit Int
+def counts : List Count -> List Count := fun (xs : List Count) => xs
+def countLists : List (List Count) -> List (List Count) := fun (xs : List (List Count)) => xs
+def countIn : TextBit -> Text -> Int := fun (p : TextBit) (t : Text) => intSub (natToInt (listLen (textSplit p t))) 1
+def hasCounts : Text -> List Count -> Bool := fun (t : Text) (xs : List Count) => fold (fun (c : Count) (rest : Bool) => boolAnd (intEq (countIn (first c) t) (second c)) rest) true xs
+def lawCounts : Path (List Bool) (map (hasCounts "ab ab c") (countLists [counts [], counts [pair "ab" 2, pair "x" 0], counts [pair "ab" 1], counts [pair "c" 1, pair "x" 1]])) (flags [true, true, false, false]) := refl

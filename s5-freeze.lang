@@ -1,0 +1,121 @@
+-- issue-laws S5: the freeze of arm A3 with the filter A2. No model run, and no text of a test issue is printed.
+-- Entries: request NAME (one development request, made again), compare (the 6 requests against out/s4-a3), filters (both filters on a copy of the saved output),
+-- freeze (writes FROZEN.sha256, one time), verify [MANIFEST] (exit 0 only if all hashes are equal), copies (the two manifests of the negative test of verify).
+import "issue-laws.lang" (IssueText, member, sanitize, modelBlob, preludePath, repairLangc, argText)
+import "s2-select.lang" (command, save, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (work, langc, withLong)
+import "s4-laws.lang" (told)
+import "s4-guard.lang" (DevIssue)
+import "s4-claims-gate.lang" (isZero, shownNat)
+import "s4-c-gate.lang" (withPlan)
+import "s4-c-run.lang" (absent)
+import "s4-a3.lang" (CandidatesA3, candidatesFrom, promptA3, schemaA3)
+import "s4-a3-lists.lang" (development, jsonA3, issueFile, folder)
+import "s4-a3-blocks.lang" (BlockCode, BlockNo, FormTable, blockCodes, blockFile, reading, withIssue, withTable, allSaved, lookUp)
+import "s4-a3-rules.lang" (IssueName, FilePath, Folder, runDirA3)
+import "s4-ab-arm.lang" (isVerdictNumber)
+import "s4-ab-claims.lang" (readClaims)
+import "s5-count.lang" (withTestNames)
+
+def good : Script ExitCode := ended (exitCodeOf 0)
+def SourceCode : Type 0 := Text
+def FileList : Type 0 := List FilePath
+def noFiles : FileList := nil
+def files : FileList -> FileList := fun (xs : FileList) => xs
+def fileLists : List FileList -> List FileList := fun (xs : List FileList) => xs
+def flags : List Bool -> List Bool := fun (xs : List Bool) => xs
+
+-- 1. The files that a program imports. A path that is not absolute is a path in `work`.
+def importMark : Text := "import \""
+def absolute : Text -> FilePath := fun (p : Text) => boolIf (textStartsWith "/" p) p "{work}/{p}"
+def quotedPart : Text -> Text := fun (l : Text) => option "" (fun (x : Text) => x) (listGet (textSplit "\"" l) 1)
+def importsOf : SourceCode -> FileList := fun (t : SourceCode) => map (fun (l : Text) => absolute (quotedPart l)) (filter (fun (l : Text) => textStartsWith importMark (textTrim l)) (textLines t))
+def lawImports : Path FileList (importsOf "import \"a.lang\" (x, y)\n-- import \"no.lang\"\nimport \"/b/c.lang\"\ndef t : Text := \"import\"\n import \"d.lang\"\n") (files ["{work}/a.lang", "/b/c.lang", "{work}/d.lang"]) := refl
+
+-- 2. The new files of one step: not seen before, each file one time, in the order of the text.
+def added : FileList -> FileList -> FileList := fun (seen new : FileList) => fold (fun (f : FilePath) (rest : FileList -> FileList) (acc : FileList) => rest (boolIf (member (listAppend seen acc) f) acc (listAppend acc (cons f noFiles)))) (fun (acc : FileList) => acc) new noFiles
+def lawAdded : Path (List FileList) (fileLists [added (files ["/a", "/b"]) (files ["/b", "/c", "/c", "/d"]), added noFiles noFiles]) (fileLists [files ["/c", "/d"], noFiles]) := refl
+
+-- 3. A manifest has one line for each file: the hash, two spaces, the path (the form of shasum).
+def Manifest : Type 0 := Text
+def ManifestLine : Type 0 := Text
+def LineList : Type 0 := List ManifestLine
+def noLines : LineList := nil
+def lines : LineList -> LineList := fun (xs : LineList) => xs
+def lineLists : List LineList -> List LineList := fun (xs : List LineList) => xs
+def linesOf : Manifest -> LineList := fun (m : Manifest) => filter (fun (l : ManifestLine) => boolNot (textEq l "")) (textLines m)
+def pathsIn : Manifest -> FileList := fun (m : Manifest) => map (fun (l : ManifestLine) => option "" (fun (x : Text) => x) (listGet (textSplit "  " l) 1)) (linesOf m)
+def lawPaths : Path (List FileList) (fileLists [pathsIn "h1  /a\nh2  /b c\n", pathsIn ""]) (fileLists [files ["/a", "/b c"], noFiles]) := refl
+
+-- 4. A saved manifest holds if it has a line and is equal to the manifest of the same files at this moment.
+def isHeld : Manifest -> Manifest -> Bool := fun (saved current : Manifest) => boolAnd (boolNot (textEq saved "")) (textEq saved current)
+def lawHeld : Path (List Bool) (flags [isHeld "h1  /a\n" "h1  /a\n", isHeld "" "", isHeld "h1  /a\n" "h2  /a\n", isHeld "h1  /a\nh2  /b\n" "h1  /a\n"]) (flags [true, false, false, false]) := refl
+-- The lines of the first manifest that the second does not have.
+def missingFrom : Manifest -> Manifest -> LineList := fun (wanted current : Manifest) => filter (fun (l : ManifestLine) => boolNot (member (linesOf current) l)) (linesOf wanted)
+def lawMissing : Path (List LineList) (lineLists [missingFrom "h1  /a\n" "h1  /a\nh2  /b\n", missingFrom "h1  /a\nh2  /b\n" "h2  /b\n", missingFrom "" ""]) (lineLists [noLines, lines ["h1  /a"], noLines]) := refl
+-- A manifest with its paths made absolute. A path that is not absolute is a path in `work`.
+def rooted : Manifest -> Manifest := fun (m : Manifest) => textReplace "  {work}//" "  /" (textReplace "  " "  {work}/" m)
+def lawRooted : Path Manifest (rooted "h1  a/b\nh2  /c/d\nh3  e\n") "h1  {work}/a/b\nh2  /c/d\nh3  {work}/e\n" := refl
+
+-- 5. One development request, made again. Delta of s4-a3-one.lang: the output directory, and the forms of each block are made again with the extractor.
+def checkRoot : Folder := "{work}/out/s5-freeze-check"
+def madeDir : IssueName -> Folder := fun (n : IssueName) => "{checkRoot}/requests/{n}"
+def requested : IssueName -> IssueText -> CandidatesA3 -> Script ExitCode := fun (n : IssueName) (s : IssueText) (c : CandidatesA3) => option (failed "STOP: no kind has candidates, so there is no request") (fun (schema : Text) => makeDir (madeDir n) (save "{madeDir n}/prompt.txt" (promptA3 c (sanitize s)) (save "{madeDir n}/schema.json" schema good))) (schemaA3 c)
+def sameLists : IssueName -> IssueText -> CandidatesA3 -> Script ExitCode := fun (n : IssueName) (s : IssueText) (c : CandidatesA3) => reading "{folder n}/blocks/a3.json" (fun (j : Text) => boolIf (textEq j "{jsonA3 c}\n") (told "{n}: the candidates are equal to the frozen a3.json" (requested n s c)) (failed "STOP: {n}: the candidates are not equal to the frozen a3.json"))
+def fromForms : IssueName -> IssueText -> FormTable -> Script ExitCode := fun (n : IssueName) (s : IssueText) (t : FormTable) => boolIf (allSaved t s) (sameLists n s (candidatesFrom (lookUp t) s)) (failed "STOP: a block text is not in the saved forms")
+def formsAgain : IssueName -> List BlockCode -> Script ExitCode -> Script ExitCode := fun (n : IssueName) (cs : List BlockCode) (next : Script ExitCode) => fold (fun (_ : BlockCode) (rest : BlockNo -> Script ExitCode) (i : BlockNo) => withLong (command [langc, "run", "{work}/s4-a3-blocks.lang", "forms", n, intToText i]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (reading (blockFile n i "forms") (fun (old : Text) => boolIf (textEq old out) (rest (intAdd i 1)) (failed "STOP: {n}: block {intToText i} gives other forms"))) (failed "STOP: {n}: block {intToText i}: exit {shownNat code} {textSlice err 0 300}"))) (fun (i : BlockNo) => told "{n}: {intToText i} blocks give the saved forms again" next) cs 0
+def request : Entry := entryOf 64000000 0 (withIssue (fun (n : IssueName) (_ : Text) => reading (issueFile n) (fun (s : IssueText) => formsAgain n (blockCodes s) (withTable n s (fromForms n s))))) onInt
+
+-- 6. Pairs of files, compared byte by byte. The number is the number of issues with only equal files.
+def FilePair : Type 0 := Prod FilePath FilePath
+def IssueCount : Type 0 := Int
+def CountStep : Type 0 := IssueCount -> Script ExitCode
+def allSame : List FilePair -> (Bool -> Script ExitCode) -> Script ExitCode := fun (ps : List FilePair) (k : Bool -> Script ExitCode) => fold (fun (p : FilePair) (rest : Bool -> Script ExitCode) (ok : Bool) => withLong (command ["/usr/bin/cmp", first p, second p]) (fun (code : Nat) (_ _ : Text) => told "cmp exit {shownNat code}: {second p}" (rest (boolAnd ok (isZero code))))) k ps true
+def countedPairs : (IssueName -> List FilePair) -> CountStep -> Script ExitCode := fun (pairsOf : IssueName -> List FilePair) (k : CountStep) => fold (fun (n : IssueName) (rest : CountStep) (c : IssueCount) => allSame (pairsOf n) (fun (ok : Bool) => rest (intAdd c (boolIf ok 1 0)))) k development 0
+def requestPairs : IssueName -> List FilePair := fun (n : IssueName) => map (fun (f : Text) => pair "{madeDir n}/{f}" "{runDirA3 n}/{f}") (command ["prompt.txt", "schema.json"])
+def compare : Entry := entryOf 64000000 0 (countedPairs requestPairs (fun (c : IssueCount) => boolIf (intEq c 6) (told "requests equal: 6 of 6" good) (failed "STOP: requests equal: {intToText c} of 6"))) onInt
+
+-- 7. Both filters on a copy of the saved output of A3, with the script and entry that made the saved results. The copy is in its own site.
+def site : Folder := "{checkRoot}/site"
+def scoreOf : Folder -> IssueName -> FilePath := fun (s : Folder) (n : IssueName) => "{s}/evidence/s2/arm-a3/score/{n}"
+def scorePairs : IssueName -> List FilePair := fun (n : IssueName) => map (fun (f : Text) => pair "{scoreOf site n}.{f}" "{scoreOf work n}.{f}") (command ["a.claims", "a2.claims", "account.txt", "gate.txt"])
+def decidedAgain : DevIssue -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (next : Script ExitCode) => makeDir "{site}/out/s4-a3/{first i}" (withLong (command ["/bin/cp", "{runDirA3 (first i)}/model.json", "{site}/out/s4-a3/{first i}/model.json"]) (fun (copied : Nat) (_ e : Text) => boolIf (isZero copied) (withLong (command [langc, "run", "{work}/s4-ab-score.lang", "decideOne", first i, second i, "a3", site]) (fun (code : Nat) (out err : Text) => boolIf (isVerdictNumber code) (told "{first i}: decideOne exit {shownNat code}" next) (failed "STOP: {first i}: exit {shownNat code} {textSlice out 0 300}{textSlice err 0 300}"))) (failed "STOP: {e}")))
+def LawCount : Type 0 := Int
+def lawsIn : Text -> (LawCount -> Script ExitCode) -> Script ExitCode := fun (suffix : Text) (k : LawCount -> Script ExitCode) => fold (fun (n : IssueName) (rest : LawCount -> Script ExitCode) (c : LawCount) => reading "{scoreOf site n}.{suffix}" (fun (t : Text) => rest (intAdd c (natToInt (listLen (readClaims t)))))) k development 0
+def filtersEnd : IssueCount -> LawCount -> LawCount -> Script ExitCode := fun (same : IssueCount) (a a2 : LawCount) => told "issues with equal results: {intToText same} of 6; laws, filter of arm A: {intToText a}; laws, filter A2: {intToText a2}" (boolIf (boolAnd (intEq same 6) (boolAnd (intEq a 11) (intEq a2 13))) good (failed "STOP: not the saved results"))
+def filters : Entry := entryOf 64000000 0 (withPlan (fun (xs : List DevIssue) => fold decidedAgain (countedPairs scorePairs (fun (same : IssueCount) => lawsIn "a.claims" (fun (a : LawCount) => lawsIn "a2.claims" (filtersEnd same a)))) xs)) onInt
+
+-- 8. The files that can change a test result. The programs are found from their imports.
+def programs : FileList := files ["{work}/s4-a3-run.lang", "{work}/s4-a3-one.lang", "{work}/s4-a3-blocks.lang", "{work}/s4-ab-decide.lang", "{work}/s4-ab-score.lang"]
+def FilesStep : Type 0 := FileList -> Script ExitCode
+def importsFrom : FileList -> FilesStep -> Script ExitCode := fun (fs : FileList) (k : FilesStep) => fold (fun (f : FilePath) (rest : FilesStep) (acc : FileList) => reading f (fun (t : SourceCode) => rest (listAppend acc (importsOf t)))) k fs noFiles
+def Walk : Type 0 := FileList -> FilesStep
+def levels : List Text := command ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+def closure : FileList -> FilesStep -> Script ExitCode := fun (roots : FileList) (k : FilesStep) => fold (fun (_ : Text) (rest : Walk) (seen edge : FileList) => boolIf (isZero (listLen edge)) (k seen) (importsFrom edge (fun (new : FileList) => rest (listAppend seen edge) (added (listAppend seen edge) new)))) (fun (_ _ : FileList) => failed "STOP: the imports have more than 15 levels") levels noFiles roots
+def llamaLib : Folder := "/opt/homebrew/opt/llama.cpp/lib"
+def ggml : Folder := "/opt/homebrew/opt/ggml"
+def modelProgram : FileList := files ["/opt/homebrew/bin/llama-completion", "{llamaLib}/libllama-completion-impl.dylib", "{llamaLib}/libllama-common.1.dylib", "{llamaLib}/libllama.1.dylib", "{ggml}/lib/libggml.1.dylib", "{ggml}/lib/libggml-base.1.dylib"]
+def backends : FilesStep -> Script ExitCode := fun (k : FilesStep) => withLong (command ["/bin/ls", "-1", "{ggml}/libexec"]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (k (map (fun (l : Text) => "{ggml}/libexec/{l}") (linesOf out))) (failed "STOP: {err}"))
+def dataFiles : FileList := files ["{work}/evidence/s2/issues/selection.json", "{work}/expected/s2-expected.json", "{work}/expected/s2-README.md"]
+-- The programs that the scripts start for a request or a filter: the Errand compiler, the repair-lang compiler of the gate, and jq.
+def tools : FileList := files [langc, repairLangc, preludePath, "/usr/bin/jq"]
+def allFiles : FilesStep -> Script ExitCode := fun (k : FilesStep) => closure programs (fun (ps : FileList) => backends (fun (bs : FileList) => withTestNames (fun (ns : List IssueName) => k (listAppend ps (listAppend tools (listAppend (cons modelBlob modelProgram) (listAppend bs (listAppend (map issueFile ns) dataFiles))))))))
+
+-- 9. freeze, one time. The hashes of evidence/s2/issues/SHA256.txt must be in the new manifest.
+def testDir : Folder := "{work}/evidence/s2/test"
+def frozenPath : FilePath := "{testDir}/FROZEN.sha256"
+def ManifestStep : Type 0 := Manifest -> Script ExitCode
+def hashed : FileList -> ManifestStep -> Script ExitCode := fun (fs : FileList) (k : ManifestStep) => withLong (listAppend (command ["/usr/bin/shasum", "-a", "256"]) fs) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (k out) (failed "NOT EQUAL: a file cannot be read: {err}"))
+def agrees : Manifest -> Script ExitCode -> Script ExitCode := fun (m : Manifest) (next : Script ExitCode) => reading "{work}/evidence/s2/issues/SHA256.txt" (fun (old : Manifest) => boolIf (isZero (listLen (missingFrom (rooted old) m))) (told "{shownNat (listLen (linesOf old))} lines of issues/SHA256.txt have the same hashes here" next) (failed "STOP: not the hashes of issues/SHA256.txt: {textJoin "\n" (missingFrom (rooted old) m)}"))
+def freeze : Entry := entryOf 64000000 0 (absent frozenPath (allFiles (fun (fs : FileList) => hashed fs (fun (m : Manifest) => agrees m (makeDir testDir (save frozenPath m (told "{shownNat (listLen (linesOf m))} files are frozen" good))))))) onInt
+
+-- 10. verify, for the frozen manifest or for the manifest of the argument.
+def verified : FilePath -> Script ExitCode := fun (p : FilePath) => reading p (fun (saved : Manifest) => hashed (pathsIn saved) (fun (m : Manifest) => boolIf (isHeld saved m) (told "verify: {shownNat (listLen (linesOf m))} files have the frozen hashes" good) (failed "NOT EQUAL: {textJoin "\n" (missingFrom saved m)}")))
+def verify : Entry := entryOf 64000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => verified (option frozenPath (fun (p : FilePath) => p) (argText args 0)))) onInt
+
+-- 11. The negative test: `good` is a control, and in `bad` one byte is changed after the hashes were saved. Then run `verify` on both manifests.
+def negative : Folder := "{checkRoot}/negative"
+def copied : Text -> FileList := fun (side : Text) => map (fun (f : Text) => "{negative}/{side}/{f}") (command ["s4-a3.lang", "s4-a2.lang", "selection.json"])
+def copyTo : Text -> Script ExitCode -> Script ExitCode := fun (side : Text) (next : Script ExitCode) => makeDir "{negative}/{side}" (withLong (command ["/bin/cp", "{work}/s4-a3.lang", "{work}/s4-a2.lang", "{work}/evidence/s2/issues/selection.json", "{negative}/{side}/"]) (fun (code : Nat) (_ err : Text) => boolIf (isZero code) (hashed (copied side) (fun (m : Manifest) => save "{negative}/{side}.sha256" m next)) (failed "STOP: {err}")))
+def changedByte : Script ExitCode := withLong (command ["/bin/dd", "if=/dev/zero", "of={negative}/bad/s4-a3.lang", "bs=1", "count=1", "conv=notrunc"]) (fun (code : Nat) (_ err : Text) => boolIf (isZero code) (withLong (command ["/usr/bin/cmp", "-l", "{negative}/good/s4-a3.lang", "{negative}/bad/s4-a3.lang"]) (fun (_ : Nat) (out _ : Text) => told "bytes that are different: {shownNat (listLen (linesOf out))}" good)) (failed "STOP: {err}"))
+def copies : Entry := entryOf 64000000 0 (copyTo "good" (copyTo "bad" changedByte)) onInt

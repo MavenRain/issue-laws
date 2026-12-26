@@ -1,0 +1,37 @@
+-- issue-laws S5: one check for each law of s5-fetch-rules.lang. For each law it writes a copy with that law only, because the checker stops at the first fault.
+-- Labels starting with red require PATH_END at each selected law. Other labels require successful checks.
+-- Keep each source and JSON report in out/s5-fetch/laws/LABEL, even on an unexpected result.
+import "s2-select.lang" (Command, command, save, makeDir, say, ended, failed, onInt, utf8)
+import "s3-fetch.lang" (work, langc, withLong)
+
+def Line : Type 0 := Text
+def LawLine : Type 0 := Text
+def Label : Type 0 := Text
+def CheckMode : Type 0 := Sum Unit Unit
+def expectRed : CheckMode := inl unit
+def expectGreen : CheckMode := inr unit
+def CheckExit : Type 0 := Nat
+def CheckReport : Type 0 := Text
+def LawName : Type 0 := Text
+def results : List Bool -> List Bool := fun (xs : List Bool) => xs
+def checkMode : Label -> CheckMode := fun (b : Label) => boolIf (textStartsWith "red" b) expectRed expectGreen
+def fieldIs : Json -> Text -> Text -> Bool := fun (j : Json) (field value : Text) => option false (fun (t : Text) => textEq value t) (bind (jsonField j field) (fun (x : Json) => jsonAsText x))
+def redDiagnostic : LawName -> List Json -> Bool := fun (name : LawName) (ds : List Json) => boolAnd (intEq (natToInt (listLen ds)) 1) (option false (fun (d : Json) => boolAnd (fieldIs d "code" "PATH_END") (fieldIs d "def" name)) (listGet ds 0))
+def matchesMode : CheckMode -> LawName -> CheckExit -> Bool -> List Json -> Bool := fun (mode : CheckMode) (name : LawName) (code : CheckExit) (ok : Bool) (ds : List Json) => either (fun (_ : Unit) => boolAnd (intEq (natToInt code) 1) (boolAnd (boolNot ok) (redDiagnostic name ds))) (fun (_ : Unit) => boolAnd (intEq (natToInt code) 0) (boolAnd ok (intEq (natToInt (listLen ds)) 0))) mode
+def agrees : CheckMode -> LawName -> CheckExit -> CheckReport -> Bool := fun (mode : CheckMode) (name : LawName) (code : CheckExit) (out : CheckReport) => resultCase JsonErr Json Bool (fun (_ : JsonErr) => false) (fun (j : Json) => boolAnd (fieldIs j "schema" "errand-check-v1") (option false (fun (ok : Bool) => option false (matchesMode mode name code ok) (bind (jsonField j "diagnostics") (fun (d : Json) => jsonAsArray d))) (bind (jsonField j "ok") (fun (x : Json) => jsonAsBool x)))) (jsonParse out)
+def suiteReady : CheckExit -> List LawLine -> Bool := fun (code : CheckExit) (laws : List LawLine) => boolAnd (intEq (natToInt code) 0) (intLt 0 (natToInt (listLen laws)))
+def fixtureRed : CheckReport := "\{\"schema\":\"errand-check-v1\",\"ok\":false,\"diagnostics\":[\{\"code\":\"PATH_END\",\"def\":\"lawA\"}]}"
+def fixtureGreen : CheckReport := "\{\"schema\":\"errand-check-v1\",\"ok\":true,\"diagnostics\":[]}"
+def lawReport : Path (List Bool) (results [agrees (checkMode "red2") "lawA" 1 fixtureRed, agrees expectRed "lawB" 1 fixtureRed, agrees expectRed "lawA" 1 (textReplace "PATH_END" "PARSE_EXPECT" fixtureRed), agrees expectRed "lawA" 0 fixtureGreen, agrees expectRed "lawA" 2 fixtureRed, agrees (checkMode "green") "lawA" 0 fixtureGreen, agrees expectGreen "lawA" 1 fixtureRed, agrees expectGreen "lawA" 0 fixtureRed, agrees expectGreen "lawA" 0 "", agrees expectGreen "lawA" 1 fixtureGreen]) (results [true, false, false, false, false, true, false, false, false, false]) := refl
+def lawSuite : Path (List Bool) (results [suiteReady 0 ["def lawA"], suiteReady 0 nil, suiteReady 1 ["def lawA"], suiteReady 1 nil]) (results [true, false, false, false]) := refl
+def copies : Label -> Text := fun (b : Label) => "{work}/out/s5-fetch/laws/{b}"
+def isLaw : Line -> Bool := fun (l : Line) => option false (fun (n : Nat) => intEq (natToInt n) 0) (textFind "def law" l)
+def word : Nat -> Text -> Text -> Text := fun (n : Nat) (mark t : Text) => option "" (fun (x : Text) => x) (listGet (textSplit mark t) n)
+def fileOf : Label -> LawLine -> Text := fun (b : Label) (wanted : LawLine) => "{copies b}/{word 1 " " wanted}"
+def onlyLaw : List Line -> LawLine -> Text := fun (ls : List Line) (wanted : LawLine) => textJoin "\n" (filter (fun (l : Line) => boolIf (isLaw l) (textEq l wanted) true) ls)
+def SuiteStep : Type 0 := Bool -> Script ExitCode
+def suiteEnd : SuiteStep := fun (ok : Bool) => boolIf ok (ended (exitCodeOf 0)) (failed "STOP: unexpected law check result")
+def oneLaw : Label -> List Line -> LawLine -> SuiteStep -> SuiteStep := fun (b : Label) (ls : List Line) (wanted : LawLine) (next : SuiteStep) (ok : Bool) => save "{fileOf b wanted}.lang" (onlyLaw ls wanted) (withLong (command [langc, "check", "--json", "{fileOf b wanted}.lang"]) (fun (code : Nat) (out _ : Text) => save "{fileOf b wanted}.json" out (scriptBind Unit ExitCode (say "{word 1 " " wanted}: exit {intToText (natToInt code)} {textSlice (word 1 "\"diagnostics\"" out) 0 90}") (fun (_ : Unit) => next (boolAnd ok (agrees (checkMode b) (word 1 " " wanted) code out))))))
+def allLaws : Label -> CheckExit -> List Line -> Script ExitCode := fun (b : Label) (code : CheckExit) (ls : List Line) => boolIf (suiteReady code (filter isLaw ls)) (fold (oneLaw b ls) suiteEnd (filter isLaw ls) true) (failed "STOP: cannot read a nonempty law suite")
+def labelled : Label -> Script ExitCode := fun (b : Label) => makeDir (copies b) (withLong (command ["/bin/cat", "{work}/s5-fetch-rules.lang"]) (fun (code : Nat) (out _ : Text) => allLaws b code (textLines out)))
+def main : Entry := entryOf 64000000 0 (scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => option (failed "usage: main LABEL") (fun (b : Bytes) => labelled (utf8 b)) (listGet xs 0))) onInt
