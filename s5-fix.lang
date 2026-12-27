@@ -1,0 +1,46 @@
+-- issue-laws S5: unpack the FIX archives of the 19 test issues with a source, after the freeze of the headers. No network, no model.
+-- Entries: unpack, verify. `unpackAt ROOT FLOOR_KIB` and `verifyAt ROOT` do the same in another root, for the tests.
+-- After `unpack`, the entry `verify` of s5-fetch.lang refuses, because it wants the fix archives packed. Use `verify` of this file.
+-- The harnesses for the fix are made by `s5-cargo-fetch.lang fetch fix`, which the USER starts. Do not start two `unpack` at the same time.
+-- `verify` prints no name and no text of a file of a fix. `unpack` prints names from an archive only when it refuses that archive.
+-- The selection and comparison laws are in s5-fix-rules.lang.
+import "s2-select.lang" (Command, command, onInt)
+import "s3-fetch.lang" (crates)
+import "s5-fetch-rules.lang" (TestIssue, linesOf, fixRev, shaOf, Root, DirPath, Job, dirOf, archiveOf, Floor, floorKib, Outcome)
+import "s5-fetch.lang" (Output, Limits, small, whole, listing, outText, codeText, isOk, Step, fine, tell, bad, both, after, must, ending, exists, withIssues, withRoom, unpackJob, floorArg, withRoot, topPass)
+import "s5-fix-rules.lang" (sourceIssues, EntryCount, entriesIn, Counted, DiffResult, SourceVerdict, sourceVerdict, verdictText)
+
+-- 1. The 19 issues.
+def requireSources : (List TestIssue -> Step) -> List TestIssue -> Step := fun (k : List TestIssue -> Step) (ys : List TestIssue) => boolIf (intEq (natToInt (listLen ys)) 19) (k ys) (bad "STOP: need 19 issues with a source")
+def withSources : (List TestIssue -> Step) -> Step := fun (k : List TestIssue -> Step) => withIssues (fun (xs : List TestIssue) => requireSources k (sourceIssues xs))
+def fixJob : TestIssue -> Job := fun (i : TestIssue) => pair i fixRev
+
+-- 2. unpack: the same step as for the parent archives. The final name appears only after tar ended with exit 0.
+def unpackAll : Floor -> Root -> List TestIssue -> Step := fun (f : Floor) (root : Root) (xs : List TestIssue) => fold (fun (i : TestIssue) (rest : Step) => withRoom f root (both (unpackJob root (fixJob i)) rest)) fine xs
+def unpack : Entry := entryOf 1000000000 0 (ending (withSources (unpackAll floorKib crates))) onInt
+def unpackAt : Entry := entryOf 1000000000 0 (withRoot (fun (xs : List Bytes) (root : Root) => withSources (unpackAll (floorArg xs) root))) onInt
+
+-- 3. verify: the archive is whole and of the wanted commit, and the directory has the same entries as a second extraction beside it.
+-- The second extraction is removed only by the run whose `mkdir` made it.
+-- A recursive tool can print a fix file name on stderr. Report only its exit and the command we supplied.
+def VerifyDiagnostic : Type 0 := Text
+def verifyFailure : Command -> Output -> VerifyDiagnostic := fun (c : Command) (o : Output) => "FAULT: exit {codeText o}: {textSlice (textJoin " " c) 0 600}"
+def lawVerifyFailure : Path (Prod VerifyDiagnostic VerifyDiagnostic) (pair (verifyFailure (command ["/usr/bin/find", "/a/fix", "-type", "d"]) (pair 1 (pair b"/a/fix/src" "find: /a/fix/src: Permission denied"))) (verifyFailure (command ["/usr/bin/tar", "-tzf", "/b/fix.tar.gz"]) (pair 2 (pair b"top/Cargo.toml" "tar: top/main.rs: error")))) (pair "FAULT: exit 1: /usr/bin/find /a/fix -type d" "FAULT: exit 2: /usr/bin/tar -tzf /b/fix.tar.gz") := refl
+
+def verifyOut : Limits -> Command -> (Output -> Step) -> Step := fun (l : Limits) (c : Command) (k : Output -> Step) => after l c (fun (o : Output) => boolIf (isOk o) (k o) (bad (verifyFailure c o)))
+def verifyStep : Command -> Step -> Step := fun (c : Command) (next : Step) => verifyOut whole c (fun (_ : Output) => next)
+def checkDir : DirPath -> DirPath := fun (d : DirPath) => "{d}.check"
+def thenRemoved : DirPath -> Step -> Step := fun (d : DirPath) (s : Step) => both s (verifyStep (command ["/bin/rm", "-rf", checkDir d]) fine)
+def onlyAfter : Step -> Step -> Step := fun (a b : Step) => scriptBind Outcome Outcome a (fun (x : Outcome) => either (fun (_ : Unit) => b) (fun (_ : Unit) => scriptPure Outcome x) x)
+def reported : DirPath -> SourceVerdict -> Step := fun (d : DirPath) (v : SourceVerdict) => either (fun (_ : Unit) => tell "whole {d}" fine) (fun (_ : Sum Counted DiffResult) => bad "FAULT: {d}: {verdictText v}") v
+def compared : DirPath -> Counted -> Step := fun (d : DirPath) (c : Counted) => after whole (command ["/usr/bin/diff", "-rq", "--no-dereference", d, checkDir d]) (fun (o : Output) => reported d (sourceVerdict (pair c (pair (first o) (bytesLen (first (second o)))))))
+def extractedAgain : Root -> Job -> Counted -> Step := fun (root : Root) (j : Job) (c : Counted) => must small (command ["/bin/mkdir", checkDir (dirOf root j)]) (thenRemoved (dirOf root j) (verifyStep (command ["/usr/bin/tar", "-xzf", archiveOf root j, "-C", checkDir (dirOf root j), "--strip-components", "1"]) (compared (dirOf root j) c)))
+-- Without `!mac-ext`, tar takes a file `._NAME` as metadata: it is then in no listing and not on the disk, and nobody is told.
+-- Use the same listing for the commit check and the entry counts.
+def inArchive : Root -> Job -> (EntryCount -> Step) -> Step := fun (root : Root) (j : Job) (k : EntryCount -> Step) => verifyStep (command ["/usr/bin/gzip", "-t", archiveOf root j]) (verifyOut listing (command ["/usr/bin/tar", "--options", "!mac-ext", "-tzf", archiveOf root j]) (fun (o : Output) => onlyAfter (topPass (archiveOf root j) (shaOf (first j) (second j)) o) (k (entriesIn (linesOf (outText o))))))
+def onDisk : DirPath -> (EntryCount -> Step) -> Step := fun (d : DirPath) (k : EntryCount -> Step) => verifyOut listing (command ["/usr/bin/find", d, "!", "-type", "d"]) (fun (files : Output) => verifyOut listing (command ["/usr/bin/find", d, "-type", "d"]) (fun (dirs : Output) => k (pair (listLen (linesOf (outText files))) (listLen (linesOf (outText dirs))))))
+def filesPass : Root -> Job -> Step := fun (root : Root) (j : Job) => inArchive root j (fun (a : EntryCount) => onDisk (dirOf root j) (fun (d : EntryCount) => extractedAgain root j (pair a d)))
+def verifyOne : Root -> Job -> Step := fun (root : Root) (j : Job) => exists (dirOf root j) (filesPass root j) (bad "FAULT: {dirOf root j} is not there")
+def verifyAll : Root -> List TestIssue -> Step := fun (root : Root) (xs : List TestIssue) => fold (fun (i : TestIssue) (rest : Step) => both (verifyOne root (fixJob i)) rest) fine xs
+def verify : Entry := entryOf 1000000000 0 (ending (withSources (verifyAll crates))) onInt
+def verifyAt : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (root : Root) => withSources (verifyAll root))) onInt

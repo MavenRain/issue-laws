@@ -1,0 +1,36 @@
+-- issue-laws S5: the rules for the fix sources of the test issues, with their laws. The entries are in s5-fix.lang.
+import "s5-fetch-rules.lang" (IssueName, TestIssue, sample, issues, EntryName, ToolExit, isZero)
+
+-- 1. The issues with a source. minijinja#992 has none: its commits belong to a different repository (FREEZE.md), a closed decision of the USER.
+def noSource : IssueName := "mitsuhiko-minijinja-992"
+def hasSource : IssueName -> Bool := fun (n : IssueName) => boolNot (textEq n noSource)
+def lawHasSource : Path (List IssueName) (filter hasSource ["ron-rs-ron-1", "mitsuhiko-minijinja-992", "mitsuhiko-minijinja-1040", "mitsuhiko-minijinja-9921"]) ["ron-rs-ron-1", "mitsuhiko-minijinja-1040", "mitsuhiko-minijinja-9921"] := refl
+
+def sourceIssues : List TestIssue -> List TestIssue := filter (fun (i : TestIssue) => hasSource (first i))
+def lawSourceIssues : Path (List TestIssue) (sourceIssues (issues [sample, pair "mitsuhiko-minijinja-992" (second sample), pair "mitsuhiko-minijinja-9921" (second sample)])) (issues [sample, pair "mitsuhiko-minijinja-9921" (second sample)]) := refl
+
+-- 2. The entries of an archive listing. A name that ends in `/` is a directory. A link counts as a file, as in `find ! -type d`.
+def FileCount : Type 0 := Nat
+def DirCount : Type 0 := Nat
+def EntryCount : Type 0 := Prod FileCount DirCount
+def isDirName : EntryName -> Bool := fun (n : EntryName) => textEndsWith "/" n
+def entriesIn : List EntryName -> EntryCount := fun (ns : List EntryName) => pair (listLen (filter (fun (n : EntryName) => boolNot (isDirName n)) ns)) (listLen (filter isDirName ns))
+def lawEntriesIn : Path (List EntryCount) (map entriesIn [[], ["top/"], ["top/", "top/Cargo.toml", "top/src/", "top/src/lib.rs", "top/src/a.rs"], ["top/a/b"]]) [pair 0 0, pair 0 1, pair 3 2, pair 1 0] := refl
+
+-- 3. One unpacked source against its archive: the entries on both sides, and `diff -rq` against a second, fresh extraction.
+-- The diff of macOS gives exit 0 when a file has a different type on the two sides, and tells it only on stdout. So the size of its output counts too.
+def Counted : Type 0 := Prod EntryCount EntryCount
+def OutputSize : Type 0 := Nat
+def DiffResult : Type 0 := Prod ToolExit OutputSize
+def SourceVerdict : Type 0 := Sum Unit (Sum Counted DiffResult)
+def held : SourceVerdict := inl unit
+def countFault : Counted -> SourceVerdict := fun (c : Counted) => inr (inl c)
+def contentFault : DiffResult -> SourceVerdict := fun (d : DiffResult) => inr (inr d)
+def sameCount : Counted -> Bool := fun (c : Counted) => boolAnd (intEq (natToInt (first (first c))) (natToInt (first (second c)))) (intEq (natToInt (second (first c))) (natToInt (second (second c))))
+def isSame : DiffResult -> Bool := fun (d : DiffResult) => boolAnd (isZero (first d)) (isZero (second d))
+def sourceVerdict : Prod Counted DiffResult -> SourceVerdict := fun (x : Prod Counted DiffResult) => boolIf (boolAnd (sameCount (first x)) (boolNot (isZero (first (first (first x)))))) (boolIf (isSame (second x)) held (contentFault (second x))) (countFault (first x))
+def lawContent : Path (List SourceVerdict) (map sourceVerdict [pair (pair (pair 3 2) (pair 3 2)) (pair 0 0), pair (pair (pair 3 2) (pair 3 2)) (pair 0 40), pair (pair (pair 3 2) (pair 3 2)) (pair 1 0), pair (pair (pair 3 2) (pair 3 2)) (pair 2 9)]) [held, contentFault (pair 0 40), contentFault (pair 1 0), contentFault (pair 2 9)] := refl
+def lawCount : Path (List SourceVerdict) (map sourceVerdict [pair (pair (pair 3 2) (pair 2 2)) (pair 0 0), pair (pair (pair 2 2) (pair 3 2)) (pair 0 0), pair (pair (pair 3 2) (pair 3 1)) (pair 0 0), pair (pair (pair 3 1) (pair 3 2)) (pair 0 0), pair (pair (pair 0 1) (pair 0 1)) (pair 0 0), pair (pair (pair 3 2) (pair 2 2)) (pair 1 9)]) [countFault (pair (pair 3 2) (pair 2 2)), countFault (pair (pair 2 2) (pair 3 2)), countFault (pair (pair 3 2) (pair 3 1)), countFault (pair (pair 3 1) (pair 3 2)), countFault (pair (pair 0 1) (pair 0 1)), countFault (pair (pair 3 2) (pair 2 2))] := refl
+def shownCount : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def entriesText : EntryCount -> Text := fun (e : EntryCount) => "{shownCount (first e)} files and {shownCount (second e)} directories"
+def verdictText : SourceVerdict -> Text := fun (v : SourceVerdict) => either (fun (_ : Unit) => "whole") (fun (f : Sum Counted DiffResult) => either (fun (c : Counted) => "{entriesText (first c)} in the archive, {entriesText (second c)} on the disk") (fun (d : DiffResult) => "the content is not the content of the archive, diff exit {shownCount (first d)} with {shownCount (second d)} bytes of output") f) v

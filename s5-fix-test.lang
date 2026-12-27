@@ -1,0 +1,49 @@
+-- issue-laws S5: tests of s5-fix.lang on made-up small archives. No network. Entry: main LABEL, with a new LABEL for each run (directory out/s5-fix/test-LABEL).
+import "s2-select.lang" (Command, command, onInt)
+import "s3-fetch.lang" (work)
+import "s5-fetch-rules.lang" (TestIssue, Root, DirPath, Job, fixRev, dirOf, archiveOf, topOf, nth, ToolExit, Count, counts, hasCounts, flags, names)
+import "s5-fetch.lang" (small, Step, fine, bad, must, exists, ending, withIssues, argText)
+import "s5-fetch-test.lang" (errandRun, steps, inOrder, tryRun, fixOf, treeOf, tarred, putText, linked, goodArchives, atIssue)
+import "s5-fix-rules.lang" (sourceIssues, EntryCount, entriesText)
+
+def fixProgram : Text := "{work}/s5-fix.lang"
+def unpackRun : Root -> Text -> Command := fun (r : Root) (floor : Text) => errandRun fixProgram (command ["unpackAt", r, floor])
+def verifyRun : Root -> Command := fun (r : Root) => errandRun fixProgram (command ["verifyAt", r])
+def atFix : List TestIssue -> Nat -> (Job -> Step) -> Step := fun (xs : List TestIssue) (n : Nat) (k : Job -> Step) => atIssue xs n (fun (j : Job) => k (fixOf j))
+def doing : List Text -> Step := fun (c : List Text) => must small (command c) fine
+
+-- 1. The real case: no archive for minijinja#992. One archive has a link to a name that does not exist.
+def goodTests : Root -> List TestIssue -> Step := fun (r : Root) (ys : List TestIssue) => inOrder (steps [doing ["/bin/rm", "{r}/mitsuhiko-minijinja-992/fix.tar.gz"], atFix ys 5 (linked r "nowhere.toml"), tryRun "verify before unpack is refused" (verifyRun r) 1 (counts [pair "is not there" 19, pair "whole " 0]), tryRun "unpack with a floor that is too high stops" (unpackRun r "99999999999") 1 (counts [pair "STOP" 1, pair "unpacked " 0]), tryRun "unpack of 19 good fix archives" (unpackRun r "0") 0 (counts [pair "unpacked " 19, pair "/fix\n" 19, pair "REFUSED" 0, pair "FAULT" 0]), tryRun "verify of 19 good fix sources" (verifyRun r) 0 (counts [pair "whole " 19, pair "FAULT" 0]), tryRun "no parent, partial or check directory is there" (command ["/usr/bin/find", r, "-mindepth", "2", "-maxdepth", "2", "-type", "d", "-not", "-path", "{r}/src/*"]) 0 (counts [pair "/fix\n" 19, pair "/parent" 0, pair ".part" 0, pair ".check" 0]), tryRun "a second unpack refuses each directory" (unpackRun r "0") 1 (counts [pair "REFUSED" 19, pair "unpacked " 0])])
+
+-- 2. The two odd archives have a file `._NAME` and directories whose names differ only in case.
+def hiddenFile : Root -> Job -> Step := fun (r : Root) (j : Job) => putText "{treeOf r j}/._Cargo.toml" "plain\n" (tarred (command []) r j (archiveOf r j))
+def twoCases : Root -> Job -> Step := fun (r : Root) (j : Job) => must small (command ["/bin/mkdir", "{treeOf r j}/two"]) (putText "{treeOf r j}/two/b.toml" "b\n" (tarred (command ["-s", ",^{topOf j}/two,{topOf j}/SUB,"]) r j (archiveOf r j)))
+def oddArchives : Root -> List TestIssue -> Step := fun (r : Root) (ys : List TestIssue) => inOrder (steps [atFix ys 8 (fun (j : Job) => doing ["/bin/rm", "-rf", dirOf r j]), atFix ys 9 (fun (j : Job) => doing ["/bin/rm", "-rf", dirOf r j]), atFix ys 8 (hiddenFile r), atFix ys 9 (twoCases r), tryRun "unpack takes the two odd archives" (unpackRun r "0") 1 (counts [pair "unpacked " 2, pair "REFUSED" 17, pair "FAULT" 0])])
+
+-- 3. Damage: a lost file, one more file, another content, another link, no directory, a bad archive, a check directory of another run,
+-- a file that is now a directory, a directory that is now a file, a file that is now a pipe, and an archive of the wrong commit.
+def damaged : Root -> List TestIssue -> Step := fun (r : Root) (ys : List TestIssue) => inOrder (steps [atFix ys 0 (fun (j : Job) => doing ["/bin/rm", "{dirOf r j}/sub/link.toml"]), atFix ys 1 (fun (j : Job) => putText "{dirOf r j}/more.toml" "more\n" fine), atFix ys 2 (fun (j : Job) => putText "{dirOf r j}/Cargo.toml" "[package]\nname = \"other\"\n" fine), atFix ys 3 (fun (j : Job) => doing ["/bin/ln", "-sfh", "../Other.toml", "{dirOf r j}/sub/link.toml"]), atFix ys 4 (fun (j : Job) => doing ["/bin/rm", "-rf", dirOf r j]), atFix ys 6 (fun (j : Job) => putText (archiveOf r j) "not an archive\n" fine), atFix ys 7 (fun (j : Job) => doing ["/bin/mkdir", "{dirOf r j}.check"]), atFix ys 10 (fun (j : Job) => must small (command ["/bin/rm", "{dirOf r j}/Cargo.toml"]) (must small (command ["/bin/mkdir", "{dirOf r j}/Cargo.toml"]) (putText "{dirOf r j}/Cargo.toml/x" "x\n" fine))), atFix ys 11 (fun (j : Job) => must small (command ["/bin/rm", "-rf", "{dirOf r j}/sub"]) (putText "{dirOf r j}/sub" "x\n" fine)), atFix ys 12 (fun (j : Job) => must small (command ["/bin/rm", "{dirOf r j}/Cargo.toml"]) (doing ["/usr/bin/mkfifo", "{dirOf r j}/Cargo.toml"])), atIssue ys 13 (fun (j : Job) => tarred (command []) r j (archiveOf r (fixOf j)))])
+-- 4. The SUB and sub directories may coincide on the volume that holds the fixtures.
+def CaseMode : Type 0 := Sum Unit Unit
+def foldedNames : CaseMode := inl unit
+def distinctNames : CaseMode := inr unit
+def wholeCheck : DirPath -> Count := fun (d : DirPath) => pair "whole {d}\n" 1
+def countCheck : DirPath -> EntryCount -> EntryCount -> Count := fun (d : DirPath) (archive disk : EntryCount) => pair "FAULT: {d}: {entriesText archive} in the archive, {entriesText disk} on the disk" 1
+def caseCounts : DirPath -> CaseMode -> List Count := fun (d : DirPath) (mode : CaseMode) => either (fun (_ : Unit) => counts [pair "whole " 6, pair " in the archive, " 6, countCheck d (pair 3 3) (pair 3 2)]) (fun (_ : Unit) => counts [pair "whole " 7, pair " in the archive, " 5, wholeCheck d]) mode
+def lawCaseCounts : Path (Prod (List Count) (List Count)) (pair (caseCounts "/a/fix" foldedNames) (caseCounts "/a/fix" distinctNames)) (pair (counts [pair "whole " 6, pair " in the archive, " 6, pair "FAULT: /a/fix: 3 files and 3 directories in the archive, 3 files and 2 directories on the disk" 1]) (counts [pair "whole " 7, pair " in the archive, " 5, pair "whole /a/fix\n" 1])) := refl
+
+def diffCheck : DirPath -> ToolExit -> Count := fun (d : DirPath) (code : ToolExit) => pair "FAULT: {d}: the content is not the content of the archive, diff exit {intToText (natToInt code)} " 1
+def lawDiffCheck : Path (List Bool) (map (fun (t : Text) => hasCounts t (counts [diffCheck "/a/fix" 0])) (names ["FAULT: /a/fix: the content is not the content of the archive, diff exit 0 with 40 bytes of output", "FAULT: /b/fix: the content is not the content of the archive, diff exit 0 with 40 bytes of output", "FAULT: /a/fix: the content is not the content of the archive, diff exit 1 with 0 bytes of output"])) (flags [true, false, false]) := refl
+
+-- Match the positions in damaged and oddArchives. Issue 9 and the totals that depend on it are in caseCounts.
+def damageTotals : List Count := counts [pair "diff exit 1 " 2, pair "diff exit 0 " 1, pair "is not there" 1, pair "gzip -t" 1, pair ".check: File exists" 1, pair "not of the wanted commit" 1]
+def namedDamage : List DirPath -> List Count := fun (ds : List DirPath) => counts [countCheck (nth ds 0) (pair 2 2) (pair 1 2), countCheck (nth ds 1) (pair 2 2) (pair 3 2), diffCheck (nth ds 2) 1, diffCheck (nth ds 3) 1, pair "FAULT: {nth ds 4} is not there" 1, wholeCheck (nth ds 5), pair "gzip -t {nth ds 6}.tar.gz" 1, pair "{nth ds 7}.check: File exists" 1, countCheck (nth ds 8) (pair 3 2) (pair 2 2), countCheck (nth ds 10) (pair 2 2) (pair 2 3), countCheck (nth ds 11) (pair 2 2) (pair 2 1), diffCheck (nth ds 12) 0, pair "FAULT: {nth ds 13}.tar.gz: the top name is not of the wanted commit" 1, wholeCheck (nth ds 14), wholeCheck (nth ds 15), wholeCheck (nth ds 16), wholeCheck (nth ds 17), wholeCheck (nth ds 18)]
+-- The failed gzip command must be reported once, without forwarding the tool's own diagnostic.
+def verifyDamage : Root -> List DirPath -> CaseMode -> Step := fun (r : Root) (ds : List DirPath) (mode : CaseMode) => tryRun "verify reports the expected result for each of the 19 issues" (verifyRun r) 1 (cons (pair "gzip: {nth ds 6}.tar.gz" 0) (listAppend damageTotals (listAppend (caseCounts (nth ds 9) mode) (namedDamage ds))))
+-- Probe the original fixture directory, independent of what tar extracted.
+def withCaseMode : Root -> (CaseMode -> Step) -> Step := fun (r : Root) (k : CaseMode -> Step) => must small (command ["/bin/test", "-d", "{r}/src"]) (exists "{r}/SRC" (k foldedNames) (k distinctNames))
+def badTests : Root -> List TestIssue -> Step := fun (r : Root) (ys : List TestIssue) => inOrder (steps [oddArchives r ys, damaged r ys, withCaseMode r (verifyDamage r (map (fun (i : TestIssue) => dirOf r (pair i fixRev)) ys)), tryRun "only the check directory of the other run is left" (command ["/usr/bin/find", r, "-name", "*.check"]) 0 (counts [pair ".check\n" 1])])
+
+def sourceTests : Root -> List TestIssue -> Step := fun (r : Root) (ys : List TestIssue) => inOrder (steps [goodTests r ys, badTests r ys])
+def testsIn : Root -> Step := fun (r : Root) => must small (command ["/bin/mkdir", "-p", "{work}/out/s5-fix"]) (must small (command ["/bin/mkdir", r]) (withIssues (fun (xs : List TestIssue) => inOrder (steps [goodArchives r xs, sourceTests r (sourceIssues xs)]))))
+def main : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => ending (boolIf (textEq (argText xs 0) "") (bad "usage: main LABEL") (testsIn "{work}/out/s5-fix/test-{argText xs 0}")))) onInt
