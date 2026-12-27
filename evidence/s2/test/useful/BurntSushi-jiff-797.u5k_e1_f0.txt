@@ -1,0 +1,22 @@
+BurntSushi-jiff-797	u5k_e1_f0	fail	pass	useful	checks 2	line 0 round_trip:"wrapping_add","wrapping_sub"
+
+PARENT exit 1
+ready
+left: 00:25:26.290448385
+right: 00:00:00.000000001
+case: Broken
+ready
+left: 00:25:26.290448385
+right: 00:00:00.000000001
+case: Broken
+
+
+FIX exit 0
+ready
+left: 00:00:00.000000001
+right: 00:00:00.000000001
+case: Holds
+ready
+left: 00:00:00.000000001
+right: 00:00:00.000000001
+case: Holds

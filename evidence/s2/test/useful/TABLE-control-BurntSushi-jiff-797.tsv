@@ -1,0 +1,2 @@
+BurntSushi-jiff-797	u5k_e1_f0	fail	pass	useful	checks 2	line 0 round_trip:"wrapping_add","wrapping_sub"
+BurntSushi-jiff-797	u5k_e1_f1	fail	pass	useful	checks 1	line 0 returns:"start.wrapping_add(span).wrapping_sub","span","start"

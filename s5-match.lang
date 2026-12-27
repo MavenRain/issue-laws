@@ -1,0 +1,81 @@
+-- issue-laws S5: the marks by the matching rule of expected/s2-README.md, and recall. It starts after the blind labels are saved and hashed.
+-- Entry packet DIR: laws.tsv (id, issue, line of the model, law), without the filter and without the blind labels, and copies of the expected laws and the rule.
+-- Entry collect RUNFILE DIR: saves MATCH-1.tsv and MATCH-2.tsv, and writes DIR/laws-3.tsv with the laws that have two different verdicts.
+-- Entry final [RUNFILE]: adds MATCH-3.tsv from a second run (no argument if there was no difference), then writes MATCH.tsv and RECALL.tsv.
+import "issue-laws.lang" (texts, noTexts, isZero, member)
+import "s2-select.lang" (command, ended, failed, onInt, save, makeDir)
+import "s3-fetch.lang" (work, withLong)
+import "s4-laws.lang" (told)
+import "s4-a3-rules.lang" (IssueName, FilePath, Folder)
+import "s5-count.lang" (withTestNames)
+import "s5-run.lang" (Act, absent)
+import "s5-label.lang" (KeyRow, KeyRows, RowsStep, LawId, cell, fullLines, labelDir, shownCount)
+import "s5-merge.lang" (rowWith, withRows, withKey, keptRows, argText, sealedLabels, publishOnce, publishRows, readAnswers)
+import "s5-score-rules.lang" (sameIds, every, namesExpectation, validVote)
+
+-- 1. A verdict is the mark and the expectation, for example "match E1". Two equal verdicts of three decide.
+def Verdict : Type 0 := Text
+def MarkName : Type 0 := Text
+def markNames : List MarkName := texts ["match", "duplicate", "allowed", "unclear", "wrong", "extra"]
+def undecided : Verdict := "undecided -"
+def verdictIn : KeyRows -> LawId -> Verdict := fun (rs : KeyRows) (i : LawId) => "{cell 1 (rowWith rs i)} {cell 2 (rowWith rs i)}"
+def finalVerdict : Verdict -> Verdict -> Verdict -> Verdict := fun (a b c : Verdict) => boolIf (boolOr (textEq a b) (textEq a c)) a (boolIf (textEq b c) b undecided)
+def lawFinalVerdict : Path (List Verdict) (texts [finalVerdict "match E1" "match E1" " ", finalVerdict "match E1" "extra -" "extra -", finalVerdict "match E1" "match E2" "match E1", finalVerdict "match E1" "match E2" "extra -"]) (texts ["match E1", "extra -", "match E1", "undecided -"]) := refl
+def differs : KeyRows -> KeyRows -> KeyRow -> Bool := fun (a b : KeyRows) (r : KeyRow) => boolNot (textEq (verdictIn a (cell 0 r)) (verdictIn b (cell 0 r)))
+def roster : List IssueName -> KeyRows -> Bool := fun (ns : List IssueName) (es : KeyRows) => sameIds ns (map (cell 0) es)
+def voteFor : KeyRows -> KeyRows -> KeyRow -> Bool := fun (es key : KeyRows) (r : KeyRow) => option false (fun (count : Nat) => validVote count r) (bind (textToInt (cell 1 (rowWith es (cell 1 (rowWith key (cell 0 r)))))) intToNat)
+def isWhole : KeyRows -> KeyRows -> KeyRows -> Bool := fun (es wanted rs : KeyRows) => boolAnd (sameIds (map (cell 0) wanted) (map (cell 0) rs)) (every (map (voteFor es wanted) rs))
+
+-- 2. Recall: the different expectations of one issue that a law of one filter matches. A row of the table: id, issue, lines of A2, lines of arm A, verdict, and more.
+def ExpectationId : Type 0 := Text
+def markPart : Nat -> Verdict -> Text := fun (i : Nat) (v : Verdict) => option "" (fun (t : Text) => t) (listGet (textSplit " " v) i)
+def matchedIn : Nat -> IssueName -> KeyRows -> List ExpectationId := fun (column : Nat) (n : IssueName) (rs : KeyRows) => map (fun (r : KeyRow) => markPart 1 (cell 4 r)) (filter (fun (r : KeyRow) => boolAnd (textEq (cell 1 r) n) (namesExpectation (markPart 0 (cell 4 r)))) (keptRows column rs))
+def once : List ExpectationId -> List ExpectationId := fun (vs : List ExpectationId) => fold (fun (v : ExpectationId) (later : List ExpectationId) => boolIf (member later v) later (cons v later)) noTexts vs
+def foundIn : Nat -> KeyRows -> IssueName -> Nat := fun (column : Nat) (rs : KeyRows) (n : IssueName) => listLen (once (matchedIn column n rs))
+def someTable : KeyRows := texts ["L01\ta\t3\t\tmatch E1", "L02\ta\t4\t4\tmatch E1", "L03\ta\t5\t\tmatch E2", "L04\ta\t6\t6\textra -", "L05\tb\t1\t1\tmatch E1"]
+def lawFoundIn : Path (Prod Nat (Prod Nat Nat)) (pair (foundIn 2 someTable "a") (pair (foundIn 3 someTable "a") (foundIn 3 someTable "c"))) (pair 2 (pair 1 0)) := refl
+
+-- 3. The files.
+def matchDir : Folder := "{work}/evidence/s2/test/match"
+def matchQuery : Text -> Text := fun (i : Text) => ".result.sets[{i}].got.laws | sort_by(.id)[] | [.id, .mark, .expectation, .line, .error, .reason] | @tsv"
+def expectQuery : Text := ".[] | if (.expect | type) == \"array\" then [(.id | gsub(\"[/#]\"; \"-\")), (.expect | length | tostring)] | @tsv else error(\"missing expectation list\") end"
+def modelLines : KeyRow -> Text := fun (r : KeyRow) => textJoin "," (once (filter (fun (t : Text) => boolNot (textEq t "")) (textSplit "," "{cell 2 r},{cell 3 r}")))
+def lawsText : KeyRows -> Text := fun (rs : KeyRows) => "id\tissue\tline\tlaw\n{textJoin "\n" (map (fun (r : KeyRow) => "{cell 0 r}\t{cell 1 r}\t{modelLines r}\t{cell 4 r}") rs)}\n"
+def copiedTo : Folder -> Act -> Act := fun (d : Folder) (next : Act) => withLong (command ["/bin/cp", "{work}/expected/s2-expected.json", "{work}/expected/s2-README.md", d]) (fun (code : Nat) (_ err : Text) => boolIf (isZero code) next (failed "STOP: cp: {err}"))
+def checkedExpected : List IssueName -> KeyRows -> RowsStep -> Act := fun (ns : List IssueName) (es : KeyRows) (k : RowsStep) => boolIf (roster ns es) (k es) (failed "STOP: missing or repeated test issue in expectations")
+def withExpected : List IssueName -> RowsStep -> Act := fun (ns : List IssueName) (k : RowsStep) => withLong (command ["/usr/bin/jq", "-r", expectQuery, "{work}/expected/s2-expected.json"]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (checkedExpected ns (filter (fun (e : KeyRow) => member ns (cell 0 e)) (fullLines out)) k) (failed "STOP: expected: {err}"))
+def withInputs : (KeyRows -> KeyRows -> Act) -> Act := fun (k : KeyRows -> KeyRows -> Act) => sealedLabels (withKey (fun (key : KeyRows) => withTestNames (fun (ns : List IssueName) => withExpected ns (k key))))
+def packetIn : Folder -> Act := fun (d : Folder) => absent d (withInputs (fun (key _ : KeyRows) => makeDir d (copiedTo d (save "{d}/laws.tsv" (lawsText key) (told "laws: {shownCount (listLen key)}" (ended (exitCodeOf 0)))))))
+def matchSet : FilePath -> Text -> KeyRows -> KeyRows -> RowsStep -> Act := fun (run : FilePath) (i : Text) (es wanted : KeyRows) => readAnswers run (matchQuery i) (isWhole es wanted)
+def shownPair : KeyRows -> KeyRows -> KeyRow -> Text := fun (a b : KeyRows) (r : KeyRow) => "{cell 0 r} {verdictIn a (cell 0 r)} / {verdictIn b (cell 0 r)}"
+def writeMatches : Folder -> KeyRows -> KeyRows -> KeyRows -> Act := fun (d : Folder) (key a b : KeyRows) => makeDir matchDir (publishRows "{matchDir}/MATCH-1.tsv" a (publishRows "{matchDir}/MATCH-2.tsv" b (publishOnce "{d}/laws-3.tsv" (lawsText (filter (differs a b) key)) (told "different verdicts: {shownCount (listLen (filter (differs a b) key))}\n{textJoin "\n" (map (shownPair a b) (filter (differs a b) key))}" (ended (exitCodeOf 0))))))
+def collected : FilePath -> Folder -> Act := fun (run : FilePath) (d : Folder) => withInputs (fun (key es : KeyRows) => matchSet run "0" es key (fun (a : KeyRows) => matchSet run "1" es key (writeMatches d key a)))
+def verdictOf : KeyRows -> KeyRows -> KeyRows -> LawId -> Verdict := fun (a b c : KeyRows) (i : LawId) => finalVerdict (verdictIn a i) (verdictIn b i) (verdictIn c i)
+def sourceOf : KeyRows -> KeyRows -> KeyRows -> LawId -> KeyRow := fun (a b c : KeyRows) (i : LawId) => option "{i}\tundecided\t-\t-\t-\tNo majority" (fun (r : KeyRow) => r) (listGet (filter (fun (r : KeyRow) => textEq "{cell 1 r} {cell 2 r}" (verdictOf a b c i)) (texts [rowWith a i, rowWith b i, rowWith c i])) 0)
+def tableRow : KeyRows -> KeyRows -> KeyRows -> KeyRow -> KeyRow := fun (a b c : KeyRows) (k : KeyRow) => "{cell 0 k}\t{cell 1 k}\t{cell 2 k}\t{cell 3 k}\t{verdictOf a b c (cell 0 k)}\t{cell 3 (sourceOf a b c (cell 0 k))}\t{cell 4 (sourceOf a b c (cell 0 k))}\t{cell 4 k}\t{cell 5 (sourceOf a b c (cell 0 k))}"
+def countMark : MarkName -> KeyRows -> Text := fun (m : MarkName) (rs : KeyRows) => "{m} {shownCount (listLen (filter (fun (r : KeyRow) => option false (fun (t : Text) => textEq t m) (listGet (textSplit " " (cell 4 r)) 0)) rs))}"
+def markCounts : KeyRows -> Text := fun (rs : KeyRows) => textJoin ", " (map (fun (m : MarkName) => countMark m rs) (listAppend markNames (texts ["undecided"])))
+def lawsOf : Nat -> KeyRows -> IssueName -> Nat := fun (column : Nat) (rs : KeyRows) (n : IssueName) => listLen (filter (fun (r : KeyRow) => textEq (cell 1 r) n) (keptRows column rs))
+def recallRow : KeyRows -> KeyRow -> KeyRow := fun (table : KeyRows) (e : KeyRow) => "{cell 0 e}\t{cell 1 e}\t{shownCount (foundIn 2 table (cell 0 e))}\t{shownCount (foundIn 3 table (cell 0 e))}\t{shownCount (lawsOf 2 table (cell 0 e))}\t{shownCount (lawsOf 3 table (cell 0 e))}"
+def recallHead : Text := "issue\texpected\tfound_a2\tfound_a\tlaws_a2\tlaws_a"
+def tableHead : Text := "id\tissue\tlines_a2\tlines_a\tverdict\tline\terror\tlaw\treason"
+def concluded : KeyRows -> KeyRows -> Act := fun (es table : KeyRows) => publishOnce "{matchDir}/MATCH.tsv" "{tableHead}\n{textJoin "\n" table}\n" (publishOnce "{matchDir}/RECALL.tsv" "{recallHead}\n{textJoin "\n" (map (recallRow table) es)}\n" (told "A2: {markCounts (keptRows 2 table)}\narm A: {markCounts (keptRows 3 table)}\n{recallHead}\n{textJoin "\n" (map (recallRow table) es)}" (ended (exitCodeOf 0))))
+def withThird : Option Text -> KeyRows -> KeyRows -> RowsStep -> Act := fun (run : Option Text) (es wanted : KeyRows) (k : RowsStep) => option (boolIf (isZero (listLen wanted)) (k noTexts) (failed "STOP: there are differences, give the file of the second run")) (fun (p : Text) => boolIf (isZero (listLen wanted)) (failed "STOP: no third verdict needed") (matchSet p "0" es wanted (fun (c : KeyRows) => publishRows "{matchDir}/MATCH-3.tsv" c (k c)))) run
+def finishMatches : Option Text -> KeyRows -> KeyRows -> KeyRows -> KeyRows -> Act := fun (run : Option Text) (key es a b : KeyRows) => boolIf (boolAnd (isWhole es key a) (isWhole es key b)) (withThird run es (filter (differs a b) key) (fun (c : KeyRows) => concluded es (map (tableRow a b c) key))) (failed "STOP: invalid saved marks")
+def finished : Option Text -> Act := fun (run : Option Text) => withInputs (fun (key es : KeyRows) => withRows "{matchDir}/MATCH-1.tsv" (fun (a : KeyRows) => withRows "{matchDir}/MATCH-2.tsv" (finishMatches run key es a)))
+def packet : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: packet DIR") packetIn (argText args 0))) onInt
+def collect : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: collect RUNFILE DIR") (fun (run : Text) => option (failed "usage: collect RUNFILE DIR") (collected run) (argText args 1)) (argText args 0))) onInt
+def final : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => finished (argText args 0))) onInt
+
+def firstIssue : KeyRows := texts ["a\t1", "b\t0"]
+def oneLaw : KeyRows := texts ["L01\ta\t1\t1\tf"]
+def lawMatchCoverage : Path (Prod Bool (Prod Bool Bool)) (pair (isWhole firstIssue oneLaw (texts ["L01\tmatch\tE1\tsame\t-\tok"])) (pair (isWhole firstIssue oneLaw (texts ["L01\tmatch\tE2\tsame\t-\tx"])) (isWhole firstIssue (texts ["L01\tb\t1\t1\tf"]) (texts ["L01\tmatch\tE1\tsame\t-\tx"])))) (pair true (pair false false)) := refl
+def lawRoster : Path (Prod Bool (Prod Bool Bool)) (pair (roster (texts ["a", "b"]) firstIssue) (pair (roster (texts ["a", "b"]) (texts ["a\t1"])) (roster (texts ["a", "b"]) (texts ["a\t1", "a\t1"])))) (pair true (pair false false)) := refl
+
+def lawUndecidedSource : Path KeyRow (sourceOf (texts ["L01\tmatch\tE1\tsame\t-\tfirst"]) (texts ["L01\tallowed\t-\tother\t-\tsecond"]) (texts ["L01\textra\t-\t-\tnot_stated\tthird"]) "L01") "L01\tundecided\t-\t-\t-\tNo majority" := refl
+
+def lawLinesForMatching : Path Text (lawsText (texts ["L01\ta\t\t7\tf", "L02\tb\t3\t3\tg", "L03\tc\t4\t\th", "L04\td\t8\t9\ti"])) "id\tissue\tline\tlaw\nL01\ta\t7\tf\nL02\tb\t3\tg\nL03\tc\t4\th\nL04\td\t8,9\ti\n" := refl
+
+-- A later duplicate may be the first hit for the other filter.
+def duplicateTable : KeyRows := texts ["L01\ta\t1\t\tmatch E1", "L02\ta\t2\t2\tduplicate E1", "L03\ta\t3\t3\tallowed -", "L04\tb\t4\t4\tmatch E2"]
+def lawDuplicateRecall : Path (Prod Nat Nat) (pair (foundIn 2 duplicateTable "a") (foundIn 3 duplicateTable "a")) (pair 1 1) := refl

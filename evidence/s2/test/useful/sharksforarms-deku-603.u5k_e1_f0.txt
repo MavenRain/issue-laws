@@ -1,0 +1,16 @@
+sharksforarms-deku-603	u5k_e1_f0	not evaluable	not evaluable	not evaluable	checks 2	line 0 round_trip:"to_bytes","from_bytes"
+
+PARENT build exit 101
+E src/bin/u5k_e1_f0.rs:18:70  E0308  mismatched types
+E src/bin/u5k_e1_f0.rs:18:192  E0308  mismatched types
+E src/bin/u5k_e1_f0.rs:23:70  E0308  mismatched types
+E src/bin/u5k_e1_f0.rs:23:192  E0308  mismatched types
+FAIL build: 4 errors, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5k_e1_f0.rs:18:70  E0308  mismatched types
+E src/bin/u5k_e1_f0.rs:18:192  E0308  mismatched types
+E src/bin/u5k_e1_f0.rs:23:70  E0308  mismatched types
+E src/bin/u5k_e1_f0.rs:23:192  E0308  mismatched types
+FAIL build: 4 errors, 0 warnings

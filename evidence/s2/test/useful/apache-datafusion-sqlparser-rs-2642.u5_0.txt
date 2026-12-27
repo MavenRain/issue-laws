@@ -1,0 +1,18 @@
+apache-datafusion-sqlparser-rs-2642	u5_0	pass	pass	true, does not detect	checks 1	line 4 never_panics:"Parser::parse_sql"
+
+PARENT exit 0
+ready
+case: Holds
+ready
+case: Holds
+ready
+case: Holds
+
+
+FIX exit 0
+ready
+case: Holds
+ready
+case: Holds
+ready
+case: Holds

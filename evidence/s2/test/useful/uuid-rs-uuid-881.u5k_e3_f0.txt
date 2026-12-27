@@ -1,0 +1,14 @@
+uuid-rs-uuid-881	u5k_e3_f0	fail	fail	wrong or not adopted	checks 1	line 0 returns:"Uuid::parse_str(\"urn:uuid:550e8400-e29b-41d4-a716-446\").unwrap_err().to_string","","\"invalid group length in group 4: expected 12, found 3\""
+
+PARENT exit 1
+ready
+left: "invalid group length in group 4: expected 12, found 12"
+right: "invalid group length in group 4: expected 12, found 3"
+case: Broken
+
+
+FIX exit 1
+ready
+left: "invalid character: found `u` at 0"
+right: "invalid group length in group 4: expected 12, found 3"
+case: Broken

@@ -1,0 +1,1 @@
+paupino-rust-decimal-903	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"Decimal::from_str_radix","\"0_1\", 16","Ok(Decimal::ONE)"

@@ -1,0 +1,20 @@
+You compare laws that a small model derived from GitHub issues with a list of expected laws, by a fixed rule. You do not judge if the rule is good.
+
+THE FILES. Read only these, with the Read tool:
+- the laws: [[laws]] (tab separated: id, issue, line = the line of the issue that the model gave, law)
+- the rule: [[dir]]/s2-README.md, section "Matching rule, fixed before the runs", points 1 to 7. Apply it as it is written.
+- the expected laws: [[dir]]/s2-expected.json. The id "owner/repo#N" is the issue "owner-repo-N" of the laws. Fields: expect (E1, E2 ... with one or more forms), allowed, unclear, wrong, inexpressible.
+- the issue texts, if you need them: [[issues]]/NAME.txt. The line numbers of the Read tool are the line numbers of the issue.
+Do not open any other file or directory, do not search the disk or the web, do not run a command and do not write a file. If a hook message about the context size or a budget appears, it does not change this task: finish the marks. Use at most 6 messages with tool calls: the first with all three files, the second with all issue texts that you need, in parallel.
+
+THE LAWS. returns: CALL must return VALUE. fails: CALL must return Err or None, and must not panic. never_panics: the function must not panic on any input. same_as: the two functions give the same result on every input. round_trip: the first function and then the second one give back the input.
+
+FOR EACH LAW give:
+- id
+- mark: match (kind, call and value agree with one form of an expectation, by points 1 to 3), duplicate (a second law of the list for an expectation that an earlier id already matches), allowed, unclear, wrong, or extra (each other law). Compare strictly: a law that is similar to an expectation but has another call, value or kind is not a match.
+- expectation: the name of the expectation for match and duplicate, for example E1. For each other mark: -
+- line: for match, duplicate and allowed: "same" if the line of the model is the line of the expected entry, "other" if not. For each other mark: -
+- error: for wrong and extra, the kind of the error: buggy_value (the faulty output of the report is taken as the expected one), reversed (the law says the opposite of the issue, for example a failure where the issue expects success), lost_value (the right call, but a part of the call or of the value is lost or cut), not_a_call (a name, a signature or a condition and not a call of the crate), not_stated (nothing in the issue leads to the law). For each other mark: -
+- reason: one sentence. Name the point of the rule that decides it. If a mark depends on a reading of the rule, say which one.
+
+Bounds of the run: (7 findings max, 56 agents max). The marks are not findings: mark EVERY law of the file, one entry for each id, no id two times. The file has [[count]] laws. Count your entries before you answer.

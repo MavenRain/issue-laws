@@ -1,0 +1,22 @@
+Ogeon-palette-482	u5k_e1_f0	fail	fail	wrong or not adopted	checks 1	line 0 round_trip:"from_color_unclamped","into_color_unclamped"
+
+PARENT exit 1
+ready
+left: Rgb { red: NaN, green: NaN, blue: NaN, standard: PhantomData<palette::encoding::srgb::Srgb> }
+right: Rgb { red: 1.0, green: 1.0, blue: 0.99999994, standard: PhantomData<palette::encoding::srgb::Srgb> }
+case: Broken
+ready
+left: Rgb { red: 1.0, green: 1.0, blue: 0.9999999, standard: PhantomData<palette::encoding::srgb::Srgb> }
+right: Rgb { red: 1.0, green: 1.0, blue: 0.9999999, standard: PhantomData<palette::encoding::srgb::Srgb> }
+case: Holds
+
+
+FIX exit 1
+ready
+left: Rgb { red: 1.0, green: 1.0, blue: 1.0, standard: PhantomData<palette::encoding::srgb::Srgb> }
+right: Rgb { red: 1.0, green: 1.0, blue: 0.99999994, standard: PhantomData<palette::encoding::srgb::Srgb> }
+case: Broken
+ready
+left: Rgb { red: 1.0, green: 1.0, blue: 0.9999999, standard: PhantomData<palette::encoding::srgb::Srgb> }
+right: Rgb { red: 1.0, green: 1.0, blue: 0.9999999, standard: PhantomData<palette::encoding::srgb::Srgb> }
+case: Holds

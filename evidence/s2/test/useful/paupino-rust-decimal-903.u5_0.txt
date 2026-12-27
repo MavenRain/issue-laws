@@ -1,0 +1,14 @@
+paupino-rust-decimal-903	u5_0	fail	pass	useful	checks 1	line 8 returns:"Decimal::from_str_radix","\"0_1\", 16","Ok(Decimal::ONE)"
+
+PARENT exit 1
+ready
+left: Err(InvalidLeadingChar)
+right: Ok(1)
+case: Broken
+
+
+FIX exit 0
+ready
+left: Ok(1)
+right: Ok(1)
+case: Holds

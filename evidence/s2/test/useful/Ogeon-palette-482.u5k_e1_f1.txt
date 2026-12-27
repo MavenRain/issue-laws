@@ -1,0 +1,10 @@
+Ogeon-palette-482	u5k_e1_f1	not evaluable	not evaluable	not evaluable	checks 1	line 0 returns:"Hsl::from_color_unclamped(Srgb::new(1.0, 1.0, 0.99999994_f32)).into_color_unclamped","","Srgb::new(1.0, 1.0, 0.99999994_f32)"
+
+PARENT build exit 101
+E src/bin/u5k_e1_f1.rs:11:169  E0283  type annotations needed
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5k_e1_f1.rs:11:169  E0283  type annotations needed
+FAIL build: 1 error, 0 warnings

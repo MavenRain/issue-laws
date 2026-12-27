@@ -1,0 +1,1 @@
+no	yes	petgraph-petgraph-974	u5_0	fail	pass	useful	checks 1	line 1 returns:"pg::generate::Generator::<Undirected>::all(3, false).count","","8"

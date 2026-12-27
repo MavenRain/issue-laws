@@ -1,0 +1,3 @@
+yes	yes	servo-rust-url-1155	u5_0	pass	pass	true, does not detect	checks 1	line 10 never_panics:"url::Url::parse"
+yes	yes	servo-rust-url-1155	u5_1	not evaluable	not evaluable	not evaluable	checks 1	line 10 round_trip:"url::Url::parse","url::Url::parse"
+no	yes	servo-rust-url-1155	u5_2	not evaluable	not evaluable	not evaluable	checks 1	line 10 returns:"url::Url::parse","\"htup://a:b@c:2\\\\9/\"","Ok(\"htup://a:b@c:2/\\\\9/\")"

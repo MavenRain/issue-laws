@@ -1,0 +1,43 @@
+-- Input checks shared by S5 scoring and reporting.
+def LawId : Type 0 := Text
+def LawIds : Type 0 := List LawId
+def lawIds : LawIds -> LawIds := fun (ids : LawIds) => ids
+def every : List Bool -> Bool := fun (xs : List Bool) => fold boolAnd true xs
+def exactlyOnce : LawIds -> LawId -> Bool := fun (ids : LawIds) (i : LawId) => intEq (natToInt (listLen (filter (textEq i) ids))) 1
+def sameIds : LawIds -> LawIds -> Bool := fun (wanted got : LawIds) => boolAnd (intEq (natToInt (listLen wanted)) (natToInt (listLen got))) (every (map (fun (i : LawId) => boolAnd (exactlyOnce wanted i) (exactlyOnce got i)) wanted))
+def testIds : LawIds := lawIds ["L99", "L100"]
+def lawAnswerSet : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (sameIds testIds (lawIds ["L100", "L99"])) (pair (sameIds testIds (lawIds ["L99,L100"])) (pair (sameIds testIds (lawIds ["L99", "L99"])) (pair (sameIds testIds (lawIds ["L99", "L100", "L101"])) (sameIds testIds (lawIds ["L99", "L101"])))))) (pair true (pair false (pair false (pair false false)))) := refl
+def Sample : Type 0 := Text
+def Samples : Type 0 := List Sample
+def samples : Samples -> Samples := fun (xs : Samples) => xs
+def fields : List Text -> List Text := fun (xs : List Text) => xs
+def digits : List Text := fields ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+def noCount : Option Int := none
+def unsigned : Text -> Option Int := fun (s : Text) => boolIf (textEq (fold (fun (d rest : Text) => textReplace d "" rest) s digits) "") (textToInt s) noCount
+def validCounts : Int -> Int -> Bool := fun (k n : Int) => boolAnd (intLt 0 n) (boolAnd (intLe 0 k) (intLe k n))
+def countsIn : List Text -> Bool := fun (xs : List Text) => boolAnd (intEq (natToInt (listLen xs)) 2) (option false (fun (k : Int) => option false (validCounts k) (bind (listGet xs 1) unsigned)) (bind (listGet xs 0) unsigned))
+def validSample : Sample -> Bool := fun (t : Sample) => countsIn (textSplit "/" t)
+def lawWilsonInputs : Path Samples (filter validSample (samples ["0/1", "1/1", "7/35", "35/35", "36/35", "-1/2", "0/0", "1/-2", "1.5/2", "0/1.5", "1/2/3", "1/", "/1", "1", "", "nan/4", "1/2e3", " 1/2", "1/2 "])) (samples ["0/1", "1/1", "7/35", "35/35"]) := refl
+
+-- A hit must point at an existing expectation for this issue. Other marks use a dash.
+def Vote : Type 0 := Text
+def Votes : Type 0 := List Vote
+def votes : Votes -> Votes := fun (vs : Votes) => vs
+def decisions : List Bool -> List Bool := fun (bs : List Bool) => bs
+def column : Nat -> List Text -> Text := fun (i : Nat) (xs : List Text) => option "" (fun (s : Text) => s) (listGet xs i)
+def inSet : List Text -> Text -> Bool := fun (xs : List Text) (s : Text) => fold (fun (x : Text) (yes : Bool) => boolOr (textEq s x) yes) false xs
+def filled : Text -> Bool := fun (t : Text) => boolNot (textEq (textTrim t) "")
+def sixFields : List Text -> Bool := fun (xs : List Text) => every (decisions [intEq (natToInt (listLen xs)) 6, filled (column 0 xs), filled (column 5 xs)])
+def hasCitation : Text -> Text -> Bool := fun (line quote : Text) => option false (fun (n : Int) => boolIf (intEq n 0) (textEq quote "") (boolAnd (intLt 0 n) (filled quote))) (unsigned line)
+def labelReason : Text -> Text -> Bool := fun (label why : Text) => boolIf (textEq label "not_implied") (inSet (fields ["contradicted", "not_stated"]) why) (boolAnd (inSet (fields ["implied", "unclear"]) label) (textEq why "none"))
+def validLabelFields : List Text -> Bool := fun (xs : List Text) => every (decisions [sixFields xs, labelReason (column 1 xs) (column 2 xs), hasCitation (column 3 xs) (column 4 xs)])
+def validLabel : Text -> Bool := fun (r : Text) => validLabelFields (textSplit "\t" r)
+def ExpectationCount : Type 0 := Nat
+def knownExpectation : ExpectationCount -> Text -> Bool := fun (count : ExpectationCount) (e : Text) => option false (fun (n : Int) => every (decisions [textEq e "E{intToText n}", intLt 0 n, intLe n (natToInt count)])) (textToInt (textReplace "E" "" e))
+def namesExpectation : Text -> Bool := fun (m : Text) => boolOr (textEq m "match") (textEq m "duplicate")
+def consistentVote : ExpectationCount -> Text -> Text -> Text -> Text -> Bool := fun (n : ExpectationCount) (mark e line err : Text) => every (decisions [inSet (fields ["match", "duplicate", "allowed", "unclear", "wrong", "extra"]) mark, boolIf (namesExpectation mark) (knownExpectation n e) (textEq e "-"), boolIf (boolOr (namesExpectation mark) (textEq mark "allowed")) (inSet (fields ["same", "other"]) line) (textEq line "-"), boolIf (inSet (fields ["wrong", "extra"]) mark) (inSet (fields ["buggy_value", "reversed", "lost_value", "not_a_call", "not_stated"]) err) (textEq err "-")])
+def validVoteFields : ExpectationCount -> List Text -> Bool := fun (n : ExpectationCount) (xs : List Text) => boolAnd (sixFields xs) (consistentVote n (column 1 xs) (column 2 xs) (column 3 xs) (column 4 xs))
+def validVote : ExpectationCount -> Vote -> Bool := fun (n : ExpectationCount) (r : Vote) => validVoteFields n (textSplit "\t" r)
+def voteExamples : Votes := votes ["L01\tmatch\tE1\tsame\t-\tx", "L02\tduplicate\tE2\tother\t-\tx", "L03\tallowed\t-\tother\t-\tx", "L04\textra\t-\t-\tnot_stated\tx", "L05\tunclear\t-\t-\t-\tx", "L06\twrong\t-\t-\treversed\tx", "L07\tmatch\tE0\tsame\t-\tx", "L08\tmatch\tE3\tsame\t-\tx", "L09\tmatch\t-\tsame\t-\tx", "L10\tduplicate\tE02\tother\t-\tx", "L11\textra\tE1\t-\tlost_value\tx", "L12\tallowed\t-\t-\t-\tx", "L13\textra\t-\t-\t-\tx", "L14\tmatch\tE2\tother\t-\t", "L15\tmatch\tE1\tsame\t-\tx\ty", "L16\tmissing\t-\t-\t-\tx", "\tmatch\tE1\tsame\t-\tx"]
+def lawVoteFields : Path (List Bool) (map (validVote 2) voteExamples) (decisions [true, true, true, true, true, true, false, false, false, false, false, false, false, false, false, false, false]) := refl
+def lawNoExpectations : Path (List Bool) (map (validVote 0) (votes ["L01\tmatch\tE1\tother\t-\tx", "L02\textra\t-\t-\tnot_stated\tx"])) (decisions [false, true]) := refl

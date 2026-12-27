@@ -1,0 +1,35 @@
+id	issue	lines_a2	lines_a	law
+L01	Hexagon-croner-rust-72	15	15	fails: Cron::from_str("0 0 * mon *") must return Err or None, and must not panic
+L02	BurntSushi-jiff-797	1	1	round_trip: Time::wrapping_add and then Time::wrapping_add must give back the input
+L03	mitsuhiko-minijinja-1040	15		returns: env.render_str(template, context!(x => 1)) must return 1
+L04	servo-html5ever-763	17	17	fails: parse_document(RcDom::default(), Default::default()).one(html) must return Err or None, and must not panic
+L05	petgraph-petgraph-974	1		returns: pg::generate::Generator::<Undirected>::all(3, false).count() must return 8
+L06	kivikakk-comrak-972	1	1	fails: markdown_to_html("---\n---\n# H\n", &options) must return Err or None, and must not panic
+L07	uuid-rs-uuid-881	30	30	fails: Uuid::parse_str("{550e8400-e29b-41d4-a716-4466554400}").unwrap_err() must return Err or None, and must not panic
+L08	RoaringBitmap-roaring-rs-390	8	8	same_as: insert and from_sorted_iter must give the same result on every input
+L09	RoaringBitmap-roaring-rs-390	7	7	same_as: try_push and insert must give the same result on every input
+L10	Ogeon-palette-482	3	3	fails: Hsl::from_color_unclamped(rgb).into_color_unclamped() must return Err or None, and must not panic
+L11	hyperium-http-785	17	17	fails: to_raw_capacity(n: usize) must return Err or None, and must not panic
+L12	RoaringBitmap-roaring-rs-359	13	13	fails: remove_biggest(5) must return Err or None, and must not panic
+L13	servo-rust-url-1155	10		returns: url::Url::parse("htup://a:b@c:2\\9/") must return Ok("htup://a:b@c:2/\\9/")
+L14	petgraph-petgraph-975	1	1	returns: dsatur_coloring(&graph) must return 0
+L15	apache-datafusion-sqlparser-rs-2642	4	4	never_panics: Parser::parse_sql must not panic on any input
+L16	Ogeon-palette-482	1	1	round_trip: Srgb::new and then Hsl::from_color_unclamped must give back the input
+L17	paupino-rust-decimal-903	8	8	returns: Decimal::from_str_radix("0_1", 16) must return Ok(Decimal::ONE)
+L18	Hexagon-croner-rust-72	16	16	fails: Cron::from_str("0 0 * * jan") must return Err or None, and must not panic
+L19	Hexagon-croner-rust-72	17	17	fails: Cron::from_str("mon * * * *") must return Err or None, and must not panic
+L20	sharksforarms-deku-603	21		returns: Header::from_bytes((&data[..], 0)) must return Header::from_bytes((&data[..], 0)).unwrap()
+L21	uuid-rs-uuid-881	28	28	fails: Uuid::parse_str("{550e8400-e29b-41d4-a716-446655440000abc}").unwrap_err() must return Err or None, and must not panic
+L22	servo-rust-url-1155	10	10	never_panics: url::Url::parse must not panic on any input
+L23	BurntSushi-jiff-526	3	3	never_panics: std::time::Duration::try_from must not panic on any input
+L24	statrs-dev-statrs-463	1	1	returns: NegativeBinomial::pmf(0) must return 1.0
+L25	servo-rust-url-1155	10	10	round_trip: url::Url::parse and then url::Url::parse must give back the input
+L26	mitsuhiko-minijinja-992	25		returns: minijinja::Environment::new().compile_expression("}} x") must return None
+L27	uuid-rs-uuid-881	25	25	fails: Uuid::parse_str("urn:uuid:550e8400-e29b-41d4-a716-446655440000abc").unwrap_err() must return Err or None, and must not panic
+L28	uuid-rs-uuid-881	29	29	fails: Uuid::parse_str("{550e8400-e29b-41d4-a716-44665544}").unwrap_err() must return Err or None, and must not panic
+L29	uuid-rs-uuid-881	26	26	fails: Uuid::parse_str("urn:uuid:550e8400-e29b-41d4-a716-44665544").unwrap_err() must return Err or None, and must not panic
+L30	RoaringBitmap-roaring-rs-390	7	7	same_as: try_push and from_sorted_iter must give the same result on every input
+L31	apache-datafusion-sqlparser-rs-2642	4	4	round_trip: Parser::parse_sql and then Parser::parse_sql must give back the input
+L32	BurntSushi-jiff-526	3	3	fails: std::time::Duration::try_from(jiff::SignedDuration::new(0, -1)) must return Err or None, and must not panic
+L33	apache-datafusion-sqlparser-rs-2642	1		returns: self.consume_token(&Token::LBracket) must return true
+L34	sharksforarms-deku-603	20	20	returns: reference.to_bytes() must return reference.to_bytes().unwrap()

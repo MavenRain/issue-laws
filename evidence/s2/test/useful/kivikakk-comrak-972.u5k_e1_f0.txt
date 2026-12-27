@@ -1,0 +1,38 @@
+kivikakk-comrak-972	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"markdown_to_html","\"---\\n---\\n# H\\n\", &options","\"<h1>H</h1>\\n\""
+
+PARENT exit 1
+ready
+left: "<hr />\n<hr />\n<h1>H</h1>\n"
+right: "<h1>H</h1>\n"
+case: Broken
+ready
+left: "<hr />\n<hr />\n<h1>H</h1>\n"
+right: "<h1>H</h1>\n"
+case: Broken
+ready
+left: "<hr />\n<hr />\n<h1>H</h1>\n"
+right: "<h1>H</h1>\n"
+case: Broken
+ready
+left: "<hr />\n<hr />\n<h1>H</h1>\n"
+right: "<h1>H</h1>\n"
+case: Broken
+
+
+FIX exit 0
+ready
+left: "<h1>H</h1>\n"
+right: "<h1>H</h1>\n"
+case: Holds
+ready
+left: "<h1>H</h1>\n"
+right: "<h1>H</h1>\n"
+case: Holds
+ready
+left: "<h1>H</h1>\n"
+right: "<h1>H</h1>\n"
+case: Holds
+ready
+left: "<h1>H</h1>\n"
+right: "<h1>H</h1>\n"
+case: Holds

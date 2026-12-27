@@ -1,0 +1,10 @@
+uuid-rs-uuid-881	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 25 fails:"Uuid::parse_str(\"urn:uuid:550e8400-e29b-41d4-a716-446655440000abc\").unwrap_err",""
+
+PARENT build exit 101
+E src/bin/u5_0.rs:10:37  E0277  the trait bound `uuid::Error: Failing` is not satisfied
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_0.rs:10:37  E0277  the trait bound `uuid::Error: Failing` is not satisfied
+FAIL build: 1 error, 0 warnings

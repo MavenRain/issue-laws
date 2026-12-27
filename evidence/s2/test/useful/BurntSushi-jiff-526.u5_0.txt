@@ -1,0 +1,15 @@
+BurntSushi-jiff-526	u5_0	fail	pass	useful	checks 1	line 3 fails:"std::time::Duration::try_from","jiff::SignedDuration::new(0, -1)"
+
+PARENT exit 1
+ready
+case: Broken
+
+thread 'main' (163253474) panicked at /Users/oobi/Documents/issue-laws-work/crates/BurntSushi-jiff-526/parent/src/signed_duration.rs:2519:54:
+called `Result::unwrap()` on an `Err` value: TryFromIntError(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+FIX exit 0
+ready
+fails: IsErr
+case: Holds

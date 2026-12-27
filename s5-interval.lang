@@ -1,0 +1,10 @@
+-- issue-laws S5: the Wilson 95 percent interval for each argument K/N, in percent. The formula is in jq, because Errand has no fractions.
+import "issue-laws.lang" (isZero)
+import "s2-select.lang" (command, ended, failed, onInt, utf8)
+import "s3-fetch.lang" (withLong)
+import "s4-laws.lang" (told)
+import "s5-score-rules.lang" (every, validSample)
+
+def wilson : Text := "def r: . * 1000 | round / 10; 1.959964 as $z | $ARGS.positional[] | . as $t | split(\"/\") | map(tonumber) as [$k, $n] | ($k / $n) as $p | (1 + $z * $z / $n) as $d | (($p + $z * $z / (2 * $n)) / $d) as $m | ($z * (($p * (1 - $p) / $n + $z * $z / (4 * $n * $n)) | sqrt) / $d) as $h | \"\\($t): \\($p | r) percent, interval \\($m - $h | r) to \\($m + $h | r)\""
+def intervals : List Text -> Script ExitCode := fun (args : List Text) => boolIf (boolAnd (boolNot (isZero (listLen args))) (every (map validSample args))) (withLong (listAppend (command ["/usr/bin/jq", "-nr", wilson, "--args"]) args) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (told out (ended (exitCodeOf 0))) (failed "STOP: jq: {err}"))) (failed "usage: main K/N ... (integer counts, 0 <= K <= N and N > 0)")
+def main : Entry := entryOf 1000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => intervals (map utf8 args))) onInt

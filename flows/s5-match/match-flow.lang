@@ -1,0 +1,11 @@
+-- The marks by the matching rule: one agent for each entry of args.sets, all with the same rule. Launch 1: two agents with all laws. Launch 2: one agent with the laws that have two different verdicts.
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tMark : Ty := closed (tObj [need "id" tText, need "mark" (tEnum ["match", "duplicate", "allowed", "unclear", "wrong", "extra"]), need "expectation" tText, need "line" (tEnum ["same", "other", "-"]), need "error" (tEnum ["buggy_value", "reversed", "lost_value", "not_a_call", "not_stated", "-"]), need "reason" tText])
+def tMarks : Ty := closed (tObj [need "laws" (tList tMark)])
+def tSet : Ty := tObj [need "name" tText, need "laws" tText, need "dir" tText, need "issues" tText, need "count" tInt]
+
+def flow : Flow := agentCap 2 (workflow "s5-match" "Marks the laws of the test issues against the expected laws" [title "Match" "one agent for each set"] (tObj [need "sets" (tList tSet)]) [fanOut "sets" "x i" 2 (v "args.sets") [ask "got" [label (say "match:[[x.name]]"), phase "Match", crew "wf-verifier" "opus" "xhigh", schema tMarks] (file "match.txt" [own "x.laws", own "x.dir", own "x.issues", own "x.count"]), done (obj [put "name" (v "x.name"), put "got" (v "got")])], done (obj [own "sets"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-match/match-flow.lang" flow) onInt

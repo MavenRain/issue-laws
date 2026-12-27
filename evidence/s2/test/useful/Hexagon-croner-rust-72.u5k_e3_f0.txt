@@ -1,0 +1,24 @@
+Hexagon-croner-rust-72	u5k_e3_f0	fail	pass	useful	checks 1	line 0 fails:"Cron::from_str","\"mon * * * *\""
+
+PARENT exit 1
+ready
+fails: IsValue
+case: Broken
+ready
+fails: IsValue
+case: Broken
+ready
+fails: IsValue
+case: Broken
+
+
+FIX exit 0
+ready
+fails: IsErr
+case: Holds
+ready
+fails: IsErr
+case: Holds
+ready
+fails: IsErr
+case: Holds

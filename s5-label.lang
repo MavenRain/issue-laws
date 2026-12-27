@@ -1,0 +1,83 @@
+-- issue-laws S5: the blind sheets for the precision labels. No model run, and no expected law is read.
+-- Entry: sheets PACKET. PACKET is a new directory outside the project. It gets sheet-1.txt, sheet-2.txt (the same laws in the opposite order) and issues/NAME.txt.
+-- The key (which filter kept a law, and the line that the model gave) goes to evidence/s2/test/labels/KEY.tsv. A labeler must not see it.
+import "issue-laws.lang" (Claim, Body, LineNo, claims, claimFails, claimNeverPanics, bodyKey, readable, texts, noTexts, isZero)
+import "s2-select.lang" (ended, failed, onInt, save, makeDir)
+import "s3-fetch.lang" (work)
+import "s4-laws.lang" (told)
+import "s4-a3-lists.lang" (issueFile)
+import "s4-a3-blocks.lang" (reading)
+import "s4-a3-rules.lang" (IssueName, FilePath, Folder)
+import "s4-ab-claims.lang" (readClaims, fieldAt)
+import "s5-count.lang" (withTestNames)
+import "s5-run-rules.lang" (testRoot)
+import "s5-run.lang" (Act, absent)
+
+-- 1. One row for each different law of one issue, with the lines that each filter kept it with. The line is not a part of the law.
+def LineList : Type 0 := List LineNo
+def lineList : LineList -> LineList := fun (xs : LineList) => xs
+def noLines : LineList := nil
+def Bodies : Type 0 := List Body
+def noBodies : Bodies := nil
+def KeptLines : Type 0 := Prod LineList LineList
+def LawRow : Type 0 := Prod Body KeptLines
+def LawRows : Type 0 := List LawRow
+def noRows : LawRows := nil
+def lawRow : Body -> LineList -> LineList -> LawRow := fun (b : Body) (byA2 byA : LineList) => pair b (pair byA2 byA)
+def lawRows : LawRows -> LawRows := fun (rs : LawRows) => rs
+def sameLaw : Body -> Body -> Bool := fun (x y : Body) => textEq (bodyKey x) (bodyKey y)
+def linesWith : List Claim -> Body -> LineList := fun (cs : List Claim) (b : Body) => map (fun (c : Claim) => first c) (filter (fun (c : Claim) => sameLaw (second c) b) cs)
+def distinctBodies : List Claim -> Bodies := fun (cs : List Claim) => fold (fun (c : Claim) (later : Bodies) => cons (second c) (filter (fun (b : Body) => boolNot (sameLaw b (second c))) later)) noBodies cs
+def rowsFrom : List Claim -> List Claim -> LawRows := fun (byA2 byA : List Claim) => map (fun (b : Body) => lawRow b (linesWith byA2 b) (linesWith byA b)) (distinctBodies (listAppend byA2 byA))
+def failsF : Body := second (claimFails 1 (pair "f" "x"))
+def calmF : Body := second (claimNeverPanics 1 "f")
+def calmG : Body := second (claimNeverPanics 1 "g")
+def lawRowsFrom : Path LawRows (rowsFrom (claims [claimFails 3 (pair "f" "x"), claimNeverPanics 5 "f", claimFails 7 (pair "f" "x")]) (claims [claimNeverPanics 5 "f", claimNeverPanics 9 "g"])) (lawRows [lawRow failsF (lineList [3, 7]) noLines, lawRow calmF (lineList [5]) (lineList [5]), lawRow calmG noLines (lineList [9])]) := refl
+
+-- 2. What a labeler sees: the id, the issue and the law. A line break in a law is shown as one sign, so that a row stays on one line.
+def LawId : Type 0 := Text
+def LawText : Type 0 := Text
+def SheetText : Type 0 := Text
+def flat : Text -> LawText := fun (t : Text) => textJoin "⏎" (textSplit "\n" (textJoin " " (textSplit "\t" t)))
+def shownPart : LawId -> IssueName -> LawText -> SheetText := fun (i : LawId) (n : IssueName) (t : LawText) => "{i}\nissue: {n}\nlaw: {t}\n"
+def sheetPart : LawId -> IssueName -> LawRow -> SheetText := fun (i : LawId) (n : IssueName) (r : LawRow) => shownPart i n (flat (readable (first r)))
+def lawSheetHidesTheFilter : Path (List SheetText) (texts [sheetPart "L01" "a-b-1" (lawRow calmF (lineList [5]) noLines), sheetPart "L01" "a-b-1" (lawRow calmF noLines (lineList [9]))]) (texts ["L01\nissue: a-b-1\nlaw: never_panics: f must not panic on any input\n", "L01\nissue: a-b-1\nlaw: never_panics: f must not panic on any input\n"]) := refl
+
+-- 3. The rows of the key: hash, issue, lines of A2, lines of the filter of arm A, law. The sort by hash is the shuffle. The id replaces the hash.
+def KeyRow : Type 0 := Text
+def KeyRows : Type 0 := List KeyRow
+def shownLines : LineList -> Text := fun (xs : LineList) => textJoin "," (map intToText xs)
+def hashOf : IssueName -> LawText -> Text := fun (n : IssueName) (t : LawText) => hexEncode (sha256ToBytes (sha256 (textToBytes "{n} {t}")))
+def keyRow : IssueName -> LawRow -> KeyRow := fun (n : IssueName) (r : LawRow) => "{n}\t{shownLines (first (second r))}\t{shownLines (second (second r))}\t{flat (readable (first r))}"
+def hashedRow : IssueName -> LawRow -> KeyRow := fun (n : IssueName) (r : LawRow) => "{hashOf n (flat (readable (first r)))}\t{keyRow n r}"
+def idOf : Int -> LawId := fun (i : Int) => "L{boolIf (intLt i 10) "0" ""}{intToText i}"
+def cell : Nat -> KeyRow -> Text := fun (i : Nat) (r : KeyRow) => fieldAt (textSplit "\t" r) i
+def withoutHash : KeyRow -> KeyRow := fun (r : KeyRow) => "{cell 1 r}\t{cell 2 r}\t{cell 3 r}\t{cell 4 r}"
+def numbered : KeyRows -> KeyRows := fun (rs : KeyRows) => fold (fun (r : KeyRow) (rest : Int -> KeyRows) (i : Int) => cons "{idOf i}\t{withoutHash r}" (rest (intAdd i 1))) (fun (_ : Int) => noTexts) rs 1
+def lawNumbered : Path KeyRows (numbered (texts ["ff\ta-b-1\t3,7\t\tf", "ee\tc-d-2\t\t5\tg"])) (texts ["L01\ta-b-1\t3,7\t\tf", "L02\tc-d-2\t\t5\tg"]) := refl
+def partOf : KeyRow -> SheetText := fun (r : KeyRow) => shownPart (cell 0 r) (cell 1 r) (cell 4 r)
+def opposite : KeyRows -> KeyRows := fun (rs : KeyRows) => fold (fun (r : KeyRow) (k : KeyRows -> KeyRows) (acc : KeyRows) => k (cons r acc)) (fun (acc : KeyRows) => acc) rs noTexts
+def lawOpposite : Path KeyRows (opposite (texts ["a", "b", "c"])) (texts ["c", "b", "a"]) := refl
+def keptIn : Nat -> KeyRows -> Nat := fun (column : Nat) (rs : KeyRows) => listLen (filter (fun (r : KeyRow) => boolNot (textEq (cell column r) "")) rs)
+def lawKeptIn : Path (Prod Nat Nat) (pair (keptIn 2 (texts ["L01\ta\t3,7\t\tf", "L02\tb\t4\t5\tg"])) (keptIn 3 (texts ["L01\ta\t3,7\t\tf", "L02\tb\t4\t5\tg"]))) (pair 2 1) := refl
+
+-- 4. The files.
+def labelDir : Folder := "{work}/evidence/s2/test/labels"
+def RowsStep : Type 0 := KeyRows -> Act
+def gathered : List IssueName -> RowsStep -> Act := fun (ns : List IssueName) (k : RowsStep) => fold (fun (n : IssueName) (rest : RowsStep) (rows : KeyRows) => reading "{testRoot work}/{n}/a2.claims" (fun (x : Text) => reading "{testRoot work}/{n}/a.claims" (fun (y : Text) => rest (listAppend rows (map (hashedRow n) (rowsFrom (readClaims x) (readClaims y))))))) k ns noTexts
+def fullLines : Text -> KeyRows := fun (t : Text) => filter (fun (l : Text) => boolNot (textEq l "")) (textLines t)
+def copied : Folder -> List IssueName -> Act -> Act := fun (d : Folder) (ns : List IssueName) (next : Act) => fold (fun (n : IssueName) (rest : Act) => reading (issueFile n) (fun (t : Text) => save "{d}/issues/{n}.txt" t rest)) next ns
+def sheetOf : KeyRows -> SheetText := fun (rs : KeyRows) => textJoin "\n" (map partOf rs)
+def keyText : KeyRows -> Text := fun (rs : KeyRows) => "id\tissue\tlines_a2\tlines_a\tlaw\n{textJoin "\n" rs}\n"
+def shownCount : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def summary : KeyRows -> Text := fun (rs : KeyRows) => "laws on the sheet: {shownCount (listLen rs)}, kept by A2: {shownCount (keptIn 2 rs)}, kept by the filter of arm A: {shownCount (keptIn 3 rs)}"
+def written : Folder -> List IssueName -> RowsStep := fun (d : Folder) (ns : List IssueName) (rs : KeyRows) => save "{labelDir}/KEY.tsv" (keyText rs) (save "{d}/sheet-1.txt" (sheetOf rs) (save "{d}/sheet-2.txt" (sheetOf (opposite rs)) (copied d ns (told (summary rs) (ended (exitCodeOf 0))))))
+-- Keep the complete key in memory. No packet path can expose a scratch file.
+def insertHashed : KeyRow -> KeyRows -> KeyRows := fun (r : KeyRow) (rs : KeyRows) => listAppend (filter (fun (x : KeyRow) => textLt x r) rs) (cons r (filter (fun (x : KeyRow) => boolNot (textLt x r)) rs))
+def shuffleRows : KeyRows -> KeyRows := fun (rs : KeyRows) => numbered (fold insertHashed noTexts rs)
+def sheetsIn : Folder -> List IssueName -> Act := fun (d : Folder) (ns : List IssueName) => absent d (absent labelDir (gathered ns (fun (rows : KeyRows) => makeDir "{d}/issues" (makeDir labelDir (written d ns (shuffleRows rows))))))
+def sheets : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: sheets PACKET") (fun (b : Bytes) => option (failed "bad path") (fun (d : Text) => withTestNames (sheetsIn d)) (bytesToText b)) (listGet args 0))) onInt
+
+-- Distinct filter evidence must disappear in the actual serialized sheet.
+def lawKeyIsBlind : Path SheetText (sheetOf (texts ["L01\ta\t1,2\t\tf", "L02\tb\t\t9\tg"])) "L01\nissue: a\nlaw: f\n\nL02\nissue: b\nlaw: g\n" := refl
+def lawShuffleOrder : Path KeyRows (shuffleRows (texts ["ff\ta\t7\t\tf", "00\tb\t\t3\tg"])) (texts ["L01\tb\t\t3\tg", "L02\ta\t7\t\tf"]) := refl

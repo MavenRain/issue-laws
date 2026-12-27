@@ -1,0 +1,95 @@
+-- issue-laws S5: the labels of the agents, their differences and the final label. The rules are in evidence/s2/test/LABEL-RULES.md.
+-- Entry collect RUNFILE PACKET: saves AGENT-1.tsv and AGENT-2.tsv from the file of the workflow run, and writes PACKET/sheet-3.txt with the laws that have two different labels.
+-- Entry final [RUNFILE]: adds AGENT-3.tsv from the second run (no argument if there was no difference), then writes FINAL.tsv and LABELS.sha256.
+import "issue-laws.lang" (texts, noTexts, isZero)
+import "s2-select.lang" (command, ended, failed, onInt)
+import "s3-fetch.lang" (work, withLong)
+import "s4-laws.lang" (told)
+import "s4-a3-blocks.lang" (reading)
+import "s4-a3-rules.lang" (FilePath, Folder)
+import "s5-run.lang" (Act)
+import "s5-label.lang" (KeyRow, KeyRows, RowsStep, LawId, cell, sheetOf, fullLines, labelDir, shownCount)
+import "s5-score-rules.lang" (sameIds, every, validLabel)
+
+-- 1. The label and the rule for the final label.
+def Mark : Type 0 := Sum Unit (Sum Unit Unit)
+def implied : Mark := inl unit
+def notImplied : Mark := inr (inl unit)
+def unclear : Mark := inr (inr unit)
+def noMark : Option Mark := none
+def Marks : Type 0 := List Mark
+def marks : Marks -> Marks := fun (ms : Marks) => ms
+def markText : Mark -> Text := fun (m : Mark) => either (fun (_ : Unit) => "implied") (fun (r : Sum Unit Unit) => either (fun (_ : Unit) => "not_implied") (fun (_ : Unit) => "unclear") r) m
+def readMark : Text -> Option Mark := fun (t : Text) => boolIf (textEq t "implied") (some implied) (boolIf (textEq t "not_implied") (some notImplied) (boolIf (textEq t "unclear") (some unclear) noMark))
+def markOr : Text -> Mark := fun (t : Text) => option unclear (fun (m : Mark) => m) (readMark t)
+def sameMark : Mark -> Mark -> Bool := fun (x y : Mark) => textEq (markText x) (markText y)
+def finalMark : Mark -> Mark -> Mark -> Mark := fun (a b c : Mark) => boolIf (boolOr (sameMark a b) (sameMark a c)) a (boolIf (sameMark b c) b unclear)
+def lawFinalMark : Path Marks (marks [finalMark implied implied notImplied, finalMark implied notImplied notImplied, finalMark implied notImplied implied, finalMark implied notImplied unclear, finalMark notImplied implied unclear, finalMark unclear notImplied notImplied]) (marks [implied, notImplied, implied, unclear, unclear, notImplied]) := refl
+
+-- 2. The rows of one agent: id, label, why, line, quote, reason. They are found by the id.
+def rowWith : KeyRows -> LawId -> KeyRow := fun (rs : KeyRows) (i : LawId) => option "" (fun (r : KeyRow) => r) (listGet (filter (fun (r : KeyRow) => textEq (cell 0 r) i) rs) 0)
+def labelIn : KeyRows -> LawId -> Text := fun (rs : KeyRows) (i : LawId) => cell 1 (rowWith rs i)
+def idsOf : KeyRows -> Text := fun (rs : KeyRows) => textJoin "," (map (cell 0) rs)
+def allMarked : KeyRows -> Bool := fun (rs : KeyRows) => every (map validLabel rs)
+def isComplete : KeyRows -> KeyRows -> Bool := fun (wanted rs : KeyRows) => boolAnd (sameIds (map (cell 0) wanted) (map (cell 0) rs)) (allMarked rs)
+def differing : KeyRows -> KeyRows -> KeyRows -> KeyRows := fun (key a b : KeyRows) => filter (fun (r : KeyRow) => boolNot (textEq (labelIn a (cell 0 r)) (labelIn b (cell 0 r)))) key
+def lawDiffering : Path KeyRows (differing (texts ["L01\ta", "L02\tb", "L03\tc"]) (texts ["L01\timplied", "L02\timplied", "L03\tunclear"]) (texts ["L01\timplied", "L02\tunclear", "L03\tunclear"])) (texts ["L02\tb"]) := refl
+def finalIn : KeyRows -> KeyRows -> KeyRows -> LawId -> Text := fun (a b c : KeyRows) (i : LawId) => boolIf (textEq (labelIn a i) (labelIn b i)) (labelIn a i) (markText (finalMark (markOr (labelIn a i)) (markOr (labelIn b i)) (markOr (labelIn c i))))
+def lawFinalIn : Path KeyRows (map (finalIn (texts ["L01\timplied", "L02\timplied"]) (texts ["L01\timplied", "L02\tunclear"]) (texts ["L02\tunclear"])) (texts ["L01", "L02"])) (texts ["implied", "unclear"]) := refl
+
+-- 3. The final table and the counts for each filter. The quote and the reason come from the first agent that gave the final label.
+def reasonRow : KeyRows -> KeyRows -> KeyRows -> LawId -> KeyRow := fun (a b c : KeyRows) (i : LawId) => option (rowWith a i) (fun (r : KeyRow) => r) (listGet (filter (fun (r : KeyRow) => textEq (cell 1 r) (finalIn a b c i)) (texts [rowWith a i, rowWith b i, rowWith c i])) 0)
+def joined : KeyRow -> Text -> KeyRow -> Text -> KeyRow := fun (k : KeyRow) (fin : Text) (why : KeyRow) (three : Text) => "{cell 0 k}\t{cell 1 k}\t{cell 2 k}\t{cell 3 k}\t{fin}\t{three}\t{cell 2 why}\t{cell 3 why}\t{cell 4 k}\t{cell 4 why}\t{cell 5 why}"
+def finalRow : KeyRows -> KeyRows -> KeyRows -> KeyRow -> KeyRow := fun (a b c : KeyRows) (k : KeyRow) => joined k (finalIn a b c (cell 0 k)) (reasonRow a b c (cell 0 k)) "{labelIn a (cell 0 k)}\t{labelIn b (cell 0 k)}\t{labelIn c (cell 0 k)}"
+def countOf : Mark -> (LawId -> Text) -> KeyRows -> Text := fun (m : Mark) (label : LawId -> Text) (key : KeyRows) => shownCount (listLen (filter (fun (r : KeyRow) => textEq (label (cell 0 r)) (markText m)) key))
+def keptRows : Nat -> KeyRows -> KeyRows := fun (column : Nat) (key : KeyRows) => filter (fun (r : KeyRow) => boolNot (textEq (cell column r) "")) key
+def countLine : Text -> (LawId -> Text) -> KeyRows -> Text := fun (name : Text) (label : LawId -> Text) (key : KeyRows) => "{name}: implied {countOf implied label key}, not implied {countOf notImplied label key}, unclear {countOf unclear label key}"
+def bothFilters : Text -> (LawId -> Text) -> KeyRows -> Text := fun (name : Text) (label : LawId -> Text) (key : KeyRows) => "{countLine "{name}, filter A2" label (keptRows 2 key)}\n{countLine "{name}, filter of arm A" label (keptRows 3 key)}"
+def lawCountLine : Path Text (bothFilters "x" (labelIn (texts ["L01\timplied", "L02\tunclear"])) (texts ["L01\ta\t3\t\tf", "L02\tb\t4\t5\tg"])) "x, filter A2: implied 1, not implied 0, unclear 1\nx, filter of arm A: implied 0, not implied 0, unclear 1" := refl
+
+-- 4. The files.
+def withRows : FilePath -> RowsStep -> Act := fun (p : FilePath) (k : RowsStep) => reading p (fun (t : Text) => k (fullLines t))
+def withKey : RowsStep -> Act := fun (k : RowsStep) => reading "{labelDir}/KEY.tsv" (fun (t : Text) => k (filter (fun (r : KeyRow) => boolNot (textEq (cell 0 r) "id")) (fullLines t)))
+def setQuery : Text -> Text := fun (i : Text) => ".result.sets[{i}].got.labels | sort_by(.id)[] | [.id, .label, .why, (.line | tostring), .quote, .reason] | @tsv"
+-- Retrying may complete partial results. Existing evidence is immutable.
+def SavedOutput : Type 0 := Sum Unit (Sum Unit Unit)
+def newOutput : SavedOutput := inl unit
+def sameOutput : SavedOutput := inr (inl unit)
+def conflict : SavedOutput := inr (inr unit)
+def noOutput : Option Text := none
+def publication : Option Text -> Text -> SavedOutput := fun (prior : Option Text) (t : Text) => option newOutput (fun (old : Text) => boolIf (textEq old t) sameOutput conflict) prior
+def labelInputs : Bool -> KeyRows := fun (third : Bool) => listAppend (texts ["AGENT-1.tsv", "AGENT-2.tsv"]) (listAppend (boolIf third (texts ["AGENT-3.tsv"]) noTexts) (texts ["FINAL.tsv", "KEY.tsv", "../LABEL-RULES.md"]))
+def present : FilePath -> (Bool -> Act) -> Act := fun (p : FilePath) (k : Bool -> Act) => withLong (command ["/bin/test", "-e", p]) (fun (code : Nat) (_ err : Text) => boolIf (intLe (natToInt code) 1) (k (isZero code)) (failed "STOP: cannot inspect {p}: {err}"))
+def priorOutput : FilePath -> (Option Text -> Act) -> Act := fun (p : FilePath) (k : Option Text -> Act) => present p (fun (exists : Bool) => boolIf exists (reading p (fun (t : Text) => k (some t))) (k noOutput))
+def createOutput : FilePath -> Text -> Act -> Act := fun (p t : Text) (next : Act) => option (failed "bad path") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsReplace fp (textToBytes t)) (fun (r : Result FsErr Unit) => resultCase FsErr Unit Act (fun (_ : FsErr) => failed "cannot publish {p}") (fun (_ : Unit) => next) r)) (fsPath (textToBytes p))
+def publishOnce : FilePath -> Text -> Act -> Act := fun (p t : Text) (next : Act) => priorOutput p (fun (prior : Option Text) => either (fun (_ : Unit) => createOutput p t next) (fun (r : Sum Unit Unit) => either (fun (_ : Unit) => next) (fun (_ : Unit) => failed "STOP: different evidence already exists at {p}") r) (publication prior t))
+def publishRows : FilePath -> KeyRows -> Act -> Act := fun (p : FilePath) (rs : KeyRows) (next : Act) => publishOnce p (boolIf (isZero (listLen rs)) "" "{textJoin "\n" rs}\n") next
+
+-- Use the same explicit manifest for publishing and verifying the blind labels.
+def labelHashes : Bool -> (Text -> Act) -> Act := fun (third : Bool) (k : Text -> Act) => fold (fun (name : Text) (rest : Text -> Act) (buf : Text) => reading "{labelDir}/{name}" (fun (t : Text) => rest "{buf}{hexEncode (sha256ToBytes (sha256 (textToBytes t)))}  {name}\n")) k (labelInputs third) ""
+def sealedLabels : Act -> Act := fun (next : Act) => reading "{labelDir}/LABELS.sha256" (fun (saved : Text) => present "{labelDir}/AGENT-3.tsv" (fun (third : Bool) => labelHashes third (fun (actual : Text) => boolIf (textEq saved actual) next (failed "STOP: blind label hashes differ"))))
+
+def readAnswers : FilePath -> Text -> (KeyRows -> Bool) -> RowsStep -> Act := fun (run : FilePath) (query : Text) (valid : KeyRows -> Bool) (k : RowsStep) => withLong (command ["/usr/bin/jq", "-r", query, run]) (fun (code : Nat) (out err : Text) => boolIf (boolAnd (isZero code) (valid (fullLines out))) (k (fullLines out)) (failed "STOP: incomplete or invalid answers in {run}: {err}"))
+def labelSet : FilePath -> Text -> KeyRows -> RowsStep -> Act := fun (run : FilePath) (i : Text) (wanted : KeyRows) => readAnswers run (setQuery i) (isComplete wanted)
+def writeSets : Folder -> KeyRows -> KeyRows -> KeyRows -> Act := fun (d : Folder) (key a b : KeyRows) => publishRows "{labelDir}/AGENT-1.tsv" a (publishRows "{labelDir}/AGENT-2.tsv" b (publishOnce "{d}/sheet-3.txt" (sheetOf (differing key a b)) (told "laws: {shownCount (listLen key)}, different labels: {shownCount (listLen (differing key a b))}: {idsOf (differing key a b)}" (ended (exitCodeOf 0)))))
+def collected : FilePath -> Folder -> Act := fun (run : FilePath) (d : Folder) => withKey (fun (key : KeyRows) => labelSet run "0" key (fun (a : KeyRows) => labelSet run "1" key (writeSets d key a)))
+def tableHead : Text := "id\tissue\tlines_a2\tlines_a\tfinal\tagent1\tagent2\tagent3\twhy\tline\tlaw\tquote\treason"
+def hashedAll : Bool -> Act := fun (third : Bool) => labelHashes third (fun (out : Text) => publishOnce "{labelDir}/LABELS.sha256" out (told out (ended (exitCodeOf 0))))
+def concluded : KeyRows -> KeyRows -> KeyRows -> KeyRows -> Act := fun (key a b c : KeyRows) => publishOnce "{labelDir}/FINAL.tsv" "{tableHead}\n{textJoin "\n" (map (finalRow a b c) key)}\n" (told "{bothFilters "agent 1" (labelIn a) key}\n{bothFilters "agent 2" (labelIn b) key}\n{bothFilters "final" (finalIn a b c) key}" (hashedAll (boolNot (isZero (listLen c)))))
+def withThird : Option Text -> KeyRows -> RowsStep -> Act := fun (run : Option Text) (wanted : KeyRows) (k : RowsStep) => option (boolIf (isZero (listLen wanted)) (k noTexts) (failed "STOP: there are differences, give the file of the second run")) (fun (p : Text) => boolIf (isZero (listLen wanted)) (failed "STOP: no third label needed") (labelSet p "0" wanted (fun (c : KeyRows) => publishRows "{labelDir}/AGENT-3.tsv" c (k c)))) run
+def finishSets : Option Text -> KeyRows -> KeyRows -> KeyRows -> Act := fun (run : Option Text) (key a b : KeyRows) => boolIf (boolAnd (isComplete key a) (isComplete key b)) (withThird run (differing key a b) (concluded key a b)) (failed "STOP: invalid saved labels")
+def finished : Option Text -> Act := fun (run : Option Text) => withKey (fun (key : KeyRows) => withRows "{labelDir}/AGENT-1.tsv" (fun (a : KeyRows) => withRows "{labelDir}/AGENT-2.tsv" (finishSets run key a)))
+def argText : List Bytes -> Nat -> Option Text := fun (args : List Bytes) (i : Nat) => bind (listGet args i) bytesToText
+def collect : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: collect RUNFILE PACKET") (fun (run : Text) => option (failed "usage: collect RUNFILE PACKET") (collected run) (argText args 1)) (argText args 0))) onInt
+def final : Entry := entryOf 1000000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => finished (argText args 0))) onInt
+
+def lawRetry : Path (Prod SavedOutput (Prod SavedOutput SavedOutput)) (pair (publication noOutput "x") (pair (publication (some "x") "x") (publication (some "y") "x"))) (pair newOutput (pair sameOutput conflict)) := refl
+def lawManifestInputs : Path (Prod KeyRows KeyRows) (pair (labelInputs false) (labelInputs true)) (pair (texts ["AGENT-1.tsv", "AGENT-2.tsv", "FINAL.tsv", "KEY.tsv", "../LABEL-RULES.md"]) (texts ["AGENT-1.tsv", "AGENT-2.tsv", "AGENT-3.tsv", "FINAL.tsv", "KEY.tsv", "../LABEL-RULES.md"])) := refl
+
+def truths : List Bool -> List Bool := fun (bs : List Bool) => bs
+def lawLabelSupport : Path (List Bool) (map (fun (r : KeyRow) => allMarked (texts [r])) (texts ["L01\timplied\tnone\t1\ttext\tyes", "L01\tnot_implied\tnot_stated\t0\t\tnothing", "L01\tunclear\tnone\t0\t\tequivocal", "L01\timplied\tcontradicted\t1\ttext\tno", "L01\tnot_implied\tnone\t0\t\tno", "L01\timplied\tnone\t0\ttext\tyes", "L01\timplied\tnone\t1\t\tyes", "L01\tunclear\tnone\t-1\ttext\twhy", "L01\timplied\tnone\t3\ttext\t ", "L01\timplied"])) (truths [true, true, true, false, false, false, false, false, false, false]) := refl
+
+-- A comma in one answer must never stand for two ids. Raters may answer in a different order.
+def twoKeys : KeyRows := texts ["L99\ta", "L100\tb"]
+def twoAnswers : KeyRows := texts ["L100\timplied\tnone\t1\ttext\tok", "L99\tnot_implied\tnot_stated\t0\t\tabsent"]
+def lawCompleteIds : Path (Prod Bool (Prod Bool Bool)) (pair (isComplete twoKeys twoAnswers) (pair (isComplete twoKeys (texts ["L99,L100\timplied\tnone\t1\ttext\tok"])) (isComplete twoKeys (texts ["L99\timplied\tnone\t1\ttext\tok", "L99\timplied\tnone\t1\ttext\tok"])))) (pair true (pair false false)) := refl

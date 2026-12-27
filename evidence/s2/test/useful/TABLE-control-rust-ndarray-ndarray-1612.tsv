@@ -1,0 +1,2 @@
+rust-ndarray-ndarray-1612	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"Array2::from_elem((10, 10), 1.0f32).is_all_nan","","false"
+rust-ndarray-ndarray-1612	u5k_e2_f0	fail	pass	useful	checks 1	line 0 returns:"Array2::from_elem((10, 10), f32::NAN).is_all_nan","","true"

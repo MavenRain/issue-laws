@@ -1,0 +1,11 @@
+-- The blind labels: one agent for each sheet. Launch 1: the two full sheets. Launch 2: one sheet with the laws that have two different labels.
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tLabel : Ty := closed (tObj [need "id" tText, need "label" (tEnum ["implied", "not_implied", "unclear"]), need "why" (tEnum ["contradicted", "not_stated", "none"]), need "line" tInt, need "quote" tText, need "reason" tText])
+def tLabels : Ty := closed (tObj [need "labels" (tList tLabel)])
+def tSheet : Ty := tObj [need "name" tText, need "sheet" tText, need "issues" tText, need "count" tInt]
+
+def flow : Flow := agentCap 2 (workflow "s5-label" "Labels the laws of the test issues, blind, one agent for each sheet" [title "Label" "one agent for each sheet"] (tObj [need "sheets" (tList tSheet)]) [fanOut "sets" "x i" 2 (v "args.sheets") [ask "got" [label (say "label:[[x.name]]"), phase "Label", crew "wf-verifier" "opus" "xhigh", schema tLabels] (file "label.txt" [own "x.sheet", own "x.issues", own "x.count"]), done (obj [put "name" (v "x.name"), put "got" (v "got")])], done (obj [own "sets"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-label/label-flow.lang" flow) onInt

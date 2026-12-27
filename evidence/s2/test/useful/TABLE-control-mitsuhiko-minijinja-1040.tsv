@@ -1,0 +1,1 @@
+mitsuhiko-minijinja-1040	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"env.render_str(template, context!(x => 1)).unwrap","","\"1\""

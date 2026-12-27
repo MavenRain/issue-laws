@@ -1,0 +1,34 @@
+L01	implied	none	35	all three reject `0 0 * mon *` and `0 0 * * jan`	The issue expects an InvalidPattern error for this pattern, as in the other implementations.
+L02	not_implied	not_stated	3	adding and subtracting the same span recovers the original time	The round trip of the issue is wrapping_add and then wrapping_sub, and nothing in the text says that two additions give back the input.
+L03	implied	none	23	I expected MiniJinja to print `1`, with the outer `x` unchanged after the block	The issue expects the rendered output of exactly this call to be 1; I read the 1 of the law as that output in the notation of the issue.
+L04	not_implied	contradicted	27	Parsing succeeds and the meta-charset step yields no encoding	The issue expects the parse of this document to succeed, so a failure result is contradicted.
+L05	implied	none	17	with 3 nodes and no self-loops there should be 3 possible edges and therefore 8 graphs	The issue states that this call must count 8 graphs and asserts it in the regression test.
+L06	not_implied	contradicted	47	<h1>H</h1>	The issue expects the call to return the HTML heading without the rules, not to fail.
+L07	implied	none	45	invalid group length in group 4: expected 12, found 10	The expected output for this invalid braced input is a parse error, so parse_str must return Err; I read the trailing unwrap_err as only the extraction of that error.
+L08	not_implied	not_stated	0		The issue compares only timings and does not say that insert and from_sorted_iter give the same result on every input.
+L09	not_implied	not_stated	0		The issue asks only for faster paths and does not say that try_push and insert give the same result on every input.
+L10	not_implied	contradicted	33	An in-gamut sRGB colour should come back as itself.	The issue expects the conversion back to return the original colour, not to fail.
+L11	not_implied	not_stated	16	fn to_raw_capacity(n: usize) -> usize {	The text of the call is a function signature and not a call, and the issue asks for an error from try_reserve, not from this helper for every n.
+L12	not_implied	contradicted	20	After removing the 3 smallest values from `{0, 1, 2, 4}` the result should be `{4}`	The issue expects the removal to succeed and leave the correct remaining values, with the same problem for remove_biggest, so a failure result is not what it asks for.
+L13	not_implied	contradicted	19	So this should be `Err(InvalidPort)`.	The law states the faulty output that the issue reports, while the issue expects Err(InvalidPort).
+L14	not_implied	contradicted	22	let (coloring, nb_colors) = dsatur_coloring(&graph);	The issue shows that the call returns a pair of coloring and count, so the corrected result is an empty map with 0 and not the bare value 0.
+L15	not_implied	not_stated	0		The issue reports a wrong parse result and says nothing about panics of parse_sql.
+L16	not_implied	not_stated	16	let back: Srgb = hsl.into_color_unclamped();	The round trip of the issue goes from Srgb to Hsl and back with into_color_unclamped, while the law stops at the Hsl value, which is not the input.
+L17	implied	none	8	assert_eq!(Decimal::from_str_radix("0_1", 16), Ok(Decimal::ONE));	The law is the assertion that the issue gives as the expected behaviour.
+L18	implied	none	35	all three reject `0 0 * mon *` and `0 0 * * jan`	The issue expects an InvalidPattern error for this pattern, as in the other implementations.
+L19	implied	none	35	An `InvalidPattern` error, as in the other implementations.	This is one of the three reproduced patterns, with a weekday name in the minute field, and the issue expects an InvalidPattern error for them.
+L20	implied	none	21	let (_, actual) = Header::from_bytes((&data[..], 0)).unwrap();	The expected round trip needs this call to return Ok, so the law holds, but apart from the unwrap it is a tautology that does not express the fault.
+L21	implied	none	43	invalid group length in group 4: expected 12, found 15	The expected output for this invalid braced input is a parse error, so parse_str must return Err; I read the trailing unwrap_err as only the extraction of that error.
+L22	not_implied	not_stated	0		The issue reports a wrongly accepted URL and does not mention panics.
+L23	implied	none	3	hits the `unwrap()` and panics instead of returning `Err`	The issue gives the full condition for the panic (zero seconds and negative nanoseconds) and expects Err there, so the corrected conversion has no panicking input left.
+L24	not_implied	contradicted	19	r = 1, p = 0.999: pmf(0) = 0.9990000000000004, cdf(0) = 0.999	The issue expects 1 only for p = 1, but the law omits the distribution and that condition, and the issue accepts pmf(0) near 0.999 for p = 0.999.
+L25	not_implied	not_stated	0		The issue is about rejecting an invalid port and states no round trip of Url::parse with itself.
+L26	not_implied	contradicted	38	A syntax error such as `unexpected end of variable block`, as for `}}` alone and for the template form.	The issue expects a syntax error, which its table shows as `Err`, and not the value None.
+L27	implied	none	40	invalid group length in group 4: expected 12, found 15	The expected output for this invalid URN input is a parse error, so parse_str must return Err; I read the trailing unwrap_err as only the extraction of that error.
+L28	implied	none	44	invalid group length in group 4: expected 12, found 8	The expected output for this invalid braced input is a parse error, so parse_str must return Err; I read the trailing unwrap_err as only the extraction of that error.
+L29	implied	none	41	invalid group length in group 4: expected 12, found 8	The expected output for this invalid URN input is a parse error, so parse_str must return Err; I read the trailing unwrap_err as only the extraction of that error.
+L30	not_implied	not_stated	0		The issue compares only the speed of the insertion paths and says nothing about equal results on every input.
+L31	not_implied	not_stated	0		The issue states no round trip, and parse_sql applied to its own output is not a meaningful composition.
+L32	implied	none	3	hits the `unwrap()` and panics instead of returning `Err`	The issue gives exactly this call as its example of an input that must return Err and not panic.
+L33	not_implied	not_stated	44	the array-suffix loop (`while self.consume_token(&Token::LBracket)`) still runs at the inner level	This is an internal loop condition on `self`, not a standalone call of the crate, and the issue never says that it must be true.
+L34	implied	none	19	let data = reference.to_bytes().unwrap();	The issue unwraps this call and accepts its bytes, so the corrected crate must return that Ok value; apart from the unwrap, the law is a tautology and says nothing about the fault.

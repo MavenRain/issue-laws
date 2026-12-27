@@ -1,0 +1,4 @@
+apache-datafusion-sqlparser-rs-2642	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"Parser::parse_sql(&GenericDialect {}, \"SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])\").unwrap()[0].to_string","","\"SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])\""
+apache-datafusion-sqlparser-rs-2642	u5k_e1_f1	not evaluable	not evaluable	not evaluable	checks 0	line 0 round_trip:"parse_sql","to_string"
+apache-datafusion-sqlparser-rs-2642	u5k_e2_f0	fail	pass	useful	checks 1	line 0 returns:"Parser::parse_sql(&GenericDialect {}, \"SELECT CAST(NULL AS ARRAY<ARRAY<INT>>[])\").unwrap()[0].to_string","","\"SELECT CAST(NULL AS ARRAY<ARRAY<INT>>[])\""
+apache-datafusion-sqlparser-rs-2642	u5k_e2_f1	not evaluable	not evaluable	not evaluable	checks 0	line 0 round_trip:"parse_sql","to_string"

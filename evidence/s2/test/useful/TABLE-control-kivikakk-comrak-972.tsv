@@ -1,0 +1,3 @@
+kivikakk-comrak-972	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"markdown_to_html","\"---\\n---\\n# H\\n\", &options","\"<h1>H</h1>\\n\""
+kivikakk-comrak-972	u5k_e1_f1	not evaluable	not evaluable	not evaluable	checks 0	line 0 same_as:"markdown_to_html(\"---\\n---\\n# H\\n\", &options)","markdown_to_html(\"---\\ntitle: T\\n---\\n# H\\n\", &options)"
+kivikakk-comrak-972	u5k_e2_f0	fail	pass	useful	checks 1	line 0 returns:"markdown_to_html","\"---\\r\\n---\\r\\n# H\\r\\n\", &options","\"<h1>H</h1>\\n\""

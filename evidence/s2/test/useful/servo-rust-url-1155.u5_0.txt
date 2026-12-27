@@ -1,0 +1,10 @@
+servo-rust-url-1155	u5_0	pass	pass	true, does not detect	checks 1	line 10 never_panics:"url::Url::parse"
+
+PARENT exit 0
+ready
+case: Holds
+
+
+FIX exit 0
+ready
+case: Holds

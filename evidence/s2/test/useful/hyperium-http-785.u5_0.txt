@@ -1,0 +1,10 @@
+hyperium-http-785	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 17 fails:"to_raw_capacity","n: usize"
+
+PARENT build exit 101
+E src/bin/u5_0.rs:10:39  -  invalid `struct` delimiters or `fn` call arguments
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_0.rs:10:39  -  invalid `struct` delimiters or `fn` call arguments
+FAIL build: 1 error, 0 warnings

@@ -1,0 +1,30 @@
+apache-datafusion-sqlparser-rs-2642	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"Parser::parse_sql(&GenericDialect {}, \"SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])\").unwrap()[0].to_string","","\"SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])\""
+
+PARENT exit 1
+ready
+left: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>[]>)"
+right: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+case: Broken
+ready
+left: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>[]>)"
+right: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+case: Broken
+ready
+left: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>[]>)"
+right: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+case: Broken
+
+
+FIX exit 0
+ready
+left: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+right: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+case: Holds
+ready
+left: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+right: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+case: Holds
+ready
+left: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+right: "SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])"
+case: Holds

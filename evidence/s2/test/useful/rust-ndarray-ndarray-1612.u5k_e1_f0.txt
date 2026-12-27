@@ -1,0 +1,22 @@
+rust-ndarray-ndarray-1612	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"Array2::from_elem((10, 10), 1.0f32).is_all_nan","","false"
+
+PARENT exit 1
+ready
+left: true
+right: false
+case: Broken
+ready
+left: true
+right: false
+case: Broken
+
+
+FIX exit 0
+ready
+left: false
+right: false
+case: Holds
+ready
+left: false
+right: false
+case: Holds

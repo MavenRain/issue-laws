@@ -1,11 +1,24 @@
 # issue-laws
 
-This repository records development experiments on laws generated from Rust issues. A law counts as useful when it fails on the parent revision and passes on the fix.
+This repository records experiments on laws generated from Rust issues: development runs, and one test on 24 new issues. A law counts as useful when it fails on the parent revision and passes on the fix.
 
 - [A2](evidence/s2/arm-a2/MARKS.md) replayed six saved outputs with a revised contradiction filter. Two of its three additional laws were useful. The filter was designed after inspecting these cases.
 - [A3](evidence/s2/arm-a3/MARKS.md) changed candidate extraction. Six of [13 laws](evidence/s2/arm-a3/useful/USEFUL.md) were useful.
 - [Arm B](evidence/s2/arm-b/MARKS.md) ranked candidates. It completed five issues and produced the same laws as A3 on those issues. Four of [ten laws](evidence/s2/arm-b/useful/USEFUL.md) were useful. WKT never ran in B and is excluded from this comparison.
 - [Arm D](evidence/s2/arm-d/COMPARE.md) added [three worked examples](evidence/s2/arm-d/compare/table.md) to each A3 prompt. Both filters kept the same eight laws, [five of which were useful](evidence/s2/arm-d/useful/USEFUL.md). Arm D [found five of twelve expected laws](evidence/s2/arm-d/MARKS.md). A3 found four with the original filter and six with A2. Each arm ran once per development issue.
+
+## Test result
+
+A3 ran once on each of 24 issues held out from development. A2 was the primary filter. Both filters used the same model outputs. The ranges below are descriptive 95% Wilson intervals.
+
+| Measure | A2 | Original filter (arm A) |
+|---|---|---|
+| Laws the issue implies (blind labels) | 15 of 34 (28.9 to 60.5%) | 12 of 28 (26.5 to 60.9%) |
+| Expected laws found | 7 of 35 (10.0 to 35.9%) | 5 of 35 (6.3 to 29.4%) |
+| Useful laws across 18 issues | 7 of 29 (12.2 to 42.1%) | 6 of 24 (12.0 to 44.9%) |
+| Correct abstentions on issues without a checkable law | 3 of 4 | 3 of 4 |
+
+A2 kept all 28 laws from the original filter and added six. One additional law detected a fix. The usefulness denominators include 19 unevaluable laws for A2 and 15 for the original filter. Two agents of the same model provided the labels. The [report](evidence/s2/test/REPORT.md) explains the limits of blinding, how the laws cluster by issue, and how alternative readings affect precision.
 
 ## Arm E diagnostics
 

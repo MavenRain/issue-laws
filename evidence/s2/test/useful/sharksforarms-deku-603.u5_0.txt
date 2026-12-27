@@ -1,0 +1,10 @@
+sharksforarms-deku-603	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 20 returns:"reference.to_bytes","","reference.to_bytes().unwrap()"
+
+PARENT build exit 101
+E src/bin/u5_0.rs:18:133  E0308  mismatched types
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_0.rs:18:133  E0308  mismatched types
+FAIL build: 1 error, 0 warnings

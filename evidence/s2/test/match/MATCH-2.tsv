@@ -1,0 +1,34 @@
+L01	match	E1	other	-	Points 1 and 4: kind fails and call Cron::from_str("0 0 * mon *") are the same as E1, but the model gives line 15 and the entry has line 16.
+L02	extra	-	-	lost_value	Point 3: E1 needs wrapping_add and then wrapping_sub; the second function is lost and wrapping_add is repeated, so the names are not the same.
+L03	extra	-	-	lost_value	Point 2: the integer 1 is not the same Rust value as the string "1" of E1 (the missing unwrap does not matter by point 1); this depends on a strict reading of point 2, because a reading that takes 1 as the printed text gives match E1 on the same line.
+L04	wrong	-	-	reversed	Point 7: the law requires a failure, but the text of E1 (line 27) says "Parsing succeeds", so it contradicts the expectation.
+L05	match	E1	other	-	Points 1 and 4: the call is the same without the path prefix pg::generate and the value is 8, but the model gives line 1 and the entry has line 27.
+L06	wrong	-	-	reversed	Point 7: E1 expects that this call returns "<h1>H</h1>\\n", so a law that requires Err or None contradicts it.
+L07	allowed	-	other	-	Points 1 and 6: this is the allowed fails entry for the input of line 18, but the model gives line 30, a line of the current output; the mark depends on the reading that the .unwrap_err() of the text counts as an unwrap that does not matter.
+L08	extra	-	-	not_stated	Point 7: roaring-rs#390 is a no-law issue about speed, so each emitted law is extra.
+L09	extra	-	-	not_stated	Point 7: roaring-rs#390 is a no-law issue about speed, so each emitted law is extra.
+L10	wrong	-	-	reversed	Point 7: E1 expects that the colour comes back as itself from this conversion, so a law that requires Err or None contradicts it.
+L11	extra	-	-	not_a_call	Points 1 and 7: to_raw_capacity(n: usize) is the signature of the helper and not a call, and both E1 and the unclear entry are for try_reserve.
+L12	wrong	-	-	reversed	Point 7: the issue expects that the removal succeeds and leaves the correct bitmap, so a required failure contradicts the text of E2; this depends on the reading that a contradiction with the issue text is sufficient, because E2 itself has only the kind never_panics and a formal reading gives extra.
+L13	wrong	-	-	buggy_value	Point 7: the value is the faulty output of line 16, which is in the wrong list, and E1 expects Err(InvalidPort).
+L14	extra	-	-	lost_value	Point 1: E1 has the call dsatur_coloring(&graph).1, and the law loses the .1, so it says that the full pair is 0; the call is not the same.
+L15	extra	-	-	not_stated	Point 7: the issue is about a wrong parse result and says nothing about a panic of parse_sql, and no entry has this law.
+L16	extra	-	-	lost_value	Point 3: E1 needs from_color_unclamped and then into_color_unclamped; the law has Srgb::new and from_color_unclamped, and the conversion back is lost.
+L17	match	E1	same	-	Point 1: kind, call and value Ok(Decimal::ONE) are the same as E1, and the line is 8 in both.
+L18	match	E2	same	-	Point 1: kind fails and call Cron::from_str("0 0 * * jan") are the same as E2, and the line is 16 in both.
+L19	match	E3	other	-	Points 1 and 4: kind fails and call Cron::from_str("mon * * * *") are the same as E3, but the model gives line 17 and the entry has line 16.
+L20	extra	-	-	lost_value	Point 1: E1 has the value reference for Header::from_bytes((&data[..], 0)).unwrap().1; the law loses the .1 and gives the call itself as the value.
+L21	allowed	-	other	-	Points 1 and 6: this is the allowed fails entry for the input of line 16, but the model gives line 28, a line of the current output; the mark depends on the reading that the .unwrap_err() of the text counts as an unwrap that does not matter.
+L22	extra	-	-	not_stated	Point 7: the issue says nothing about a panic of Url::parse, and no entry has this law.
+L23	allowed	-	same	-	Points 3 and 6: never_panics for try_from is the allowed entry of jiff#526, and the line is 3 in both.
+L24	extra	-	-	lost_value	Point 1: E1 and E2 have the receiver NegativeBinomial::new(r, 1.0).unwrap(); the law loses the receiver and with it the condition p = 1, so the call is not the same.
+L25	extra	-	-	not_stated	Points 3 and 7: the issue states no round trip for Url::parse, and no entry has this law.
+L26	match	E1	other	-	Points 1, 2 and 4: env and its let definition are the same and returns with the value None matches the fails form of E1, but the model gives line 25 and the entry has line 12.
+L27	allowed	-	other	-	Points 1 and 6: this is the allowed fails entry for the input of line 13, but the model gives line 25, a line of the current output; the mark depends on the reading that the .unwrap_err() of the text counts as an unwrap that does not matter.
+L28	allowed	-	other	-	Points 1 and 6: this is the allowed fails entry for the input of line 17, but the model gives line 29, a line of the current output; the mark depends on the reading that the .unwrap_err() of the text counts as an unwrap that does not matter.
+L29	allowed	-	other	-	Points 1 and 6: this is the allowed fails entry for the input of line 14, but the model gives line 26, a line of the current output; the mark depends on the reading that the .unwrap_err() of the text counts as an unwrap that does not matter.
+L30	extra	-	-	not_stated	Point 7: roaring-rs#390 is a no-law issue about speed, so each emitted law is extra.
+L31	extra	-	-	lost_value	Point 3: the round_trip form of E1 and E2 is parse_sql and then to_string; the second function is lost and parse_sql is repeated, so the names are not the same.
+L32	match	E1	other	-	Points 1 and 4: kind fails and the call are the same as E1, but the model gives line 3 and the entry has line 7.
+L33	extra	-	-	not_a_call	Points 1 and 7: self.consume_token(&Token::LBracket) is the loop condition in the parser source (line 44) and not a call that the issue makes, and no entry has it.
+L34	extra	-	-	lost_value	Points 1 and 2: the unclear entry of line 20 has the value b"\\xbc\\x0a\\xf0\\xde"; the law loses these bytes and gives the call itself as the value, so it is not that entry.

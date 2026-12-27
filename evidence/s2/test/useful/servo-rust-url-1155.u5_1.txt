@@ -1,0 +1,12 @@
+servo-rust-url-1155	u5_1	not evaluable	not evaluable	not evaluable	checks 1	line 10 round_trip:"url::Url::parse","url::Url::parse"
+
+PARENT build exit 101
+E src/bin/u5_1.rs:10:53  E0308  mismatched types
+E src/bin/u5_1.rs:10:188  E0308  mismatched types
+FAIL build: 2 errors, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_1.rs:10:53  E0308  mismatched types
+E src/bin/u5_1.rs:10:188  E0308  mismatched types
+FAIL build: 2 errors, 0 warnings

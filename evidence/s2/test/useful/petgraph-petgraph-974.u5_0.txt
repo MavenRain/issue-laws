@@ -1,0 +1,14 @@
+petgraph-petgraph-974	u5_0	fail	pass	useful	checks 1	line 1 returns:"pg::generate::Generator::<Undirected>::all(3, false).count","","8"
+
+PARENT exit 1
+ready
+left: 2
+right: 8
+case: Broken
+
+
+FIX exit 0
+ready
+left: 8
+right: 8
+case: Holds

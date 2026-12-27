@@ -1,0 +1,5 @@
+yes	yes	uuid-rs-uuid-881	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 25 fails:"Uuid::parse_str(\"urn:uuid:550e8400-e29b-41d4-a716-446655440000abc\").unwrap_err",""
+yes	yes	uuid-rs-uuid-881	u5_1	not evaluable	not evaluable	not evaluable	checks 1	line 26 fails:"Uuid::parse_str(\"urn:uuid:550e8400-e29b-41d4-a716-44665544\").unwrap_err",""
+yes	yes	uuid-rs-uuid-881	u5_2	not evaluable	not evaluable	not evaluable	checks 1	line 28 fails:"Uuid::parse_str(\"{550e8400-e29b-41d4-a716-446655440000abc}\").unwrap_err",""
+yes	yes	uuid-rs-uuid-881	u5_3	not evaluable	not evaluable	not evaluable	checks 1	line 29 fails:"Uuid::parse_str(\"{550e8400-e29b-41d4-a716-44665544}\").unwrap_err",""
+yes	yes	uuid-rs-uuid-881	u5_4	not evaluable	not evaluable	not evaluable	checks 1	line 30 fails:"Uuid::parse_str(\"{550e8400-e29b-41d4-a716-4466554400}\").unwrap_err",""

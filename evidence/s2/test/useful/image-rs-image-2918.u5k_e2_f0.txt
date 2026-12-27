@@ -1,0 +1,14 @@
+image-rs-image-2918	u5k_e2_f0	fail	pass	useful	checks 1	line 0 returns:"expanded.get_pixel","0, 0","&Rgba([0, 255, 0, 255])"
+
+PARENT exit 1
+ready
+left: Rgba([1, 1, 1, 1])
+right: Rgba([0, 255, 0, 255])
+case: Broken
+
+
+FIX exit 0
+ready
+left: Rgba([0, 255, 0, 255])
+right: Rgba([0, 255, 0, 255])
+case: Holds

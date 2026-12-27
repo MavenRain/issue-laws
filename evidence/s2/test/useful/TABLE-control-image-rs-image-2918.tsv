@@ -1,0 +1,2 @@
+image-rs-image-2918	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"expandes.get_pixel","0, 0","&Rgba([255, 255, 255, 255])"
+image-rs-image-2918	u5k_e2_f0	fail	pass	useful	checks 1	line 0 returns:"expanded.get_pixel","0, 0","&Rgba([0, 255, 0, 255])"

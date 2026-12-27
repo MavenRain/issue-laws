@@ -1,0 +1,2 @@
+yes	yes	sharksforarms-deku-603	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 20 returns:"reference.to_bytes","","reference.to_bytes().unwrap()"
+no	yes	sharksforarms-deku-603	u5_1	not evaluable	not evaluable	not evaluable	checks 1	line 21 returns:"Header::from_bytes","(&data[..], 0)","Header::from_bytes((&data[..], 0)).unwrap()"

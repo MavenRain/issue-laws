@@ -1,0 +1,16 @@
+kivikakk-comrak-972	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 1 fails:"markdown_to_html","\"---\\n---\\n# H\\n\", &options"
+
+PARENT build exit 101
+E src/bin/u5_0.rs:10:37  E0277  the trait bound `String: Failing` is not satisfied
+E src/bin/u5_0.rs:15:37  E0277  the trait bound `String: Failing` is not satisfied
+E src/bin/u5_0.rs:20:37  E0277  the trait bound `String: Failing` is not satisfied
+E src/bin/u5_0.rs:25:37  E0277  the trait bound `String: Failing` is not satisfied
+FAIL build: 4 errors, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_0.rs:10:37  E0277  the trait bound `String: Failing` is not satisfied
+E src/bin/u5_0.rs:15:37  E0277  the trait bound `String: Failing` is not satisfied
+E src/bin/u5_0.rs:20:37  E0277  the trait bound `String: Failing` is not satisfied
+E src/bin/u5_0.rs:25:37  E0277  the trait bound `String: Failing` is not satisfied
+FAIL build: 4 errors, 0 warnings

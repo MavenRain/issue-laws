@@ -1,0 +1,10 @@
+servo-rust-url-1155	u5_2	not evaluable	not evaluable	not evaluable	checks 1	line 10 returns:"url::Url::parse","\"htup://a:b@c:2\\\\9/\"","Ok(\"htup://a:b@c:2/\\\\9/\")"
+
+PARENT build exit 101
+E src/bin/u5_2.rs:10:146  E0308  mismatched types
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_2.rs:10:146  E0308  mismatched types
+FAIL build: 1 error, 0 warnings

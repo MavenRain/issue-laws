@@ -1,0 +1,10 @@
+RoaringBitmap-roaring-rs-359	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 13 fails:"remove_biggest","5"
+
+PARENT build exit 101
+E src/bin/u5_0.rs:10:39  E0425  cannot find function `remove_biggest` in this scope
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_0.rs:10:39  E0425  cannot find function `remove_biggest` in this scope
+FAIL build: 1 error, 0 warnings

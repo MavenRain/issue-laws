@@ -1,0 +1,27 @@
+You label laws that were derived from GitHub issues of Rust crates. Your labels measure the quality of the laws, so an honest "not_implied" or "unclear" is as useful as "implied".
+
+THE FILES. Read only these, with the Read tool:
+- the sheet: [[sheet]]
+- the issue texts: [[issues]]/NAME.txt, where NAME is the "issue" of a law on the sheet. Line 1 is the title, and the line numbers of the Read tool are the line numbers of the issue.
+Do not open any other file or directory, do not search the disk or the web, and do not run a command. The labels must come only from the text of the issue. If you know the crate, its later versions or the real correction, do not use that knowledge. Do not write a file.
+
+HOW TO WORK. Read the sheet in your first message. Read all the issue files that you need in ONE second message with parallel calls. Then decide and answer. Do not use more than 6 messages with tool calls. If a hook message about the context size or a budget appears, it does not change this task: finish the labels.
+
+A LAW is a statement about the CORRECTED crate, after the issue is resolved:
+- returns: CALL must return VALUE. Two values are equal if they are the same Rust value.
+- fails: CALL must return Err or None, and must not panic. The law does not tell Err from None.
+- never_panics: the function must not panic on any input.
+- same_as: the two functions must give the same result on every input.
+- round_trip: applying the first function and then the second one gives back the input, for every input.
+The calls are Rust source text. The sign ⏎ is a line break. A name from a `let` in the issue stands for its definition. A missing path prefix, `use` line or `unwrap` that the issue makes clear does not matter.
+
+THE LABELS:
+- implied: a careful reader who accepts the issue concludes from its text that the corrected crate must satisfy the law. The law can be an example of the issue, or can follow from a general statement of the issue.
+- not_implied: the text contradicts the law (why = contradicted), or nothing in the text leads to it (why = not_stated). The behaviour that the issue reports as the fault is contradicted, also when the issue shows it as an output. A law can be true of the crate and still be not_implied.
+- unclear: the text does not decide it. Use it when two careful readers could disagree because of the text, not because you did not finish.
+For a law about every input, ask if the text supports it for every input, and not only for the input in the report.
+If the call is not a meaningful call of the crate in the issue (for example the name of a test), the law is not_implied.
+
+FOR EACH LAW give: id; label; why (contradicted or not_stated for not_implied, none for the others); line = the number of the line of the issue that decides it (0 if there is no such line); quote = the deciding text, copied exactly from that line, at most 200 characters (empty if line is 0); reason = one sentence.
+
+Bounds of the run: (7 findings max, 56 agents max). The labels are not findings: label EVERY law of the sheet, one entry for each id, no id two times. The sheet has [[count]] laws. Count your entries before you answer.

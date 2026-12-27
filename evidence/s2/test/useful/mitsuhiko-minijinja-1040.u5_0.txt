@@ -1,0 +1,10 @@
+mitsuhiko-minijinja-1040	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 15 returns:"env.render_str","template, context!(x => 1)","1"
+
+PARENT build exit 101
+E src/bin/u5_0.rs:10:124  E0369  binary operation `==` cannot be applied to type `Result<std::string::String, minijinja::Error>`
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_0.rs:10:124  E0369  binary operation `==` cannot be applied to type `Result<std::string::String, minijinja::Error>`
+FAIL build: 1 error, 0 warnings

@@ -1,0 +1,3 @@
+Hexagon-croner-rust-72	u5k_e1_f0	fail	pass	useful	checks 1	line 0 fails:"Cron::from_str","\"0 0 * mon *\""
+Hexagon-croner-rust-72	u5k_e2_f0	fail	pass	useful	checks 1	line 0 fails:"Cron::from_str","\"0 0 * * jan\""
+Hexagon-croner-rust-72	u5k_e3_f0	fail	pass	useful	checks 1	line 0 fails:"Cron::from_str","\"mon * * * *\""

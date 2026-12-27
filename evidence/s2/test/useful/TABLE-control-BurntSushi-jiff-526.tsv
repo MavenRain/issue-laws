@@ -1,0 +1,1 @@
+BurntSushi-jiff-526	u5k_e1_f0	fail	pass	useful	checks 1	line 0 fails:"std::time::Duration::try_from","jiff::SignedDuration::new(0, -1)"

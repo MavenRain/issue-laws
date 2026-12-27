@@ -1,0 +1,2 @@
+yes	yes	Ogeon-palette-482	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 1 round_trip:"Srgb::new","Hsl::from_color_unclamped"
+yes	yes	Ogeon-palette-482	u5_1	not evaluable	not evaluable	not evaluable	checks 1	line 3 fails:"Hsl::from_color_unclamped(rgb).into_color_unclamped",""

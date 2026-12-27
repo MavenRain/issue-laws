@@ -1,0 +1,14 @@
+apache-datafusion-sqlparser-rs-2642	u5_2	not evaluable	not evaluable	not evaluable	checks 1	line 1 returns:"self.consume_token","&Token::LBracket","true"
+
+PARENT build exit 101
+E src/bin/u5_2.rs:12:22  E0424  expected value, found module `self`
+E src/bin/u5_2.rs:17:22  E0424  expected value, found module `self`
+E src/bin/u5_2.rs:22:22  E0424  expected value, found module `self`
+FAIL build: 3 errors, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_2.rs:12:22  E0424  expected value, found module `self`
+E src/bin/u5_2.rs:17:22  E0424  expected value, found module `self`
+E src/bin/u5_2.rs:22:22  E0424  expected value, found module `self`
+FAIL build: 3 errors, 0 warnings

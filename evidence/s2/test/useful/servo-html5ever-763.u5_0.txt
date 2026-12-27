@@ -1,0 +1,10 @@
+servo-html5ever-763	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 17 fails:"parse_document(RcDom::default(), Default::default()).one","html"
+
+PARENT build exit 101
+E src/bin/u5_0.rs:14:37  E0277  the trait bound `RcDom: Failing` is not satisfied
+FAIL build: 1 error, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_0.rs:14:37  E0277  the trait bound `RcDom: Failing` is not satisfied
+FAIL build: 1 error, 0 warnings

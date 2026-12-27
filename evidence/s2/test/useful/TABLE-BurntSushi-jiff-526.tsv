@@ -1,0 +1,2 @@
+yes	yes	BurntSushi-jiff-526	u5_0	fail	pass	useful	checks 1	line 3 fails:"std::time::Duration::try_from","jiff::SignedDuration::new(0, -1)"
+yes	yes	BurntSushi-jiff-526	u5_1	fail	pass	useful	checks 1	line 3 never_panics:"std::time::Duration::try_from"

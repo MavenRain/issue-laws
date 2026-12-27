@@ -1,0 +1,10 @@
+issues measured: 18
+filter A2 (the result): laws 29: useful 7, true but does not detect 2, wrong or not adopted 1, not evaluable 19
+filter of arm A (second number): laws 24: useful 6, true but does not detect 2, wrong or not adopted 1, not evaluable 15
+runs that count as 0 laws: 0
+statrs-dev/statrs#463: not measured: the recorded parent already has the correction: A2 keeps 1, arm A keeps 1
+mitsuhiko/minijinja#992: not measured: no usable parent and fix: A2 keeps 1, arm A keeps 0
+smol-rs/fastrand#124: not measured: no expected law, so no header: A2 keeps 0, arm A keeps 0
+georust/geo#1530: not measured: no expected law, so no header: A2 keeps 0, arm A keeps 0
+marshallpierce/rust-base64#309: not measured: no expected law, so no header: A2 keeps 0, arm A keeps 0
+RoaringBitmap/roaring-rs#390: not measured: no expected law, so no header: A2 keeps 3, arm A keeps 3

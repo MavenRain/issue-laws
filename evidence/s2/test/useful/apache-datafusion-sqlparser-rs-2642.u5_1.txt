@@ -1,0 +1,20 @@
+apache-datafusion-sqlparser-rs-2642	u5_1	not evaluable	not evaluable	not evaluable	checks 1	line 4 round_trip:"Parser::parse_sql","Parser::parse_sql"
+
+PARENT build exit 101
+E src/bin/u5_1.rs:12:75  E0308  mismatched types
+E src/bin/u5_1.rs:12:198  E0308  mismatched types
+E src/bin/u5_1.rs:17:75  E0308  mismatched types
+E src/bin/u5_1.rs:17:198  E0308  mismatched types
+E src/bin/u5_1.rs:22:75  E0308  mismatched types
+E src/bin/u5_1.rs:22:198  E0308  mismatched types
+FAIL build: 6 errors, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_1.rs:12:75  E0308  mismatched types
+E src/bin/u5_1.rs:12:198  E0308  mismatched types
+E src/bin/u5_1.rs:17:75  E0308  mismatched types
+E src/bin/u5_1.rs:17:198  E0308  mismatched types
+E src/bin/u5_1.rs:22:75  E0308  mismatched types
+E src/bin/u5_1.rs:22:198  E0308  mismatched types
+FAIL build: 6 errors, 0 warnings

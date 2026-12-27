@@ -1,0 +1,12 @@
+Ogeon-palette-482	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 1 round_trip:"Srgb::new","Hsl::from_color_unclamped"
+
+PARENT build exit 101
+E src/bin/u5_0.rs:11:234  E0308  mismatched types
+E src/bin/u5_0.rs:16:234  E0308  mismatched types
+FAIL build: 2 errors, 0 warnings
+
+
+FIX build exit 101
+E src/bin/u5_0.rs:11:234  E0308  mismatched types
+E src/bin/u5_0.rs:16:234  E0308  mismatched types
+FAIL build: 2 errors, 0 warnings
