@@ -1,0 +1,295 @@
+-- issue-laws S5: the offline tests of s5-compile.lang. Entry: main ROOT. ROOT is a new directory; it gets 19 made-up issues, each with a small made-up crate.
+-- No download. The builds run one after the other, in the child process that runs s5-compile.lang.
+import "s2-select.lang" (Command, command, onInt)
+import "s3-fetch.lang" (work, langc)
+import "s5-fetch-rules.lang" (Root, DirPath, Count, counts, hasCounts)
+import "s5-fetch.lang" (Output, Limits, small, outText, errText, codeText, Step, fine, tell, bad, both, after, withRoot)
+import "s5-cargo-fetch.lang" (tried)
+import "s5-fetch-test.lang" (TestLabel, steps, inOrder, passIf, tryRun, putText)
+
+-- 1. The header file: 19 objects as text of JSON.
+def JsonText : Type 0 := Text
+def IssueNumber : Type 0 := Int
+def RustText : Type 0 := Text
+def issueNumbers : List IssueNumber -> List IssueNumber := fun (xs : List IssueNumber) => xs
+def rustTexts : List RustText -> List RustText := fun (xs : List RustText) => xs
+def jsonTexts : List JsonText -> List JsonText := fun (xs : List JsonText) => xs
+def jsonOf : Text -> JsonText := fun (t : Text) => "\"{textReplace "\n" "\\n" (textReplace "\"" "\\\"" t)}\""
+def lawJson : Path JsonText (jsonOf "a \"b\"\nc") "\"a \\\"b\\\"\\nc\"" := refl
+def jsonList : List JsonText -> JsonText := fun (xs : List JsonText) => "[{textJoin ", " xs}]"
+def entryJson : Text -> RustText -> List RustText -> JsonText := fun (name : Text) (closure : RustText) (inputs : List RustText) => "\{\"name\": {jsonOf name}, \"closure\": {jsonOf closure}, \"inputs\": {jsonList (map jsonOf inputs)}}"
+def issueId : IssueNumber -> Text := fun (n : IssueNumber) => "own/crate#{intToText n}"
+def objectJson : IssueNumber -> Text -> RustText -> RustText -> List JsonText -> JsonText := fun (n : IssueNumber) (dep : Text) (imports binding : RustText) (functions : List JsonText) => "\{\"id\": {jsonOf (issueId n)}, \"dep\": {jsonOf dep}, \"imports\": {jsonOf imports}, \"cases\": [{jsonOf binding}], \"functions\": {jsonList functions}}"
+def madeUp : Text := "made_up = \{ path = \"../parent\" }"
+def goodImport : RustText := "use made_up::double;"
+def goodBlock : RustText := "let start = 2_u8;"
+def goodEntry : JsonText := entryJson "double" "|n: u8| double(n)" (rustTexts ["1", "start"])
+def goodObject : IssueNumber -> JsonText := fun (n : IssueNumber) => objectJson n madeUp goodImport goodBlock (jsonTexts [goodEntry])
+-- The result of `plain` has no PartialEq and no Debug. `borrow` uses a value after its move. The input of `length` moves, and same_as uses an input two times.
+def plainEntry : JsonText := entryJson "plain" "|n: u8| made_up::plain(n)" (rustTexts ["1"])
+def borrowEntry : JsonText := entryJson "borrow" "|n: u8| \{ let v = vec![n]; let w = v; v.len() + w.len() }" (rustTexts ["1"])
+def lengthEntry : JsonText := entryJson "length" "|v: Vec<u8>| v.len()" (rustTexts ["text"])
+def headerJson : JsonText := jsonList (listAppend (jsonTexts [
+  goodObject 1,
+  objectJson 2 madeUp goodImport goodBlock (jsonTexts [goodEntry, entryJson "wrong" "|n: u8| double(\"x\")" (rustTexts ["1"])]),
+  objectJson 3 madeUp goodImport goodBlock (jsonTexts [entryJson "double" "|n: u8| double(n)" (rustTexts ["1", "\"x\""])]),
+  objectJson 4 madeUp "use made_up::double;\nuse made_up::missing;" goodBlock (jsonTexts [goodEntry]),
+  objectJson 5 madeUp goodImport "let start = 2_u8; let other: u8 = \"x\";" (jsonTexts [goodEntry]),
+  goodObject 6,
+  goodObject 7,
+  objectJson 8 "made_up = \{ path = \"../nothing\" }" goodImport goodBlock (jsonTexts [goodEntry]),
+  goodObject 9,
+  objectJson 10 madeUp goodImport goodBlock (jsonTexts [entryJson "double" "|n: u8| double(n)" (rustTexts [])]),
+  objectJson 11 madeUp goodImport "let start = 2_u8;\nlet other = 3_u8;" (jsonTexts [goodEntry]),
+  objectJson 12 madeUp goodImport goodBlock (jsonTexts [goodEntry, entryJson "in_macro" "|n: u8| made_up::broken!(n)" (rustTexts ["1"])]),
+  goodObject 13,
+  objectJson 14 madeUp goodImport goodBlock (jsonTexts [goodEntry, plainEntry]),
+  objectJson 15 madeUp goodImport goodBlock (jsonTexts [goodEntry, plainEntry, borrowEntry]),
+  objectJson 16 madeUp goodImport "let start = 2_u8; let text = vec![start];" (jsonTexts [goodEntry, plainEntry, lengthEntry])]) (map goodObject (issueNumbers [17, 18, 19])))
+
+-- 2. The made-up crates. 6 fails with deny(warnings), 7 has no Cargo.lock, and the build script of 9 stops itself with signal 9.
+-- 11 has good Rust text with a line end in cases. `programOfRow` of s3-run.lang puts a line end back only in the imports, so rustc gets `@n@`.
+-- 12 has a macro with a type error, so the error line of cargocho has the path of the parent crate. The build script of 13 needs 15 s, and writes a file at its start and at its end.
+-- 14 to 16 have a function whose result has no PartialEq and no Debug. In 17 a macro stops the compiler with signal 6. 18 needs a library that the linker cannot find.
+-- The build script of 19 only says that the disk is full. 19 is the last one, because nothing is built after DISK.
+def crateNumbers : List IssueNumber := issueNumbers [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+def crateDir : Root -> IssueNumber -> DirPath := fun (r : Root) (n : IssueNumber) => "{r}/crates/own-crate-{intToText n}"
+def goodLibrary : RustText := "pub fn double(n: u8) -> u8 \{\n    n.wrapping_mul(2)\n}\n"
+def strictLibrary : RustText := "#![deny(warnings)]\npub fn double(n: u8) -> u8 \{\n    let unused = 1;\n    n.wrapping_mul(2)\n}\n"
+def killScript : RustText := "fn main() \{\n    let own = std::process::id().to_string();\n    let _ = std::process::Command::new(\"/bin/kill\").args([\"-9\", own.as_str()]).status();\n}\n"
+def macroLibrary : RustText := "{goodLibrary}#[macro_export]\nmacro_rules! broken \{\n    ($n:expr) => \{\{\n        let text: u8 = \"x\";\n        $n.wrapping_add(text)\n    }};\n}\n"
+def slowScript : RustText := "fn main() \{\n    let dir = std::path::PathBuf::from(std::env::var(\"CARGO_MANIFEST_DIR\").unwrap_or_default()).join(\"..\");\n    let _ = std::fs::write(dir.join(\"early.txt\"), \"early\");\n    std::thread::sleep(std::time::Duration::from_secs(15));\n    let _ = std::fs::write(dir.join(\"late.txt\"), \"late\");\n}\n"
+def fullScript : RustText := "fn main() \{\n    eprintln!(\"No space left on device (os error 28)\");\n    std::process::exit(1);\n}\n"
+def plainLibrary : RustText := "{goodLibrary}pub struct Plain(pub u8);\npub fn plain(n: u8) -> Plain \{\n    Plain(n)\n}\n"
+def stopLibrary : RustText := "{goodLibrary}killer::stop!();\n"
+def linkLibrary : RustText := "{goodLibrary}#[link(name = \"no_such_library\")]\nextern \"C\" \{}\n"
+def RustRow : Type 0 := Prod IssueNumber RustText
+def rustRows : List RustRow -> List RustRow := fun (xs : List RustRow) => xs
+def rowOf : List RustRow -> IssueNumber -> Option RustRow := fun (xs : List RustRow) (n : IssueNumber) => listGet (filter (fun (x : RustRow) => intEq (first x) n) xs) 0
+def libraries : List RustRow := rustRows [pair 6 strictLibrary, pair 12 macroLibrary, pair 14 plainLibrary, pair 15 plainLibrary, pair 16 plainLibrary, pair 17 stopLibrary, pair 18 linkLibrary]
+def scripts : List RustRow := rustRows [pair 9 killScript, pair 13 slowScript, pair 19 fullScript]
+def libraryOf : IssueNumber -> RustText := fun (n : IssueNumber) => option goodLibrary (fun (x : RustRow) => second x) (rowOf libraries n)
+def crateManifest : Text := "[package]\nname = \"made_up\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+def killerManifest : Text := "[package]\nname = \"killer\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nproc-macro = true\n"
+-- `stop` ends the compiler with signal 6. `wait` keeps the compiler for 15 s, and writes a file at its start and at its end.
+def killerLibrary : RustText := "use proc_macro::TokenStream;\n#[proc_macro]\npub fn stop(_: TokenStream) -> TokenStream \{\n    std::process::abort()\n}\n#[proc_macro]\npub fn wait(_: TokenStream) -> TokenStream \{\n    let dir = std::path::Path::new(env!(\"CARGO_MANIFEST_DIR\"));\n    let _ = std::fs::write(dir.join(\"early.txt\"), \"early\");\n    std::thread::sleep(std::time::Duration::from_secs(15));\n    let _ = std::fs::write(dir.join(\"late.txt\"), \"late\");\n    TokenStream::new()\n}\n"
+def parentManifest : IssueNumber -> Text := fun (n : IssueNumber) => boolIf (intEq n 17) "{crateManifest}\n[dependencies]\nkiller = \{ path = \"../killer\" }\n" crateManifest
+def withKiller : Root -> IssueNumber -> Step -> Step := fun (r : Root) (n : IssueNumber) (next : Step) => boolIf (intEq n 17) (tried small (command ["/bin/mkdir", "-p", "{crateDir r n}/killer/src"]) (putText "{crateDir r n}/killer/Cargo.toml" killerManifest (putText "{crateDir r n}/killer/src/lib.rs" killerLibrary next)) (bad "FAIL: no directory for the crate killer")) next
+def withScript : Root -> IssueNumber -> Step -> Step := fun (r : Root) (n : IssueNumber) (next : Step) => option next (fun (x : RustRow) => putText "{crateDir r n}/parent/build.rs" (second x) next) (rowOf scripts n)
+def withLock : Root -> IssueNumber -> Step -> Step := fun (r : Root) (n : IssueNumber) (next : Step) => boolIf (intEq n 7) next (putText "{crateDir r n}/harness-parent/Cargo.lock" "version = 3\n" next)
+def madeCrate : Root -> IssueNumber -> Step -> Step := fun (r : Root) (n : IssueNumber) (next : Step) => tried small (command ["/bin/mkdir", "-p", "{crateDir r n}/parent/src", "{crateDir r n}/harness-parent"]) (putText "{crateDir r n}/parent/Cargo.toml" (parentManifest n) (putText "{crateDir r n}/parent/src/lib.rs" (libraryOf n) (putText "{crateDir r n}/harness-parent/Cargo.toml" "# made up\n" (withKiller r n (withScript r n (withLock r n next)))))) (bad "FAIL: no directory for crate {intToText n}")
+
+-- 3. One run of all 19, and the line that each case must give. The line has the label and the place.
+def WantedLine : Type 0 := Prod TestLabel (List Count)
+def wantedLines : List WantedLine -> List WantedLine := fun (xs : List WantedLine) => xs
+def wantedLine : TestLabel -> Text -> WantedLine := fun (l : TestLabel) (t : Text) => pair l (counts [pair t 1])
+def allLines : List WantedLine := wantedLines [
+  wantedLine "a header that compiles" "own-crate-1: COMPILES\n",
+  wantedLine "a type error in one closure" "own-crate-2: HEADER FAULT: wrong input 1 (never_panics); wrong input 1 (same_as)\n",
+  wantedLine "a type error in the second input" "own-crate-3: HEADER FAULT: double input 2 (never_panics); double input 2 (same_as)\n",
+  wantedLine "a bad import" "own-crate-4: HEADER FAULT: imports\n",
+  wantedLine "a bad line in cases" "own-crate-5: HEADER FAULT: cases block 1\n",
+  wantedLine "a parent crate with deny(warnings)" "own-crate-6/parent/src/lib.rs\n",
+  wantedLine "the label of the parent crate" "own-crate-6: CRATE FAULT: ",
+  wantedLine "no Cargo.lock" "own-crate-7: NOT FETCHED\n",
+  wantedLine "an exit that fits no other result" "own-crate-8: UNKNOWN: exit 101\n",
+  wantedLine "a process stopped with signal 9" "own-crate-9: UNKNOWN: signal 9\n",
+  wantedLine "the cause of 9" "(signal: 9, SIGKILL",
+  wantedLine "an entry without an input is named" "own-crate-10: COMPILES, no input, so the closure is not built: double\n",
+  wantedLine "a line end in cases" "own-crate-11: HEADER FAULT: cases block 1\n",
+  pair "only the line end gives an error at @" (counts [pair "expected expression, found `@`\n" 6]),
+  wantedLine "an error in a macro of the parent crate" "own-crate-12: HEADER FAULT: in_macro input 1 (never_panics); in_macro input 1 (same_as)\n",
+  wantedLine "a slow build script inside the limit" "own-crate-13: COMPILES\n",
+  wantedLine "a result without PartialEq" "own-crate-14: COMPILES WITHOUT same_as: plain\n",
+  wantedLine "a borrow error behind a type error in same_as" "own-crate-15: HEADER FAULT: plain input 1 (same_as); borrow input 1 (never_panics); borrow input 1 (same_as)\n",
+  wantedLine "an input that moves behind a type error in same_as" "own-crate-16: COMPILES WITHOUT same_as: plain length\n",
+  wantedLine "a compiler stopped with signal 6" "own-crate-17: UNKNOWN: exit 101\n",
+  wantedLine "the cause of 17" "rustc-limit: rustc was stopped (signal: 6)\n",
+  wantedLine "a linker that fails" "own-crate-18: UNKNOWN: exit 101\n",
+  wantedLine "the cause of 18" "library 'no_such_library' not found",
+  wantedLine "a full disk in a build" "own-crate-19: DISK\n",
+  wantedLine "the count of each result" "COMPILES 3, COMPILES WITHOUT same_as 2, HEADER FAULT 7, CRATE FAULT 1, NOT FETCHED 1, TIME 0, MEMORY 0, DISK 1, UNKNOWN 4\n"]
+def allGood : Output -> Bool := fun (o : Output) => fold (fun (w : WantedLine) (rest : Bool) => boolAnd (hasCounts (outText o) (second w)) rest) true allLines
+def buildRun : Limits := pair (durationOf 500000000000) 4000000
+def compileRun : List Text -> Command := fun (xs : List Text) => listAppend (command [langc, "run", "{work}/s5-compile.lang"]) xs
+def lineStep : Output -> WantedLine -> Step := fun (o : Output) (w : WantedLine) => passIf (first w) (hasCounts (outText o) (second w)) "the wanted line is not there one time"
+def allRun : Root -> Step := fun (r : Root) => after buildRun (compileRun (command ["allAt", r, "1"])) (fun (o : Output) => both (boolIf (allGood o) fine (tell (textSlice (outText o) 0 7000) fine)) (both (passIf "all: exit 1" (intEq (natToInt (first o)) 1) "exit {codeText o}") (inOrder (map (lineStep o) allLines))))
+
+-- 4. The digests of each file of the parent sources and of harness-parent, before and after the run. A new file changes the list.
+def digests : Root -> Command := fun (r : Root) => command ["/usr/bin/find", "{r}/crates", "-type", "f", "(", "-path", "*/harness-parent/*", "-o", "-path", "*/parent/*", ")", "-exec", "/usr/bin/shasum", "-a", "256", "\{}", "+"]
+def unchanged : Root -> Step -> Step := fun (r : Root) (run : Step) => after small (digests r) (fun (old : Output) => both run (after small (digests r) (fun (new : Output) => passIf "harness-parent and the parent sources have not changed" (boolAnd (textEq (outText old) (outText new)) (hasCounts (outText old) (counts [pair "/harness-parent/Cargo.lock\n" 18]))) "{outText old}\n{outText new}")))
+
+-- 5. A build over the limit: 25 s later, no process of it has written the last file of the build script. In the run of all, that file was written.
+def catLog : Root -> IssueNumber -> Command := fun (r : Root) (n : IssueNumber) => command ["/bin/cat", "{r}/out/s5-compile/own-crate-{intToText n}.txt"]
+def longRun : TestLabel -> Command -> Int -> List Count -> Step := fun (l : TestLabel) (c : Command) (n : Int) (cs : List Count) => after buildRun c (fun (o : Output) => passIf l (boolAnd (intEq (natToInt (first o)) n) (hasCounts "{outText o}{errText o}" cs)) "exit {codeText o}\n{outText o}\n{errText o}")
+def timeCases : Root -> Step := fun (r : Root) => inOrder (steps [
+  tryRun "the slow script ended in the run of all" (command ["/bin/test", "-e", "{crateDir r 13}/late.txt"]) 0 (counts []),
+  tryRun "the files of the slow script are deleted" (command ["/bin/rm", "{crateDir r 13}/early.txt", "{crateDir r 13}/late.txt"]) 0 (counts []),
+  longRun "a build over the limit" (compileRun (command ["oneAtShort", r, "1", "own-crate-13"])) 1 (counts [pair "own-crate-13: TIME\n" 1]),
+  tryRun "the slow script had started" (command ["/bin/test", "-e", "{crateDir r 13}/early.txt"]) 0 (counts []),
+  putText "{crateDir r 17}/parent/src/lib.rs" "{goodLibrary}killer::wait!();\n" (longRun "a rustc over the time limit" (compileRun (command ["oneAtShort", r, "1", "own-crate-17"])) 1 (counts [pair "own-crate-17: TIME\n" 1])),
+  putText "{crateDir r 17}/parent/src/lib.rs" (libraryOf 17) (tryRun "the slow macro had started" (command ["/bin/test", "-e", "{crateDir r 17}/killer/early.txt"]) 0 (counts [])),
+  longRun "a wait of 25 s" (command ["/bin/sleep", "25"]) 0 (counts []),
+  tryRun "no process of the stopped build is left" (command ["/bin/test", "!", "-e", "{crateDir r 13}/late.txt"]) 0 (counts []),
+  tryRun "no rustc of the stopped build is left" (command ["/bin/test", "!", "-e", "{crateDir r 17}/killer/late.txt"]) 0 (counts []),
+  tryRun "target is deleted after a time-out" (command ["/bin/test", "!", "-e", "{crateDir r 13}/harness-compile/target"]) 0 (counts []),
+  tryRun "the log of a time-out" (catLog r 13) 0 (counts [pair "own-crate-13: TIME\n" 1])])
+
+-- 6. The file of an issue is of the last run. The header file changes after a good build, and the next run ends with DISK.
+def logCases : Root -> Step := fun (r : Root) => inOrder (steps [
+  tryRun "the log of an issue that is not fetched" (catLog r 7) 0 (counts [pair "own-crate-7: NOT FETCHED\nheader file SHA256 " 1]),
+  tryRun "the log names an entry that is not built" (catLog r 10) 0 (counts [pair "own-crate-10: COMPILES, no input, so the closure is not built: double\n" 1]),
+  tryRun "the log of an error in a macro has both builds" (catLog r 12) 0 (counts [pair "own-crate-12: HEADER FAULT: in_macro" 1, pair "\nsecond build with plain cargo: exit 101\n" 1, pair "this error originates in the macro `made_up::broken`" 11]),
+  tryRun "a crate fault stays after the second build" (catLog r 6) 0 (counts [pair "own-crate-6: CRATE FAULT: " 1, pair "\nsecond build with plain cargo: exit 101\n" 1]),
+  tryRun "the log has the builds with and without same_as" (catLog r 14) 0 (counts [pair "own-crate-14: COMPILES WITHOUT same_as: plain\n" 1, pair "build without the pieces of " 1, pair "NOT USABLE AS A PAIR: " 1, pair "same_as plain" 3, pair "same_as double plain" 2, pair "same_as plain double" 2, pair "round_trip double plain" 2, pair "round_trip plain double" 2, pair "round_trip plain plain" 2, pair "OK build: 0 errors" 1]),
+  tryRun "one more build for the second entry without same_as" (catLog r 16) 0 (counts [pair "build without the pieces of " 2, pair "same_as length" 7, pair "same_as length double" 3, pair "same_as length plain" 3]),
+  tryRun "the log of a compiler stopped with signal 6" (catLog r 17) 0 (counts [pair "own-crate-17: UNKNOWN: exit 101\n" 1, pair "second build with plain cargo: exit 101\n" 1, pair "rustc-limit: rustc was stopped (signal: 6)\n" 2]),
+  tryRun "the log of a linker that fails" (catLog r 18) 0 (counts [pair "own-crate-18: UNKNOWN: exit 101\n" 1, pair "second build with plain cargo: exit 101\n" 1, pair "library 'no_such_library' not found" 1]),
+  tryRun "the log of a full disk" (catLog r 19) 0 (counts [pair "own-crate-19: DISK\n" 1, pair "second build" 0]),
+  tryRun "the log of a good build" (catLog r 1) 0 (counts [pair "own-crate-1: COMPILES\nheader file SHA256 " 1]),
+  putText "{r}/headers/s2-test.json" "{headerJson}\n" (after small (command ["/usr/bin/shasum", "-a", "256", "{r}/headers/s2-test.json"]) (fun (o : Output) => inOrder (steps [
+    tryRun "DISK after the header file changed" (compileRun (command ["oneAt", r, "99999999999999", "own-crate-1"])) 1 (counts [pair "own-crate-1: DISK\n" 1]),
+    tryRun "the log is of the last run, with the digest of its header file" (catLog r 1) 0 (counts [pair "own-crate-1: DISK\nheader file SHA256 {textTrim (outText o)}\n" 1, pair "COMPILES" 0])])))])
+
+-- 6a. The memory limit. A constant of 200 MiB is good. A constant of 2.3 GiB needs more than the 2048 MiB of one rustc, and rustc is stopped before it writes a file.
+-- The constant is in made_up, a dependency of the harness, so MEMORY also shows that the rustc of a dependency has the limit.
+def ConstSize : Type 0 := Sum Unit Unit
+def belowLimit : ConstSize := inl unit
+def overLimit : ConstSize := inr unit
+def sizeText : ConstSize -> RustText := fun (s : ConstSize) => either (fun (_ : Unit) => "209_715_200") (fun (_ : Unit) => "2_469_606_195") s
+def constLibrary : ConstSize -> RustText := fun (s : ConstSize) => "{goodLibrary}const BIG: [u8; {sizeText s}] = [1; {sizeText s}];\nconst _: u8 = BIG[0];\n"
+def lawConstLibrary : Path (List RustText) (map constLibrary [belowLimit, overLimit]) (rustTexts ["pub fn double(n: u8) -> u8 \{\n    n.wrapping_mul(2)\n}\nconst BIG: [u8; 209_715_200] = [1; 209_715_200];\nconst _: u8 = BIG[0];\n", "pub fn double(n: u8) -> u8 \{\n    n.wrapping_mul(2)\n}\nconst BIG: [u8; 2_469_606_195] = [1; 2_469_606_195];\nconst _: u8 = BIG[0];\n"]) := refl
+def memoryCases : Root -> Step := fun (r : Root) => inOrder (steps [
+  putText "{crateDir r 1}/parent/src/lib.rs" (constLibrary belowLimit) (longRun "a constant below the memory limit" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 0 (counts [pair "own-crate-1: COMPILES\n" 1])),
+  putText "{crateDir r 1}/parent/src/lib.rs" (constLibrary overLimit) (longRun "a constant over the memory limit" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 1 (counts [pair "own-crate-1: MEMORY\n" 1, pair "rustc-limit: rustc was stopped (signal: 9)\n" 1])),
+  putText "{crateDir r 1}/parent/src/lib.rs" (libraryOf 1) (tryRun "the log of a rustc over the memory limit" (catLog r 1) 0 (counts [pair "own-crate-1: MEMORY\n" 1, pair "RUSTC_WRAPPER={r}/out/s5-compile/rustc-limit-2048 " 1])),
+  tryRun "no file over 1 MiB is left, the wrapper not counted" (command ["/usr/bin/find", r, "-type", "f", "-size", "+2048", "!", "-name", "rustc-limit-2048"]) 0 (counts [pair "/" 0])])
+
+-- 6b. ~/.cargo/config.toml names sccache as the wrapper of rustc, and its server compiles outside the limit. Here `sccache` in PATH is a link to /usr/bin/false, so a build that starts it fails.
+-- The control is the same build without RUSTC_WRAPPER. Each tool has its own target directory, so no build finds the files of the build before it.
+def BuildTool : Type 0 := Sum Unit Unit
+def plainCargo : BuildTool := inl unit
+def cargochoTool : BuildTool := inr unit
+def toolName : BuildTool -> Text := fun (t : BuildTool) => either (fun (_ : Unit) => "cargo") (fun (_ : Unit) => "cargocho") t
+def toolWords : BuildTool -> Command := fun (t : BuildTool) => listAppend (command ["/Users/oobi/.cargo/bin/{toolName t}", "build"]) (either (fun (_ : Unit) => command []) (fun (_ : Unit) => command ["--"]) t)
+def WrapperChoice : Type 0 := Sum Unit Unit
+def noWrapper : WrapperChoice := inl unit
+def ourWrapper : WrapperChoice := inr unit
+def wrapperVars : Root -> WrapperChoice -> Command := fun (r : Root) (w : WrapperChoice) => either (fun (_ : Unit) => command []) (fun (_ : Unit) => command ["RUSTC_WRAPPER={r}/out/s5-compile/rustc-limit-2048"]) w
+def badSccache : Root -> Command -> Command := fun (r : Root) (c : Command) => listAppend (command ["/usr/bin/env", "PATH={r}/bin:/Users/oobi/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"]) c
+def directBuild : Root -> BuildTool -> WrapperChoice -> Command := fun (r : Root) (t : BuildTool) (w : WrapperChoice) => badSccache r (listAppend (wrapperVars r w) (listAppend (command ["CARGO_TERM_VERBOSE=true", "CARGO_HOME={r}/crates/cargo-home", "CARGO_TARGET_DIR={r}/sccache-target/{toolName t}"]) (listAppend (toolWords t) (command ["--offline", "-j", "2", "--manifest-path", "{crateDir r 17}/harness-compile/Cargo.toml", "--bin", "compile"]))))
+def lawDirectBuild : Path (Prod Command Command) (pair (directBuild "/r" plainCargo noWrapper) (directBuild "/r" cargochoTool ourWrapper)) (pair (command ["/usr/bin/env", "PATH=/r/bin:/Users/oobi/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "CARGO_TERM_VERBOSE=true", "CARGO_HOME=/r/crates/cargo-home", "CARGO_TARGET_DIR=/r/sccache-target/cargo", "/Users/oobi/.cargo/bin/cargo", "build", "--offline", "-j", "2", "--manifest-path", "/r/crates/own-crate-17/harness-compile/Cargo.toml", "--bin", "compile"]) (command ["/usr/bin/env", "PATH=/r/bin:/Users/oobi/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "RUSTC_WRAPPER=/r/out/s5-compile/rustc-limit-2048", "CARGO_TERM_VERBOSE=true", "CARGO_HOME=/r/crates/cargo-home", "CARGO_TARGET_DIR=/r/sccache-target/cargocho", "/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "2", "--manifest-path", "/r/crates/own-crate-17/harness-compile/Cargo.toml", "--bin", "compile"])) := refl
+def sccacheCases : Root -> Step := fun (r : Root) => inOrder (steps [
+  tryRun "a directory for the bad sccache" (command ["/bin/mkdir", "{r}/bin"]) 0 (counts []),
+  tryRun "the bad sccache" (command ["/bin/ln", "-s", "/usr/bin/false", "{r}/bin/sccache"]) 0 (counts []),
+  putText "{crateDir r 17}/parent/src/lib.rs" goodLibrary (longRun "a run with the bad sccache compiles" (badSccache r (compileRun (command ["oneAt", r, "1", "own-crate-17"]))) 0 (counts [pair "own-crate-17: COMPILES\n" 1])),
+  longRun "control: cargo without our wrapper starts sccache" (directBuild r plainCargo noWrapper) 101 (counts [pair "`sccache " 1]),
+  longRun "control: cargocho without our wrapper starts sccache" (directBuild r cargochoTool noWrapper) 101 (counts [pair "`sccache " 1]),
+  longRun "cargo starts each rustc with our wrapper" (directBuild r plainCargo ourWrapper) 0 (counts [pair "Running `" 5, pair "Running `{r}/out/s5-compile/rustc-limit-2048 " 5, pair "--crate-name killer " 1, pair "--crate-name issue_harness " 1, pair "--crate-name made_up " 1, pair "--crate-name law_tests " 1, pair "--crate-name compile " 1, pair "sccache " 0]),
+  longRun "cargocho with our wrapper does not start sccache" (directBuild r cargochoTool ourWrapper) 0 (counts [pair "OK build: 0 errors" 1, pair "sccache " 0]),
+  putText "{crateDir r 17}/parent/src/lib.rs" (libraryOf 17) (tryRun "the target of this test is deleted" (command ["/bin/rm", "-rf", "{r}/sccache-target"]) 0 (counts []))])
+
+-- 6c. An error with its place in the parent, but only the program of the header fails: the parent builds, and `double::<u8>` breaks its const block. So it is a HEADER FAULT.
+-- With 2048 warnings of the parent, plain cargo writes more than 400000 bytes. Then the first process of the build is stopped, the result is UNKNOWN, and the run stops with `target` in its place.
+def constFaultLibrary : RustText := "pub fn double<T: Into<u8>>(n: T) -> u8 \{\n    const \{ assert!(std::mem::size_of::<T>() > 1) };\n    let m: u8 = n.into();\n    m.wrapping_mul(2)\n}\n"
+def doublings : List Unit := [unit, unit, unit, unit, unit, unit, unit, unit, unit, unit, unit]
+def manyLines : RustText := fold (fun (_ : Unit) (rest : RustText) => "{rest}{rest}") "    let x = 1;\n" doublings
+def manyWarnings : RustText := "{constFaultLibrary}pub fn many() \{\n{manyLines}}\n"
+def strayCases : Root -> Step := fun (r : Root) => inOrder (steps [
+  putText "{crateDir r 1}/parent/src/lib.rs" constFaultLibrary (longRun "the program of the header fails at a place in the parent" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 1 (counts [pair "own-crate-1: HEADER FAULT: double" 1, pair "own-crate-1: CRATE FAULT" 0])),
+  putText "{crateDir r 1}/parent/src/lib.rs" manyWarnings (longRun "a second look over the cap stops the run" (compileRun (command ["allAt", r, "1"])) 1 (counts [pair "own-crate-1: UNKNOWN: output over the cap\n" 1, pair "STOPPED: the build of own-crate-1 did not end by itself" 1, pair "own-crate-2: " 0])),
+  tryRun "target stays, because cargo can go on" (command ["/bin/test", "-e", "{crateDir r 1}/harness-compile/target", "-a", "-e", "{r}/out/s5-compile/RUNNING"]) 0 (counts []),
+  longRun "a wait of 25 s for the stopped run" (command ["/bin/sleep", "25"]) 0 (counts []),
+  putText "{crateDir r 1}/parent/src/lib.rs" (libraryOf 1) (tryRun "RUNNING and the target of the stopped run are deleted" (command ["/bin/rm", "-rf", "{r}/out/s5-compile/RUNNING", "{crateDir r 1}/harness-compile/target"]) 0 (counts []))])
+
+-- 6d. The build script of 1 gives a bad and a good program to rustc by stdin, with and without the wrapper, and sends bytes to /bin/cat through the wrapper. probe.txt has the answers.
+def probeScript : RustText := "use std::io::Write;\nuse std::process::\{Command, Stdio};\ntype End = (Option<i32>, Vec<u8>, Vec<u8>);\nfn run(words: &[String], input: &[u8]) -> Option<End> \{\n    let (first, rest) = words.split_first()?;\n    let mut child = Command::new(first).args(rest).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;\n    let _ = child.stdin.take().map(|mut i| i.write_all(input));\n    child.wait_with_output().ok().map(|o| (o.status.code(), o.stdout, o.stderr))\n}\nfn main() \{\n    let var = |n: &str| std::env::var(n).unwrap_or_default();\n    let out = format!(\"\{}/probe.rmeta\", var(\"OUT_DIR\"));\n    let rustc: Vec<String> = [var(\"RUSTC\").as_str(), \"--crate-type\", \"lib\", \"--crate-name\", \"probe\", \"--emit\", \"metadata\", \"-o\", out.as_str(), \"-\"].map(String::from).to_vec();\n    let wrapped = |words: Vec<String>| -> Vec<String> \{ std::iter::once(var(\"RUSTC_WRAPPER\")).chain(words).collect() };\n    let bad: &[u8] = b\"pub fn f() -> u8 \{ 'x' }\";\n    let good: &[u8] = b\"pub fn f() -> u8 \{ 1 }\\n\";\n    let bytes: Vec<u8> = b\"a\\r\\n\\n\\0\\xff\".iter().copied().chain(std::iter::repeat(b'x').take(300000)).chain(*b\"\\nend\").collect();\n    let code = |e: &Option<End>| e.as_ref().and_then(|x| x.0);\n    let (b, g) = (run(&wrapped(rustc.clone()), bad), run(&wrapped(rustc.clone()), good));\n    let same = run(&wrapped(vec![String::from(\"/bin/cat\")]), &bytes).map(|x| x.1) == Some(bytes.clone());\n    let over = run(&wrapped(vec![String::from(\"/bin/cat\")]), &vec![b'x'; 16777217]).map(|x| (x.0, x.1.len()));\n    let text = format!(\"bad \{:?} \{}\\ngood \{:?} \{}\\nbytes \{}\\nover \{:?}\\n\", code(&b), b == run(&rustc, bad), code(&g), g == run(&rustc, good), same, over);\n    let _ = std::fs::write(format!(\"\{}/../probe.txt\", var(\"CARGO_MANIFEST_DIR\")), text);\n}\n"
+-- The build script writes 1 GiB, and the floor of the run is 500 MiB below the free space. So the disk is above the floor before the first build and below it before the next one.
+def fillScript : RustText := "use std::io::Write;\nfn main() \{\n    let path = format!(\"\{}/../fill.bin\", std::env::var(\"CARGO_MANIFEST_DIR\").unwrap_or_default());\n    let block = vec![1_u8; 1 << 20];\n    let _ = std::fs::File::create(path).map(|mut f| (0..1024).for_each(|_| \{ let _ = f.write_all(&block); }));\n}\n"
+def cellOf : List Text -> Nat -> Text := fun (xs : List Text) (i : Nat) => option "" (fun (t : Text) => t) (listGet xs i)
+def freeKib : Output -> Int := fun (o : Output) => option 0 (fun (n : Int) => n) (textToInt (cellOf (filter (fun (w : Text) => boolNot (textEq w "")) (textSplit " " (cellOf (textSplit "\n" (outText o)) 1))) 3))
+def lowDisk : Root -> IssueNumber -> TestLabel -> Step := fun (r : Root) (n : IssueNumber) (l : TestLabel) => putText "{crateDir r n}/parent/build.rs" fillScript (after small (command ["/bin/df", "-k", r]) (fun (o : Output) => inOrder (steps [
+  longRun l (compileRun (command ["oneAt", r, intToText (intSub (freeKib o) 512000), "own-crate-{intToText n}"])) 1 (counts [pair "own-crate-{intToText n}: DISK\n" 1]),
+  tryRun "the big file of {intToText n} is deleted" (command ["/bin/rm", "{crateDir r n}/fill.bin", "{crateDir r n}/parent/build.rs"]) 0 (counts [])])))
+def runningFile : Root -> DirPath := fun (r : Root) => "{r}/out/s5-compile/RUNNING"
+-- `timeout` sends SIGINT to the run, as Ctrl-C does. The build has a process group of its own, so it goes on, and a new start must be refused.
+def repairCases : Root -> Step := fun (r : Root) => inOrder (steps [
+  putText "{crateDir r 1}/parent/build.rs" probeScript (longRun "a build script that sends programs to rustc by stdin" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 0 (counts [pair "own-crate-1: COMPILES\n" 1])),
+  tryRun "the wrapper passes stdin, output and exit code" (command ["/bin/cat", "{crateDir r 1}/probe.txt"]) 0 (counts [pair "bad Some(1) true\ngood Some(0) true\nbytes true\nover Some((Some(118), 0))\n" 1]),
+  tryRun "the build script of 1 is deleted" (command ["/bin/rm", "{crateDir r 1}/parent/build.rs"]) 0 (counts []),
+  lowDisk r 6 "the disk is read before a second look",
+  tryRun "no second look below the floor" (catLog r 6) 0 (counts [pair "own-crate-6: DISK\n" 1, pair "second build" 0]),
+  lowDisk r 14 "the disk is read before a build without same_as",
+  tryRun "no build without same_as below the floor" (catLog r 14) 0 (counts [pair "own-crate-14: DISK\n" 1, pair "OK build: 0 errors" 0]),
+  tryRun "a normal end deletes RUNNING" (command ["/bin/test", "!", "-e", runningFile r]) 0 (counts []),
+  longRun "a run that SIGINT stops" (listAppend (command ["/opt/homebrew/bin/timeout", "-s", "INT", "12"]) (compileRun (command ["oneAt", r, "1", "own-crate-13"]))) 124 (counts []),
+  tryRun "a new start is refused" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 1 (counts [pair "REFUSED: {runningFile r} exists" 1, pair "COMPILES" 0]),
+  longRun "a wait of 25 s for the run that SIGINT stopped" (command ["/bin/sleep", "25"]) 0 (counts []),
+  tryRun "RUNNING and target are deleted by hand" (command ["/bin/rm", "-rf", runningFile r, "{crateDir r 13}/harness-compile/target"]) 0 (counts []),
+  tryRun "a start without RUNNING compiles" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 0 (counts [pair "own-crate-1: COMPILES\n" 1])])
+
+-- 6f. The child process of an issue. The build script of 1 adds a line end to the header file during `allAt`, so the child of 2 reads another file than the run. It must refuse, and a child without a result must stop the run.
+def headerFile : Root -> DirPath := fun (r : Root) => "{r}/headers/s2-test.json"
+def changeScript : RustText := "use std::io::Write;\nfn main() \{\n    let path = format!(\"\{}/../../../headers/s2-test.json\", std::env::var(\"CARGO_MANIFEST_DIR\").unwrap_or_default());\n    let _ = std::fs::OpenOptions::new().append(true).open(path).map(|mut f| \{ let _ = f.write_all(b\"\\n\"); });\n}\n"
+def childCases : Root -> Step := fun (r : Root) => inOrder (steps [
+  tryRun "issueAt without RUNNING is refused" (compileRun (command ["issueAt", r, "1", "own-crate-1", "1  /f"])) 1 (counts [pair "issueAt is started only by all and allAt" 1, pair "own-crate-1: " 0, pair "END OF THE ISSUE" 0]),
+  longRun "one makes the program for the memory limit" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 0 (counts [pair "own-crate-1: COMPILES\n" 1]),
+  putText (runningFile r) "a test\n" (longRun "issueAt with the digest of another file is refused" (compileRun (command ["issueAt", r, "1", "own-crate-1", "1  /f"])) 1 (counts [pair "REFUSED: the header file is not the one of this run" 1, pair "own-crate-1: " 0, pair "END OF THE ISSUE" 0])),
+  tryRun "RUNNING of the test is deleted" (command ["/bin/rm", runningFile r]) 0 (counts []),
+  putText "{crateDir r 1}/parent/build.rs" changeScript (longRun "a header file that changes during all stops the run" (compileRun (command ["allAt", r, "1"])) 1 (counts [pair "own-crate-1: COMPILES\n" 1, pair "REFUSED: the header file is not the one of this run" 1, pair "STOP: the child process of own-crate-2 ended with exit 1 and without a result" 1, pair "own-crate-2: " 0, pair "own-crate-3" 0])),
+  tryRun "RUNNING stays after a child without a result" (command ["/bin/test", "-e", runningFile r]) 0 (counts []),
+  tryRun "a start is refused after a child without a result" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 1 (counts [pair "/RUNNING exists." 1, pair "COMPILES" 0]),
+  putText (headerFile r) headerJson (tryRun "RUNNING, target and the build script of 1 are deleted by hand" (command ["/bin/rm", "-rf", runningFile r, "{crateDir r 1}/harness-compile/target", "{crateDir r 1}/parent/build.rs"]) 0 (counts [])),
+  longRun "one compiles again with the old header file" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 0 (counts [pair "own-crate-1: COMPILES\n" 1])])
+
+-- 6e. The pairs of functions, as the adapter makes them. 1: the closure of an entry without an input is good as the second function. 2: two entries with one last segment and two types.
+-- 3: round_trip needs one type for the input and the result. 4: a bad closure in an entry without an input. 5: a pair with a type error hides a borrow error in the first build.
+def pairObjects : List JsonText := jsonTexts [
+  objectJson 1 madeUp goodImport goodBlock (jsonTexts [goodEntry, entryJson "more" "|n: u8| double(n).wrapping_add(1)" (rustTexts [])]),
+  objectJson 2 madeUp goodImport goodBlock (jsonTexts [entryJson "a::f" "|n: u8| double(n)" (rustTexts ["1"]), entryJson "b::f" "|s: &str| s.len()" (rustTexts ["\"x\""])]),
+  objectJson 3 madeUp goodImport goodBlock (jsonTexts [entryJson "size" "|n: u8| usize::from(double(n))" (rustTexts ["1"])]),
+  objectJson 4 madeUp goodImport goodBlock (jsonTexts [goodEntry, entryJson "wrong" "|n: u8| double(\"x\")" (rustTexts [])]),
+  objectJson 5 madeUp goodImport goodBlock (jsonTexts [goodEntry, borrowEntry])]
+def pairHeaderJson : JsonText := jsonList (listAppend pairObjects (map goodObject (issueNumbers [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])))
+def pairRun : Root -> IssueNumber -> TestLabel -> Int -> List Count -> Step := fun (r : Root) (n : IssueNumber) (l : TestLabel) (code : Int) (cs : List Count) => longRun l (compileRun (command ["oneAt", r, "1", "own-crate-{intToText n}"])) code cs
+def pairCases : Root -> Step := fun (r : Root) => putText "{r}/headers/s2-test.json" pairHeaderJson (inOrder (steps [
+  pairRun r 1 "a closure without an input is built as the second function" 0 (counts [pair "own-crate-1: COMPILES\n" 1, pair "USABLE" 0, pair "so the closure is not built" 0, pair "own-crate-1: NOT BUILT, needs the call or the value of a law: returns fails\n" 1]),
+  tryRun "the program has that closure in same_as and round_trip" (command ["/bin/cat", "{crateDir r 1}/harness-compile/src/bin/compile.rs"]) 0 (counts [pair "double(n).wrapping_add(1)" 4]),
+  pairRun r 2 "two entries with one last segment and two types" 0 (counts [pair "own-crate-2: COMPILES\n" 1, pair "own-crate-2: NOT USABLE AS A PAIR: " 1, pair "same_as f f" 1, pair "round_trip f f" 1]),
+  pairRun r 3 "round_trip with a type error does not change COMPILES" 0 (counts [pair "own-crate-3: COMPILES\n" 1, pair "own-crate-3: NOT USABLE AS A PAIR: round_trip size size\n" 1]),
+  pairRun r 4 "a bad closure without an input is named" 0 (counts [pair "own-crate-4: COMPILES\n" 1, pair "own-crate-4: NOT USABLE AS A PAIR: " 1, pair "same_as double wrong" 1, pair "round_trip double wrong" 1, pair "own-crate-4: NO USABLE PAIR, so no build proves the closure: wrong\n" 1]),
+  pairRun r 5 "a borrow error behind a pair with a type error" 1 (counts [pair "own-crate-5: HEADER FAULT: borrow input 1 (never_panics); borrow input 1 (same_as)\n" 1]),
+  putText "{r}/headers/s2-test.json" "{headerJson}\n" fine]))
+
+-- 7. The other cases. logCases comes before the cases that replace the logs of 1 and 17. The refusal comes last, because it needs out/s5-test.
+def smallCases : Root -> Step := fun (r : Root) => inOrder (steps [
+  tryRun "look" (compileRun (command ["lookAt", r, "1"])) 0 (counts [pair ": fetched, " 18, pair ": NOT FETCHED, " 1]),
+  tryRun "show has the closure and the input" (compileRun (command ["showAt", r, "1", "own-crate-1"])) 0 (counts [pair "(|n: u8| double(n))(start)" 4]),
+  tryRun "an unknown DIR" (compileRun (command ["oneAt", r, "1", "own-crate-99"])) 1 (counts [pair "REFUSED: no issue has the directory name own-crate-99" 1]),
+  tryRun "disk below the floor" (compileRun (command ["oneAt", r, "99999999999999", "own-crate-1"])) 1 (counts [pair "own-crate-1: DISK\n" 1, pair "own-crate-1: COMPILES" 0]),
+  tryRun "one that compiles is exit 0" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 0 (counts [pair "own-crate-1: COMPILES\n" 1]),
+  tryRun "one with a fault is exit 1" (compileRun (command ["oneAt", r, "1", "own-crate-3"])) 1 (counts [pair "own-crate-3: HEADER FAULT: double input 2 (never_panics)" 1]),
+  tryRun "one without same_as is exit 1" (compileRun (command ["oneAt", r, "1", "own-crate-14"])) 1 (counts [pair "own-crate-14: COMPILES WITHOUT same_as: plain\n" 1]),
+  tryRun "the log has the compiler output" (command ["/bin/cat", "{r}/out/s5-compile/own-crate-3.txt"]) 0 (counts [pair "own-crate-3: HEADER FAULT: " 1, pair "E src/bin/compile.rs:" 5]),
+  tryRun "target is deleted" (command ["/bin/test", "!", "-e", "{crateDir r 1}/harness-compile/target"]) 0 (counts []),
+  tryRun "the program stays" (command ["/bin/test", "-s", "{crateDir r 1}/harness-compile/src/bin/compile.rs"]) 0 (counts []),
+  tryRun "nothing is made for an issue that is not fetched" (command ["/bin/test", "!", "-e", "{crateDir r 7}/harness-compile"]) 0 (counts []),
+  logCases r,
+  timeCases r,
+  memoryCases r,
+  sccacheCases r,
+  repairCases r,
+  childCases r,
+  strayCases r,
+  pairCases r,
+  tryRun "the directory of a measurement" (command ["/bin/mkdir", "{r}/out/s5-test"]) 0 (counts []),
+  tryRun "one is refused after a measurement started" (compileRun (command ["oneAt", r, "1", "own-crate-1"])) 1 (counts [pair "a measurement has started" 1, pair "COMPILES" 0]),
+  tryRun "all is refused after a measurement started" (compileRun (command ["allAt", r, "1"])) 1 (counts [pair "a measurement has started" 1, pair "COMPILES" 0])])
+def suiteOf : (Root -> Step) -> Root -> Step := fun (cases : Root -> Step) (r : Root) => tried small (command ["/bin/mkdir", r, "{r}/headers", "{r}/crates"]) (putText "{r}/headers/s2-test.json" headerJson (fold (madeCrate r) (unchanged r (cases r)) crateNumbers)) (bad "REFUSED: {r} exists or cannot be made")
+def main : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => suiteOf (fun (x : Root) => both (allRun x) (smallCases x)) r)) onInt
+-- Only the cases of 6d, for a short run while they are repaired.
+def repairs : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => suiteOf repairCases r)) onInt
+-- Only the cases of 6f.
+def children : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => suiteOf childCases r)) onInt
+-- Only the cases of 6e.
+def pairs : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => suiteOf pairCases r)) onInt

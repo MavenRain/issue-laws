@@ -1,0 +1,134 @@
+-- issue-laws S5: the pure rules of s5-cargo-fetch.lang, each group with its laws. No process, no file and no network in this file.
+-- errand-lang has no newtype, so a domain type here is a named Text, Nat or Prod, and each choice is a sum type.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, crates, commandsOf)
+import "/Users/oobi/Documents/issue-laws-work/s3-run.lang" (cargoHome, manifestText, inCargo, harnessOf)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (IssueName, Root, DirPath, linesOf, nth, names, Rev, parentRev, fixRev, revName, Floor, floorKib, ToolExit, isZero, Outcome, done, notDone, outcomes)
+import "/Users/oobi/Documents/issue-laws-work/s5-selection.lang" (selectionOf, planComplete)
+
+-- 1. The headers, from the rows of `harnessRows` in s3-run.lang: name, dependency line, patch lines (with @n@ for a line end).
+def DepLine : Type 0 := Text
+def PatchLines : Type 0 := Text
+def CrateHeader : Type 0 := Prod IssueName (Prod DepLine PatchLines)
+def HeaderRow : Type 0 := Text
+def JqOutput : Type 0 := Text
+def noHeader : Option CrateHeader := none
+def noHeaders : List CrateHeader := nil
+def headerList : List CrateHeader -> List CrateHeader := fun (xs : List CrateHeader) => xs
+def headerOfCells : List Text -> Option CrateHeader := fun (xs : List Text) => boolIf (intEq (natToInt (listLen xs)) 3) (some (pair (nth xs 0) (pair (nth xs 1) (nth xs 2)))) noHeader
+def headersOf : JqOutput -> List CrateHeader := fun (t : JqOutput) => fold (fun (row : HeaderRow) (rest : List CrateHeader) => option rest (fun (h : CrateHeader) => cons h rest) (headerOfCells (textSplit "\t" row))) noHeaders (linesOf t)
+def sample : CrateHeader := pair "a-b-1" (pair "b = \{ path = \"../REV\" }" "")
+def patched : CrateHeader := pair "c-d-2" (pair "d = \{ path = \"../REV/d\", default-features = false }" "e = \{ path = \"../REV/e\" }@n@f = \{ path = \"../REV/f\" }")
+-- A row with 2 cells or with 4 cells gives no header.
+def lawHeaders : Path (List CrateHeader) (headersOf "a-b-1\tb = \{ path = \"../REV\" }\t\nc-d-2\td = \{ path = \"../REV/d\", default-features = false }\te = \{ path = \"../REV/e\" }@n@f = \{ path = \"../REV/f\" }\n\ntwo\tcells\nfour\tc\td\te\n") (headerList [sample, patched]) := refl
+
+-- 2. The header file is used only if it has exactly 19 objects, each with a name of its own.
+def crateCount : Nat := 19
+def HeaderFault : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def missingFile : HeaderFault := inl unit
+def badJson : HeaderFault := inr (inl unit)
+def wrongCount : HeaderFault := inr (inr (inl unit))
+def badRow : HeaderFault := inr (inr (inr unit))
+def HeaderReading : Type 0 := Sum HeaderFault (List CrateHeader)
+def refusedFile : HeaderFault -> HeaderReading := fun (f : HeaderFault) => inl f
+def goodFile : List CrateHeader -> HeaderReading := fun (xs : List CrateHeader) => inr xs
+def readings : List HeaderReading -> List HeaderReading := fun (xs : List HeaderReading) => xs
+def hasGoodNames : ToolExit -> List CrateHeader -> Bool := fun (code : ToolExit) (xs : List CrateHeader) => planComplete (selectionOf crateCount code (map (fun (h : CrateHeader) => first h) xs))
+def readingOf : ToolExit -> JqOutput -> HeaderReading := fun (code : ToolExit) (out : JqOutput) => boolIf (isZero code) (boolIf (intEq (natToInt (listLen (linesOf out))) (natToInt crateCount)) (boolIf (hasGoodNames code (headersOf out)) (goodFile (headersOf out)) (refusedFile badRow)) (refusedFile wrongCount)) (refusedFile badJson)
+def HeaderVerdict : Type 0 := Sum HeaderFault Nat
+def refusedFor : HeaderFault -> HeaderVerdict := fun (f : HeaderFault) => inl f
+def usedWith : Nat -> HeaderVerdict := fun (n : Nat) => inr n
+def verdicts : List HeaderVerdict -> List HeaderVerdict := fun (xs : List HeaderVerdict) => xs
+def verdictOf : HeaderReading -> HeaderVerdict := fun (r : HeaderReading) => either refusedFor (fun (xs : List CrateHeader) => usedWith (listLen xs)) r
+def rowStep : Prod Int JqOutput -> Prod Int JqOutput := fun (acc : Prod Int JqOutput) => pair (intAdd (first acc) 1) "{second acc}a-b-{intToText (first acc)}\tb = 1\t\n"
+def manyRows : Nat -> JqOutput := fun (n : Nat) => second (fold rowStep (pair 0 "") n)
+-- The cases: jq failed, 18, 19 and 20 objects, no object, a row of 2 cells, a repeated name, a name that is no directory name, 19 good rows and a bad one.
+def lawReading : Path (List HeaderVerdict) (map verdictOf (readings [readingOf 5 (manyRows 19), readingOf 0 (manyRows 18), readingOf 0 (manyRows 19), readingOf 0 (manyRows 20), readingOf 0 "", readingOf 0 "{manyRows 18}x\ty\n", readingOf 0 "{manyRows 18}a-b-0\tc\t\n", readingOf 0 "{manyRows 18}..\tc\t\n", readingOf 0 "{manyRows 19}x\ty\n"])) (verdicts [refusedFor badJson, refusedFor wrongCount, usedWith 19, refusedFor wrongCount, refusedFor wrongCount, refusedFor badRow, refusedFor badRow, refusedFor badRow, refusedFor wrongCount]) := refl
+
+-- 3. Where the run works: the header file, the root of the crates, and the disk floor in KiB (30 GiB plus 300 MiB).
+def HeaderPath : Type 0 := Text
+def Place : Type 0 := Prod HeaderPath (Prod Root Floor)
+def realPlace : Place := pair "{work}/headers/s2-test.json" (pair crates floorKib)
+def lawRealPlace : Path Place realPlace (pair "/Users/oobi/Documents/issue-laws-work/headers/s2-test.json" (pair "/Users/oobi/Documents/issue-laws-work/crates" 31764480)) := refl
+def headerPathOf : Place -> HeaderPath := fun (p : Place) => first p
+def rootOf : Place -> Root := fun (p : Place) => first (second p)
+def floorOf : Place -> Floor := fun (p : Place) => second (second p)
+
+-- 4. The paths of s3-run.lang. A test moves them to another root, and the real root changes nothing.
+def CrateJob : Type 0 := Prod CrateHeader Rev
+def ManifestPath : Type 0 := Text
+def jobName : CrateJob -> IssueName := fun (j : CrateJob) => first (first j)
+def movedTo : Root -> DirPath -> DirPath := fun (root : Root) (p : DirPath) => textReplace crates root p
+def sourceDir : Root -> CrateJob -> DirPath := fun (root : Root) (j : CrateJob) => "{root}/{jobName j}/{revName (second j)}"
+def harnessDir : Root -> CrateJob -> DirPath := fun (root : Root) (j : CrateJob) => movedTo root (harnessOf (jobName j) (revName (second j)))
+def cargoHomeIn : Root -> DirPath := fun (root : Root) => movedTo root cargoHome
+def manifestPath : Root -> CrateJob -> ManifestPath := fun (root : Root) (j : CrateJob) => "{harnessDir root j}/Cargo.toml"
+def lawPaths : Path (List DirPath) (names [sourceDir "/r" (pair sample parentRev), sourceDir crates (pair sample fixRev), harnessDir "/r" (pair sample fixRev), harnessDir crates (pair sample parentRev), cargoHomeIn "/r", cargoHomeIn crates]) (names ["/r/a-b-1/parent", "/Users/oobi/Documents/issue-laws-work/crates/a-b-1/fix", "/r/a-b-1/harness-fix", "/Users/oobi/Documents/issue-laws-work/crates/a-b-1/harness-parent", "/r/cargo-home", "/Users/oobi/Documents/issue-laws-work/crates/cargo-home"]) := refl
+
+-- 5. The two commands. Both are `cargo fetch`, which downloads and unpacks sources, compiles nothing and runs no build script.
+-- The offline one is the check: it fails if the lock file is missing or old, or if one crate is not in the cargo home.
+def Network : Type 0 := Sum Unit Unit
+def online : Network := inl unit
+def offline : Network := inr unit
+def networkFlags : Network -> Command := fun (n : Network) => either (fun (_ : Unit) => command []) (fun (_ : Unit) => command ["--offline", "--locked"]) n
+def fetchCommand : Network -> Root -> CrateJob -> Command := fun (n : Network) (root : Root) (j : CrateJob) => listAppend (command ["/usr/bin/env", "CARGO_HOME={cargoHomeIn root}", "RUSTC_WRAPPER=", "/Users/oobi/.cargo/bin/cargo", "fetch", "--quiet", "--target", "aarch64-apple-darwin", "--manifest-path", manifestPath root j]) (networkFlags n)
+def lawCommands : Path (List Command) (commandsOf [fetchCommand online crates (pair sample parentRev), fetchCommand offline "/r" (pair sample fixRev)]) (commandsOf [command ["/usr/bin/env", "CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home", "RUSTC_WRAPPER=", "/Users/oobi/.cargo/bin/cargo", "fetch", "--quiet", "--target", "aarch64-apple-darwin", "--manifest-path", "/Users/oobi/Documents/issue-laws-work/crates/a-b-1/harness-parent/Cargo.toml"], command ["/usr/bin/env", "CARGO_HOME=/r/cargo-home", "RUSTC_WRAPPER=", "/Users/oobi/.cargo/bin/cargo", "fetch", "--quiet", "--target", "aarch64-apple-darwin", "--manifest-path", "/r/a-b-1/harness-fix/Cargo.toml", "--offline", "--locked"]]) := refl
+-- The offline checks of one crate, in order: the saved lock file, then the new resolution that `oneHarness` of s3-run.lang makes, then its lock file.
+-- s3-run.lang resolves again, so a check of the saved lock file alone does not show that it finds all crates. `generate-lockfile` compiles nothing.
+def CheckPlan : Type 0 := List Command
+def resolveCommand : Root -> CrateJob -> Command := fun (root : Root) (j : CrateJob) => map (movedTo root) (inCargo (command ["/Users/oobi/.cargo/bin/cargo", "generate-lockfile", "--offline", "--quiet", "--manifest-path", manifestPath crates j]))
+def checkPlan : Root -> CrateJob -> CheckPlan := fun (root : Root) (j : CrateJob) => commandsOf [fetchCommand offline root j, resolveCommand root j, fetchCommand offline root j]
+def lawCheckPlan : Path (Prod CheckPlan CheckPlan) (pair (commandsOf [resolveCommand crates (pair sample parentRev), resolveCommand "/r" (pair sample fixRev)]) (checkPlan "/r" (pair sample fixRev))) (pair (commandsOf [command ["/usr/bin/env", "CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargo", "generate-lockfile", "--offline", "--quiet", "--manifest-path", "/Users/oobi/Documents/issue-laws-work/crates/a-b-1/harness-parent/Cargo.toml"], command ["/usr/bin/env", "CARGO_HOME=/r/cargo-home", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargo", "generate-lockfile", "--offline", "--quiet", "--manifest-path", "/r/a-b-1/harness-fix/Cargo.toml"]]) (commandsOf [fetchCommand offline "/r" (pair sample fixRev), resolveCommand "/r" (pair sample fixRev), fetchCommand offline "/r" (pair sample fixRev)])) := refl
+
+-- 6. The manifest is the text that s3-run.lang writes, for the revision of the job.
+def ManifestText : Type 0 := Text
+def manifestOf : CrateJob -> ManifestText := fun (j : CrateJob) => manifestText (first (second (first j))) (second (second (first j))) (revName (second j))
+def lawManifest : Path ManifestText (manifestOf (pair patched fixRev)) "[package]\nname = \"law_tests\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[workspace]\n\n[profile.dev]\ndebug = false\nincremental = false\n\n[dependencies]\nissue_harness = \{ path = \"/Users/oobi/Documents/issue-laws-work/harness/issue_harness\" }\nd = \{ path = \"../fix/d\", default-features = false }\n\n[patch.crates-io]\ne = \{ path = \"../fix/e\" }\nf = \{ path = \"../fix/f\" }\n" := refl
+
+-- 7. The start. `fix` needs all its source directories. For `parent`, a missing directory is one failed crate later.
+def SeenDir : Type 0 := Prod IssueName ToolExit
+def noDirs : List SeenDir := nil
+def seenDirs : List SeenDir -> List SeenDir := fun (xs : List SeenDir) => xs
+def StartVerdict : Type 0 := Sum (List IssueName) Unit
+def starts : StartVerdict := inr unit
+def refusesFor : List IssueName -> StartVerdict := fun (xs : List IssueName) => inl xs
+def startVerdicts : List StartVerdict -> List StartVerdict := fun (xs : List StartVerdict) => xs
+def absentOf : List SeenDir -> List IssueName := fun (xs : List SeenDir) => map (fun (d : SeenDir) => first d) (filter (fun (d : SeenDir) => boolNot (isZero (second d))) xs)
+def startOf : Rev -> List SeenDir -> StartVerdict := fun (r : Rev) (xs : List SeenDir) => either (fun (_ : Unit) => starts) (fun (_ : Unit) => boolIf (isZero (listLen (absentOf xs))) starts (refusesFor (absentOf xs))) r
+def lawStart : Path (List StartVerdict) (startVerdicts [startOf fixRev (seenDirs [pair "a-b-1" 0, pair "c-d-2" 0]), startOf fixRev (seenDirs [pair "a-b-1" 0, pair "c-d-2" 1, pair "e-f-3" 1]), startOf parentRev (seenDirs [pair "a-b-1" 1])]) (startVerdicts [starts, refusesFor (names ["c-d-2", "e-f-3"]), starts]) := refl
+
+-- 8. A crate is complete if its saved manifest is the wanted text and the offline checks exit 0. The exit code here is that of the first check that fails.
+def SavedManifest : Type 0 := Option ManifestText
+def noManifest : SavedManifest := none
+def CrateLook : Type 0 := Prod SavedManifest ToolExit
+def crateLooks : List CrateLook -> List CrateLook := fun (xs : List CrateLook) => xs
+def CrateState : Type 0 := Sum Unit Unit
+def complete : CrateState := inl unit
+def incomplete : CrateState := inr unit
+def crateStates : List CrateState -> List CrateState := fun (xs : List CrateState) => xs
+def sameManifest : ManifestText -> SavedManifest -> Bool := fun (wanted : ManifestText) (saved : SavedManifest) => option false (fun (t : ManifestText) => textEq t wanted) saved
+def stateOf : ManifestText -> CrateLook -> CrateState := fun (wanted : ManifestText) (l : CrateLook) => boolIf (boolAnd (sameManifest wanted (first l)) (isZero (second l))) complete incomplete
+def lawState : Path (List CrateState) (map (stateOf "new") (crateLooks [pair (some "new") 0, pair (some "new") 101, pair (some "old") 0, pair noManifest 0])) (crateStates [complete, incomplete, incomplete, incomplete]) := refl
+
+-- 9. The end of one crate, from the exit code of the download and the state after it. A download that exits 0 is not enough.
+def CrateEnd : Type 0 := Sum Unit (Sum Unit Unit)
+def fetchedNow : CrateEnd := inl unit
+def wasComplete : CrateEnd := inr (inl unit)
+def failedCrate : CrateEnd := inr (inr unit)
+def crateEnds : List CrateEnd -> List CrateEnd := fun (xs : List CrateEnd) => xs
+def AfterFetch : Type 0 := Prod ToolExit CrateState
+def afterFetches : List AfterFetch -> List AfterFetch := fun (xs : List AfterFetch) => xs
+def endAfter : AfterFetch -> CrateEnd := fun (a : AfterFetch) => boolIf (isZero (first a)) (either (fun (_ : Unit) => fetchedNow) (fun (_ : Unit) => failedCrate) (second a)) failedCrate
+def lawEndAfter : Path (List CrateEnd) (map endAfter (afterFetches [pair 0 complete, pair 0 incomplete, pair 101 complete, pair 101 incomplete])) (crateEnds [fetchedNow, failedCrate, failedCrate, failedCrate]) := refl
+
+-- 10. The end of the run. It is done only if all 19 crates have an end and none failed. A stop for the disk leaves crates without an end.
+def noEnds : List CrateEnd := nil
+def endLists : List (List CrateEnd) -> List (List CrateEnd) := fun (xs : List (List CrateEnd)) => xs
+def manyEnds : Nat -> CrateEnd -> List CrateEnd := fun (n : Nat) (e : CrateEnd) => fold (fun (xs : List CrateEnd) => cons e xs) noEnds n
+def TallyLine : Type 0 := Text
+def endText : CrateEnd -> Text := fun (e : CrateEnd) => either (fun (_ : Unit) => "FETCHED") (fun (s : Sum Unit Unit) => either (fun (_ : Unit) => "SKIPPED") (fun (_ : Unit) => "FAILED") s) e
+def countOf : CrateEnd -> List CrateEnd -> Int := fun (e : CrateEnd) (xs : List CrateEnd) => natToInt (listLen (filter (fun (x : CrateEnd) => textEq (endText e) (endText x)) xs))
+def tallyLine : List CrateEnd -> TallyLine := fun (xs : List CrateEnd) => "{intToText (intAdd (countOf fetchedNow xs) (countOf wasComplete xs))} of {intToText (natToInt crateCount)} crates are complete: {intToText (countOf fetchedNow xs)} fetched now, {intToText (countOf wasComplete xs)} complete before, {intToText (countOf failedCrate xs)} failed, {intToText (intSub (natToInt crateCount) (natToInt (listLen xs)))} not started"
+def lawTally : Path (List TallyLine) (map tallyLine (endLists [crateEnds [fetchedNow, wasComplete, wasComplete, failedCrate], noEnds, manyEnds 19 fetchedNow])) (names ["3 of 19 crates are complete: 1 fetched now, 2 complete before, 1 failed, 15 not started", "0 of 19 crates are complete: 0 fetched now, 0 complete before, 0 failed, 19 not started", "19 of 19 crates are complete: 19 fetched now, 0 complete before, 0 failed, 0 not started"]) := refl
+def runEnd : List CrateEnd -> Outcome := fun (xs : List CrateEnd) => boolIf (boolAnd (intEq (natToInt (listLen xs)) (natToInt crateCount)) (intEq (countOf failedCrate xs) 0)) done notDone
+def lawRunEnd : Path (List Outcome) (map runEnd (endLists [manyEnds 19 fetchedNow, manyEnds 19 wasComplete, cons wasComplete (manyEnds 18 fetchedNow), manyEnds 18 fetchedNow, cons failedCrate (manyEnds 18 fetchedNow), cons failedCrate (manyEnds 19 fetchedNow), noEnds])) (outcomes [done, done, done, notDone, notDone, notDone, notDone]) := refl

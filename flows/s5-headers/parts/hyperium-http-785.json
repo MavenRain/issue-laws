@@ -1,0 +1,11 @@
+{
+  "id": "hyperium/http#785",
+  "dep": "http = { path = \"../REV\" }",
+  "imports": "use http::HeaderMap;",
+  "cases": [""],
+  "functions": [
+    { "name": "try_reserve", "closure": "|additional: usize| { let mut map = HeaderMap::new(); map.try_reserve(additional).map_err(|e| e.to_string()) }", "inputs": [] },
+    { "name": "checked_add", "closure": "|(n, rhs): (usize, usize)| n.checked_add(rhs)", "inputs": [] },
+    { "name": "checked_next_power_of_two", "closure": "|n: usize| n.checked_next_power_of_two()", "inputs": [] }
+  ]
+}

@@ -1,0 +1,49 @@
+Build an errand-lang script that compiles 19 import headers on the parent sources, before the headers are frozen. Round [[round]] of 5. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+Read first, if it is there: W/flows/s5-headers/HANDOFF-compile.md (state of the builder before you; its claims are not facts until a check ran).
+Reply of the builder before you (null in the first round): [[last]]
+Faults of the first checker, safe and honest results (null = none yet). Repair each one: [[faults]]
+Faults of the second checker, the same Rust text as the adapter (null = none yet). Repair each one: [[textFaults]]
+
+SECOND WORKFLOW. A first workflow of 5 rounds made the three files: their checks pass and 46 tests pass. Do not start again from zero. In the first round, repair these open points, each with a test:
+A. All pieces share one `main` (s5-compile-rules.lang:41,65,75). A type error in a same_as piece (no PartialEq or no Debug) makes rustc skip the borrow check, so a borrow error in a never_panics piece is not reported. The adapter builds each law alone. So after a HEADER FAULT with errors only in same_as pieces, build again with only the never_panics pieces and report that result too. New result: COMPILES WITHOUT same_as, with the names of the entries. It is not COMPILES, and the exit stays 1.
+B. A full disk during a build gives CRATE FAULT (s5-compile-rules.lang:144,168). After each failed build, read the disk again and look for `No space left on device` and `os error 28`: then the result is DISK. `could not compile NAME` without a cause that the script can show is UNKNOWN, not CRATE FAULT.
+C. For an error without a place in the source (linker, compiler killed), cargocho gives only stderr, and the text of rustc is lost (s5-compile.lang:47,56). DIR.txt and the printed lines must have the real cause: get it from the JSON output, or from one more build with plain cargo and the same settings.
+D. DECISION OF THE USER on 12-26, which replaces the 4 GB limit in this file for this script: "I accept a limit of 2 GiB per rustc process, two at a time". The linker, build scripts, cargo and cargocho have no limit, and the USER knows this. It is not a fault. A rustc that can run without the limit is a fault, for example through sccache (`rustc-wrapper` in ~/.cargo/config.toml), whose server compiles outside the limit. The text below is the older state. The 4 GB memory limit is NOT enforced. The USER has a rule: a hard 4 GB limit for each long run. Look at W/s4-watch-rules.lang, W/out/s4-rustc-limit and W/evidence/s2/ab-rate/limit.txt for what was tried before. `taskpolicy -m` does not reach a child process, but a small compiled errand program as RUSTC_WRAPPER can start each rustc below its own limit (with `-j 2`: 2 GB for each one), and a watcher that adds the memory of the process group and stops the group above 4 GB is another way. Prove the limit with a made-up program that asks for too much memory and must end with MEMORY. Such a proof must not take more than 5 GB, and it must not leave a file of more than 1 MB. If no way works, write exactly what you tried and what happened, and say it in "note": the main session then asks the USER.
+E. Not tested before: a compiler that is killed by a signal, and a linker failure.
+
+Files that you own: W/s5-compile-rules.lang (pure rules and laws), W/s5-compile.lang (entries), W/s5-compile-test.lang (offline tests), W/flows/s5-headers/HANDOFF-compile.md. Change no other file.
+
+WHY
+A model will later write laws about these crates. For each issue, a frozen adapter puts the header (imports, cases, closures, inputs) and the law into one Rust program and builds it. A header that does not compile loses all laws of its issue, and after the freeze it cannot be repaired. So this script must build the same Rust text that the adapter makes, without a law of a model.
+
+SOURCES TO READ, only the parts you need
+- W/s3-adapter.lang: how a header entry becomes Rust text (it selects an entry by the last segment of the name), which forms of law it can make for a function, and what each form does with the result (compare, Debug, unwrap).
+- W/s3-run.lang: `oneHarness`, `harnessOf`, `harnessRows`, `manifestText`, `cargoHome`: how the program is written and built, with which cargo command, time limit and memory limit.
+- W/s5-cargo-fetch.lang and W/s5-cargo-fetch-rules.lang: how the header file is read, the disk reading and its floor, and what a complete download is.
+- One object of W/headers/s2-test.json as an example.
+
+REQUIREMENT
+1. Input: W/headers/s2-test.json (19 objects). DIR = the id with "/" and "#" replaced by "-". Print the SHA256 of the file at the start, so that a result belongs to one file.
+2. For each issue, one program: the patch, the imports and the cases of the header as the adapter writes them, then for EACH entry of `functions` and EACH input a separate piece of code that uses the closure and the result in the same way as the adapter. Cover each form of law that the adapter can make for that entry without a text from a model. If a form needs such a text, name it in the hand-off as not covered. Import and call the functions of s3-adapter.lang and s3-run.lang. Copy text only if it cannot be imported, and say so.
+3. BUILD ONLY. Never run the built program or a test in it.
+4. Place: a new directory W/crates/DIR/harness-compile, next to harness-parent, because `dep` has paths relative to it. Write nothing in harness-parent, in harness-fix, or in the parent source. Copy Cargo.lock from harness-parent. No Cargo.lock there = the issue is NOT FETCHED: report it and do not build it.
+5. Build: offline, `cargocho` with `-j 2`, the same cargo home, the same toolchain and profile as `oneHarness`, one crate at a time, 4 GB memory limit in the way of s3-run.lang (if it has none there, say so in the hand-off), 900 s for each crate. If the command must differ from the one of `oneHarness`, say how in the hand-off.
+6. Before each crate, read the free disk and stop below the floor of s5-cargo-fetch. After each crate, delete only the `target` directory that this script made in harness-compile.
+7. The result of an issue is a sum type: COMPILES; HEADER FAULT (an error in the text of the header, with the name of the entry and the number of the input, or `imports` or `cases`); CRATE FAULT (the parent crate or one of its dependencies does not build, for example `deny(warnings)`); NOT FETCHED; TIME; MEMORY; DISK. A result that fits none of these is UNKNOWN with the exit code, never COMPILES.
+8. Print one line for each issue when it ends. For a fault, also the first 20 lines of the compiler error. Write the full compiler output to W/out/s5-compile/DIR.txt. End with a count for each result. Exit 0 only if all 19 give COMPILES, else 1.
+9. Entries: `look` (no build, no write: for each issue, fetched or not fetched, and the number of entries and inputs), `show DIR` (prints the Rust program, no build), `one DIR` (builds one issue), `all`, and the same with a ROOT for the tests. An unknown DIR is exit 1. `one` and `all` refuse if W/out/s5-test exists, because then a measurement has started.
+
+RULES
+- Read /Users/oobi/Documents/errand-lang/SKILL.md. Laws first: see the refusal of a law with its stub, then write the implementation until the check passes. Never weaken a law. Precise types: sum types for results and decisions, no Bool flags.
+- langc only with mcp__langc__check and mcp__langc__run. Bash may start only `errgrep`, one call, no pipe, chain or prefix, on named files. No Python, no shell script, no JavaScript.
+- Never edit a file named in W/evidence/s2/test/FROZEN.sha256 or RUNNER.sha256: import only.
+- Tests: a made-up ROOT in a new directory below $TMPDIR, with small made-up crates that need no download. Cases: a header that compiles; a type error in one closure; a type error in the second input of an entry; a bad import; a bad line in cases; a parent crate that fails with `deny(warnings)`; no Cargo.lock; an exit that fits no other result; disk below the floor. Look that the reported place is the right entry and input. Look that the harness-parent directory has not changed.
+- Do not start `one` or `all` on W: the main session does that after the download. `look` and `show DIR` on W are permitted.
+- Free disk is near the floor of the disk hook (30 GiB). Delete the `target` directories of your own tests when a test run ends. If the disk hook stops a command, stop, and reply CONTINUE with "DISK" as the first word of "note". Do not work around the hook.
+- No network. Do not start `s5-cargo-fetch.lang fetch`. Do not start more than one cargo build at a time.
+- Do not open W/expected, an issue text, a model output, a fix archive or a `fix` directory. Do not stage, commit or delete anything that you did not create.
+- You are stopped after about 12 messages with tool calls, and a stop in the middle loses your work. Put independent reads in one message. Take one part for this round if all is too much: first the rules file until its check passes, then the entries, then the tests. Update HANDOFF-compile.md by message 9: state, what ran with which result, what is not covered, next steps.
+
+REPLY: status DONE only if the three checks passed, every test ran and passed, `look` ran on W, and no stub is left. Otherwise CONTINUE, with what is next in "note".

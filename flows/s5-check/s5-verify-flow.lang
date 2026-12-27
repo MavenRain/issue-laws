@@ -1,0 +1,20 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tAnswer : Ty := closed (tObj [need "verdict" (tEnum ["PASS", "FAULTS", "INCOMPLETE"]), need "faults" (maxItems 3 (tList tText)), need "looked" (about "the definitions read and the cases tried, at most 80 words" tText)])
+
+def flow : Flow := agentCap 6 (workflow "s5-verify" "Six read-only checkers, one question each, on the compile check of the import headers" [title "Check" "one question for each checker, all at the same time"] noArgs [
+  val "questions" (listOf [
+    obj [put "name" (lit "compiles"), put "question" (lit "Can a result be COMPILES (or COMPILES WITHOUT same_as) when a build failed, did not run, hit the time or memory limit, or used another header text? Follow one issue from the exit of cargocho to its result line, for the build with same_as and the build without it.")],
+    obj [put "name" (lit "blame"), put "question" (lit "Can a CRATE FAULT be reported as a HEADER FAULT, or the reverse, and can the place (entry, input, imports, cases block) be wrong? Look at how a line of the compiler output becomes a place, also for an error in a macro, an error with more than one span, and an error without a span.")],
+    obj [put "name" (lit "writes"), put "question" (lit "What does the script write, delete or start outside its own places? It must not run a built program, use the network, write in harness-parent or in a parent source, or delete a directory that it did not make. It must stop below the disk floor before each build, and one and all must refuse when W/out/s5-test exists.")],
+    obj [put "name" (lit "memory"), put "question" (lit "Can a rustc run without the 2048 MiB limit: through sccache (rustc-wrapper in ~/.cargo/config.toml), for a dependency, for a proc macro, in the second build, in a child process of all, or when the wrapper file is missing or old? Is the result MEMORY when the limit stops a rustc? Known and accepted by the USER: the linker, build scripts and cargo have no limit, and two rustc run at a time.")],
+    obj [put "name" (lit "time"), put "question" (lit "Is the result TIME when the limit ends a build, and is no rustc left after it? Does the test show this with a control that goes red when a rustc does go on (W/flows/s5-check/HANDOFF-limit.md)? Is the limit of the outer process longer than the limit of the build in each place, also in a child process of all?")],
+    obj [put "name" (lit "children"), put "question" (lit "The entry all starts one child process (issueAt) for each issue. Can a child without a result, with another header file, with a wrong last line, or for another issue be counted as a result? Does all stop and keep RUNNING then, and does the next start refuse with a text that says what to look for? Is the sum of the results always 19?")]]),
+  pipe "answers" "x" 6 (v "questions") [
+    stage "asked" [
+      ask "reply" [label (say "verify:[[x.name]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAnswer] (file "verify-one.txt" [put "question" (v "x.question")]),
+      done (obj [put "name" (v "x.name"), put "reply" (v "reply")])]],
+  done (obj [own "answers"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-check/s5-verify-flow.lang" flow) onInt

@@ -1,0 +1,32 @@
+{
+  "id": "uuid-rs/uuid#881",
+  "dep": "uuid = { path = \"../REV\", default-features = false }",
+  "imports": "use uuid::Uuid;",
+  "cases": [""],
+  "functions": [
+    {
+      "name": "Uuid::parse_str",
+      "closure": "|s: &str| Uuid::parse_str(s)",
+      "inputs": [
+        "\"urn:uuid:550e8400-e29b-41d4-a716-446655440000abc\"",
+        "\"urn:uuid:550e8400-e29b-41d4-a716-44665544\"",
+        "\"urn:uuid:550e8400-e29b-41d4-a716-446\"",
+        "\"{550e8400-e29b-41d4-a716-446655440000abc}\"",
+        "\"{550e8400-e29b-41d4-a716-44665544}\"",
+        "\"{550e8400-e29b-41d4-a716-4466554400}\""
+      ]
+    },
+    {
+      "name": "unwrap_err",
+      "closure": "|s: &str| Uuid::parse_str(s).unwrap_err()",
+      "inputs": [
+        "\"urn:uuid:550e8400-e29b-41d4-a716-446655440000abc\"",
+        "\"urn:uuid:550e8400-e29b-41d4-a716-44665544\"",
+        "\"urn:uuid:550e8400-e29b-41d4-a716-446\"",
+        "\"{550e8400-e29b-41d4-a716-446655440000abc}\"",
+        "\"{550e8400-e29b-41d4-a716-44665544}\"",
+        "\"{550e8400-e29b-41d4-a716-4466554400}\""
+      ]
+    }
+  ]
+}

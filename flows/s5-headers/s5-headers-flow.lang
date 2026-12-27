@@ -1,0 +1,57 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tMade : Ty := closed (tObj [need "status" (tEnum ["DONE", "INCOMPLETE"]), need "skipped" (maxItems 45 (tList tText)), need "note" (about "at most 40 words" tText)])
+
+def tChecked : Ty := closed (tObj [need "verdict" (tEnum ["SOUND", "CORRECTED", "UNSOUND"]), need "changes" (maxItems 7 (tList tText)), need "open" (maxItems 7 (tList tText))])
+
+def tBuilt : Ty := closed (tObj [need "status" (tEnum ["DONE", "INCOMPLETE"]), need "note" (about "at most 60 words" tText)])
+
+def tAttack : Ty := closed (tObj [need "verdict" (tEnum ["PASS", "FAULTS"]), need "faults" (maxItems 7 (tList tText))])
+
+def flow : Flow := agentCap 42 (workflow "s5-headers" "Writes and checks 19 import headers from the parent sources, and builds the crate download script" [title "Write headers" "one author for each issue", title "Check headers" "a second agent attacks and corrects each header", title "Fetch script" "builder and checker, at most 2 rounds"] noArgs [
+  val "issues" (listOf [
+    obj [put "id" (lit "apache/datafusion-sqlparser-rs#2642"), put "dir" (lit "apache-datafusion-sqlparser-rs-2642")],
+    obj [put "id" (lit "BurntSushi/jiff#526"), put "dir" (lit "BurntSushi-jiff-526")],
+    obj [put "id" (lit "BurntSushi/jiff#797"), put "dir" (lit "BurntSushi-jiff-797")],
+    obj [put "id" (lit "Hexagon/croner-rust#72"), put "dir" (lit "Hexagon-croner-rust-72")],
+    obj [put "id" (lit "hyperium/http#785"), put "dir" (lit "hyperium-http-785")],
+    obj [put "id" (lit "image-rs/image#2918"), put "dir" (lit "image-rs-image-2918")],
+    obj [put "id" (lit "kivikakk/comrak#972"), put "dir" (lit "kivikakk-comrak-972")],
+    obj [put "id" (lit "mitsuhiko/minijinja#1040"), put "dir" (lit "mitsuhiko-minijinja-1040")],
+    obj [put "id" (lit "Ogeon/palette#482"), put "dir" (lit "Ogeon-palette-482")],
+    obj [put "id" (lit "paupino/rust-decimal#903"), put "dir" (lit "paupino-rust-decimal-903")],
+    obj [put "id" (lit "petgraph/petgraph#974"), put "dir" (lit "petgraph-petgraph-974")],
+    obj [put "id" (lit "petgraph/petgraph#975"), put "dir" (lit "petgraph-petgraph-975")],
+    obj [put "id" (lit "RoaringBitmap/roaring-rs#359"), put "dir" (lit "RoaringBitmap-roaring-rs-359")],
+    obj [put "id" (lit "rust-ndarray/ndarray#1612"), put "dir" (lit "rust-ndarray-ndarray-1612")],
+    obj [put "id" (lit "servo/html5ever#763"), put "dir" (lit "servo-html5ever-763")],
+    obj [put "id" (lit "servo/rust-url#1155"), put "dir" (lit "servo-rust-url-1155")],
+    obj [put "id" (lit "sharksforarms/deku#603"), put "dir" (lit "sharksforarms-deku-603")],
+    obj [put "id" (lit "statrs-dev/statrs#463"), put "dir" (lit "statrs-dev-statrs-463")],
+    obj [put "id" (lit "uuid-rs/uuid#881"), put "dir" (lit "uuid-rs-uuid-881")]]),
+  par [
+    branch "headers" [
+      pipe "checked" "x" 19 (v "issues") [
+        stage "made" [
+          ask "reply" [label (say "write:[[x.dir]]"), phase "Write headers", crew "wf-builder" "opus" "xhigh", schema tMade] (file "author.txt" [own "x.id", own "x.dir"]),
+          done (v "reply")],
+        stage "seen" [
+          ask "verdict" [label (say "check:[[x.dir]]"), phase "Check headers", crew "wf-builder" "opus" "xhigh", schema tChecked] (file "checker.txt" [own "x.id", own "x.dir", put "skipped" (json (v "made.skipped"))]),
+          done (obj [own "x.dir", put "author" (v "made.status"), put "note" (v "made.note"), put "check" (v "verdict")])]],
+      done (v "checked")],
+    branch "fetch" [
+      keep "faults" (tMaybe (tList tText)) noValue,
+      keep "end" (tMaybe tAttack) noValue,
+      rounds "round" 2 [
+        ask "built" [label (say "fetch:build:[[round]]"), phase "Fetch script", crew "wf-builder" "opus" "xhigh", schema tBuilt] (file "fetch-build.txt" [own "round", put "faults" (json (v "faults"))]),
+        ifNull "built" [done (obj [put "error" (say "round [[round]]: the builder gave no reply"), own "end"])],
+        ask "attack" [label (say "fetch:check:[[round]]"), phase "Fetch script", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "fetch-check.txt" [put "note" (v "built.note")]),
+        ifNull "attack" [done (obj [put "error" (say "round [[round]]: the checker gave no reply"), own "end"])],
+        set "end" (v "attack"),
+        set "faults" (v "attack.faults"),
+        when (same (v "attack.verdict") (lit "PASS")) [stop]],
+      done (obj [put "error" noValue, own "end"])]],
+  done (obj [own "headers", own "fetch"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-headers/s5-headers-flow.lang" flow) onInt

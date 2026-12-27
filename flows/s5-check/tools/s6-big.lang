@@ -1,0 +1,46 @@
+-- issue-laws S5: does one large header fit in one langc process? Made-up crates and made-up headers only.
+-- Entries: big ROOT makes ROOT and runs the two cases of section 1. search ROOT SPEC... measures each SPEC (functions,inputs,long|short,good|wrong) in a ROOT that exists. clean ROOT deletes what a stopped run left.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt, utf8)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root, Count, counts, hasCounts, nth)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, small, outText, errText, codeText, Step, fine, tell, both, after, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (TestLabel, steps, inOrder, putText)
+import "/Users/oobi/Documents/issue-laws-work/s5-compile-test.lang" (JsonText, RustText, IssueNumber, RustRow, rustRows, rowOf, rustTexts, issueNumbers, jsonList, entryJson, objectJson, madeUp, goodImport, goodBlock, goodObject, crateNumbers, crateDir, compileRun, buildRun, longRun, headerFile, runningFile, suiteOf)
+
+-- 1. The text for s5-compile-test.lang.
+-- 6g. One large header in one process. 14 has F functions with I long inputs each: f1 gives a value without PartialEq, f2 to f4 have other types, the others are u8 to u8. 15 is the same header with a type error in each closure.
+def BigSize : Type 0 := Prod Int Int
+def BigText : Type 0 := Prod RustText RustText
+def bigText : BigText := pair "1_u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60" "a long line of made-up words for the input of a function that reads text, with no meaning and no end, so that each piece of the program has a long line, as a real header can have when a model writes its inputs in full"
+def numbersTo : Int -> List Int := fun (last : Int) => fold (fun (x : Int) (rest : Bool -> List Int) (stop : Bool) => boolIf stop (issueNumbers []) (cons x (rest (intEq x last)))) (fun (_ : Bool) => issueNumbers []) crateNumbers (intEq last 0)
+def bigFaults : BigSize -> Text := fun (s : BigSize) => textJoin "; " (bind (numbersTo (first s)) (fun (n : Int) => bind (rustTexts ["never_panics", "same_as"]) (fun (form : Text) => map (fun (i : Int) => "f{intToText n} input {intToText i} ({form})") (numbersTo (second s)))))
+def lawBigFaults : Path (Prod (List Int) Text) (pair (numbersTo 3) (bigFaults (pair 2 2))) (pair (issueNumbers [1, 2, 3]) "f1 input 1 (never_panics); f1 input 2 (never_panics); f1 input 1 (same_as); f1 input 2 (same_as); f2 input 1 (never_panics); f2 input 2 (never_panics); f2 input 1 (same_as); f2 input 2 (same_as)") := refl
+def bigClosure : BigText -> RustText -> Int -> RustText := fun (t : BigText) (a : RustText) (n : Int) => option "|n: u8| double({a}).wrapping_add(n).wrapping_add([{first t}].iter().copied().fold({intToText n}, u8::wrapping_add))" (fun (x : RustRow) => second x) (rowOf (rustRows [pair 1 "|n: u8| made_up::plain(double({a}).wrapping_add(n))", pair 2 "|n: u8| usize::from(double({a}).wrapping_add(n))", pair 3 "|v: Vec<u8>| usize::from(double({a})).wrapping_add(v.len())", pair 4 "|s: &str| usize::from(double({a})).wrapping_add(s.len())"]) n)
+def bigInput : BigText -> Int -> Int -> RustText := fun (t : BigText) (n i : Int) => option "start.wrapping_add([{first t}].iter().copied().fold({intToText i}, u8::wrapping_add))" (fun (x : RustRow) => second x) (rowOf (rustRows [pair 3 "vec![{first t}, {intToText i}]", pair 4 "\"{second t} {intToText i}\""]) n)
+def bigObject : BigText -> BigSize -> RustText -> IssueNumber -> JsonText := fun (t : BigText) (s : BigSize) (a : RustText) (k : IssueNumber) => objectJson k madeUp goodImport goodBlock (map (fun (n : Int) => entryJson "f{intToText n}" (bigClosure t a n) (map (bigInput t n) (numbersTo (second s)))) (numbersTo (first s)))
+def bigHeaderJson : BigText -> BigSize -> JsonText := fun (t : BigText) (s : BigSize) => jsonList (map (fun (k : IssueNumber) => boolIf (intEq k 14) (bigObject t s "2" k) (boolIf (intEq k 15) (bigObject t s "\"x\"" k) (goodObject k))) crateNumbers)
+def bigSize : BigSize := pair 8 3
+def bigCases : Root -> Step := fun (r : Root) => putText (headerFile r) (bigHeaderJson bigText bigSize) (inOrder (steps [
+  longRun "one large header fits in one process" (compileRun (command ["oneAt", r, "1", "own-crate-14"])) 1 (counts [pair "own-crate-14: COMPILES WITHOUT same_as: f1\n" 1, pair "RUN_OOM" 0]),
+  longRun "a type error in each closure of a large header" (compileRun (command ["oneAt", r, "1", "own-crate-15"])) 1 (counts [pair "own-crate-15: HEADER FAULT: {bigFaults bigSize}\n" 1, pair "RUN_OOM" 0])]))
+def big : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => suiteOf bigCases r)) onInt
+
+-- 2. The search. One line for each SPEC. The lines of compile.rs after the run show which build was the last one: all lines = the first build, fewer lines = a later build.
+def shortText : BigText := pair "1_u8, 2, 3" "a text"
+def Spec : Type 0 := List Text
+def numberOf : Text -> Int := fun (t : Text) => option 1 (fun (n : Int) => n) (textToInt t)
+def sizeOfSpec : Spec -> BigSize := fun (p : Spec) => pair (numberOf (nth p 0)) (numberOf (nth p 1))
+def textOfSpec : Spec -> BigText := fun (p : Spec) => boolIf (textEq (nth p 2) "long") bigText shortText
+def isWrong : Spec -> Bool := fun (p : Spec) => textEq (nth p 3) "wrong"
+def numberOfSpec : Spec -> IssueNumber := fun (p : Spec) => boolIf (isWrong p) 15 14
+def dirOfSpec : Spec -> Text := fun (p : Spec) => "own-crate-{intToText (numberOfSpec p)}"
+-- `same`: all functions are u8 to u8, so no pair has a type error, and the compiler output is short.
+def isSame : Spec -> Bool := fun (p : Spec) => textEq (nth p 3) "same"
+def sameObject : BigText -> BigSize -> IssueNumber -> JsonText := fun (t : BigText) (s : BigSize) (k : IssueNumber) => objectJson k madeUp goodImport goodBlock (map (fun (n : Int) => entryJson "f{intToText n}" (bigClosure t "2" (intAdd n 10)) (map (bigInput t 10) (numbersTo (second s)))) (numbersTo (first s)))
+def headerOfSpec : Spec -> JsonText := fun (p : Spec) => boolIf (isSame p) (jsonList (map (fun (k : IssueNumber) => boolIf (intEq k 14) (sameObject (textOfSpec p) (sizeOfSpec p) k) (goodObject k)) crateNumbers)) (bigHeaderJson (textOfSpec p) (sizeOfSpec p))
+def wantedOf : Spec -> Text := fun (p : Spec) => boolIf (isSame p) "own-crate-14: COMPILES\n" (boolIf (isWrong p) "own-crate-15: HEADER FAULT: {bigFaults (sizeOfSpec p)}\n" "own-crate-14: COMPILES WITHOUT same_as: f1\n")
+def specsOf : List Bytes -> List Spec := fun (xs : List Bytes) => filter (fun (p : Spec) => intEq (natToInt (listLen p)) 4) (map (fun (b : Bytes) => textSplit "," (utf8 b)) xs)
+def flatText : Int -> Text -> Text := fun (_ : Int) (t : Text) => textReplace "\n" " / " (textSlice t 0 330)
+def timed : Command -> Command := fun (c : Command) => listAppend (command ["/usr/bin/time", "-p"]) c
+def oneSpec : Root -> Spec -> Step := fun (r : Root) (p : Spec) => after small (command ["/bin/rm", "-rf", runningFile r, "{crateDir r (numberOfSpec p)}/harness-compile"]) (fun (_ : Output) => putText (headerFile r) (headerOfSpec p) (after buildRun (compileRun (command ["showAt", r, "1", dirOfSpec p])) (fun (shown : Output) => putText "{r}/show.txt" (outText shown) (after buildRun (timed (compileRun (command ["oneAt", r, "1", dirOfSpec p]))) (fun (o : Output) => after small (command ["/usr/bin/wc", "-l", "-c", "{r}/show.txt", "{crateDir r (numberOfSpec p)}/harness-compile/src/bin/compile.rs"]) (fun (w : Output) => tell "== {textJoin "," p}: show exit {codeText shown}, exit {codeText o}, wanted line {boolIf (hasCounts (outText o) (counts [pair (wantedOf p) 1])) "YES" "NO"}\n  {flatText 0 (nth (textSplit "{dirOfSpec p}: " (outText o)) 1)}\n  {flatText 0 (errText o)}\n{outText w}" fine))))))
+def search : Entry := entryOf 1000000000 0 (withRoot (fun (xs : List Bytes) (r : Root) => inOrder (map (oneSpec r) (specsOf xs)))) onInt
+def clean : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => after small (command ["/bin/rm", "-rf", runningFile r, "{crateDir r 14}/harness-compile/target", "{crateDir r 15}/harness-compile/target"]) (fun (o : Output) => after small (command ["/usr/bin/find", r, "-name", "target", "-o", "-name", "RUNNING"]) (fun (f : Output) => after small (command ["/bin/df", "-g", r]) (fun (d : Output) => tell "rm exit {codeText o}, target and RUNNING that are left: [{outText f}]\n{outText d}" fine))))) onInt

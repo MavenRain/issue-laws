@@ -1,0 +1,22 @@
+Measure if one large header fits in one langc process. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+S = /private/tmp/claude-501/s/111893687596/scratchpad (your scratch files go here, names start with `s6-big`)
+
+BACKGROUND: W/s5-compile.lang compiles one import header for each of 19 issues on the source of a parent crate. A langc process has a fixed arena of 2 GiB (`langc: RUN_OOM: ... the arena limit is reached`, exit 125). One process did not have room for 19 small made-up issues, so `all` now starts one child process (`issueAt`) for each issue. Nobody measured if ONE large issue fits. The largest real header, statrs-dev-statrs-463, gives a program of 1181 lines (`show`).
+
+DO
+1. Read the helpers in W/s5-compile-test.lang by windows: how a root is made (`madeCrate`, `putText`, the made-up header file, the entries `repairs`, `pairs`, `children`), and how `oneAt` and `issueAt` are started. HANDOFF notes: the first two sections of W/flows/s5-headers/HANDOFF-compile.md.
+2. Write S/s6-big.lang: it makes a new root S/s6-big-root with a made-up crate and one large made-up header: 8 functions, 3 inputs for each, all laws forms that the script makes, one function whose result has no PartialEq (so the second build without same_as is made too), and long but correct input text, so that the program is at least as long as 1181 lines. Then it starts `oneAt` for this issue, and prints the exit code, the result line and the time.
+   Second case: the same header with a type error in each of the 8 functions, so that the compiler output is as long as it can be. The wanted result is HEADER FAULT with the right places, not RUN_OOM and not UNKNOWN.
+3. If one gives RUN_OOM: find the smallest header that does (functions x inputs), and name the definition in the message. Do not repair the script.
+4. Write W/flows/s5-check/HANDOFF-big.md, at most 40 lines: the numbers (functions, inputs, program lines, exit, result line, seconds), and the exact text to add to W/s5-compile-test.lang as a new small group of cases with its own entry `big` and a line in `main`. Do not edit W/s5-compile-test.lang: another agent does that.
+
+STATUS: NO FAULT = both cases gave the wanted result. FAULT = RUN_OOM or a wrong result, with the proof. INCOMPLETE = anything else.
+
+RULES
+- langc only with mcp__langc__check and mcp__langc__run (foreground, below 240 s for each run). Bash may start only `errgrep`, one call, no pipe, chain or prefix. New scripts in errand-lang only: read /Users/oobi/Documents/errand-lang/SKILL.md only if you need it. A law stands before the code, and no law is made weaker.
+- No real header and no real crate: `one` and `all` on W are forbidden, and so is `main` of the test file. Do not open W/expected, an issue text, a model output or a `fix` directory.
+- One cargo build at a time. Delete the `target` directories of your root at the end.
+- If the disk hook stops a command (30 GiB floor), stop, and give a fault that starts with "DISK".
+- You are stopped after about 12 messages with tool calls. Put independent calls in one message, and write the hand-off file by message 9.

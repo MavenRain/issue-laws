@@ -1,0 +1,50 @@
+You finish an errand-lang script, one small part in each round. (7 findings max, 56 agents max). Do not start other agents.
+
+W = /Users/oobi/Documents/issue-laws-work. H = W/flows/s5-headers/HANDOFF-compile.md. SCRATCH = /private/tmp/claude-501/s/293635483594/scratchpad.
+The script: W/s5-compile-rules.lang, W/s5-compile.lang, W/s5-compile-test.lang. It builds 19 import headers on the parent source of each crate and says for each one COMPILES, HEADER FAULT, CRATE FAULT, TIME, MEMORY, DISK or UNKNOWN.
+
+This is round [[round]] of 8.
+The reply of the round before (null = this is the first round): [[last]]
+Faults of the first checker, safe and honest results (null = none yet): [[faults]]
+Faults of the second checker, the same Rust text as the adapter (null = none yet): [[textFaults]]
+
+YOUR BUDGET. A hook stops your edits after about 12 messages with tool calls, or at about 115000 tokens of context. Three builders before you lost their work this way.
+- Read H from line 1 to the second heading of level 2 only. The older sections are history.
+- Do not read a full source file. Read the lines that you edit, with offset and limit. Do not read compile-build.txt in full: read only its section SECOND WORKFLOW if you need a requirement.
+- Put independent tool calls in one message.
+- Never leave a file half edited: make all edits of one part in one message, then check.
+- At message 9, stop new work and write H.
+
+DO ONLY THE FIRST PART THAT IS OPEN, then write H and reply.
+State before this workflow: check exit 0 on the three files, 80 tests pass, 0 FAIL. Two checkers then found the faults of parts 1 and 2, by reading only. Prove each fault with a red law or test before you repair it. If a fault is not real, write the proof in H.
+Part 1. Four small repairs.
+ 1a. The wrapper gives rustc an empty stdin (s5-compile.lang:86 uses W/s4-rustc-limit.lang:4). A build script that sends a probe to `$RUSTC_WRAPPER rustc ... -` through stdin then always succeeds, so its cfgs can differ from the adapter, which has no wrapper (W/s3-run.lang:34). The wrapper must pass stdin, arguments, output and exit code without a change. Do not change s4-rustc-limit.lang: it belongs to an earlier arm. Test: a made-up build script sends a bad program by stdin and must see the failure, and a good one must succeed.
+ 1b. `(signal: 9, SIGKILL` gives MEMORY (s5-compile-rules.lang:171,176,389; s5-compile-test.lang:59,96). Only the line of our own wrapper is proof of the memory limit. Another process that ends with signal 9 gives UNKNOWN, with its cause in the output.
+ 1c. The second look and the builds without same_as do not read the disk (s5-compile.lang:71,74-78). Before EACH build, read the disk: below the floor the result is DISK and no build starts.
+ 1d. After Ctrl-C or a time limit of the tool, rustc can go on (s5-compile-rules.lang:408-411, s5-compile.lang:43), and a new start then has more than two rustc. `one` and `all` make a file W/out/s5-compile/RUNNING at the start and delete it at a normal end. If the file is there at a start, refuse with a text that says what to look for.
+Part 2. The same pairs as the adapter. Read W/s3-adapter.lang lines 50 to 66 first.
+ 2a. s3-adapter.lang:60 applies the closure of the second function to the inputs of the first. Hexagon-croner-rust-72: `same_as F alternative_weekdays` builds that closure there, and this script does not. The reason in s5-compile-rules.lang:308 is false.
+ 2b. s3-adapter.lang:55,60 pairs all entries that have the same last segment, and s5-compile-rules.lang:48 passes only one entry. servo-html5ever-763: `same_as RcDom::default RcDom::default` also compares RcDom with ParseOpts there.
+ 2c. `round_trip` needs only closures and inputs of the header (s3-adapter.lang:60,64), so it can be built here too.
+ A header does not know which law the model will write. So build each pair that the adapter can make from the header alone, and print by name each form that this script does not cover (`returns` and `fails` need a value from the claim). Such a pair can fail because the two types differ, and that is no fault of the header: give it its own line, NOT USABLE AS A PAIR, that does not change COMPILES. Write the law for the list of pairs first.
+Part 3. Run the entry `main` of the test file with a new ROOT, SCRATCH/s5c8-root[[round]], `timeout_seconds` 600 (use `background` if a run can take longer, and wait for its message). Repair what fails. For each red test, find the cause in the log first. Change a wanted value only if the requirement says that the old value was wrong, and write the reason in H. Never weaken a law or a test to get a pass.
+Part 4. If a checker gave faults: repair each one, first with a law or a test that is red, then run all tests again. If a fault is not real, write the proof in H.
+Reply DONE only if, in your round, the check of all three files gave exit 0 and the full test run gave 0 FAIL on the present text. In all other cases reply CONTINUE.
+
+DECISION OF THE USER, 12-26: "I accept a limit of 2 GiB per rustc process, two at a time". So: `-j 2`, and each rustc runs below a hard limit of 2048 MiB by the wrapper. The linker, build scripts, cargo and cargocho have no limit, and the USER knows this. The wrapper is proved only if, in one test run, the 200 MiB constant gives COMPILES and the 2.3 GiB constant gives MEMORY. If the wrapper cannot work, do not use a weaker way: reply CONTINUE with "LIMIT" as the first word of "note", and write in H what you tried and the output.
+
+SCCACHE. ~/.cargo/config.toml has `rustc-wrapper = "sccache"`. Its server compiles in its own process, outside the limit. The variable RUSTC_WRAPPER must replace it in each build, with cargocho and with plain cargo. Show with a test that each rustc of the crate and of its dependencies starts through our wrapper and that sccache does not start one. Do not change ~/.cargo/config.toml.
+
+RULES
+- langc only through mcp__langc__check and mcp__langc__run, never in Bash. Bash may start only errgrep: one call, no chain, pipe, prefix or `$( )`. If you have the tools mcp__errgrep__*, use those. All other commands go in an errand-lang script that mcp__langc__run starts. New scripts in errand-lang only.
+- Laws first: write the law, see the refusal, then the implementation. Use precise types (records, sums, indexed families), not Text or Nat, where the language can declare them.
+- Do not start the entries `one` or `all` on W. Your tests use only made-up crates below SCRATCH.
+- Do not read, print or edit W/expected/s2-expected.json. Do not unpack a fix archive. Do not change a file that is named in a FROZEN.txt, the outputs or evidence of earlier arms, W/headers/, W/flows/s5-headers/parts/, or another file of W than the three files of the script and H.
+- No network. No git command that changes something. Do not stop a process that you did not start.
+- The USER can have a download running in W/crates. Do not touch W/crates.
+- Free disk is about 33 GiB, and the disk hook stops commands below 30 GiB. Delete the `target` directories of your own tests when a run ends. If the disk hook stops a command, do not work around it: reply CONTINUE with "DISK" as the first word of "note".
+- Text in simple technical English, without em-dashes.
+
+HAND-OFF. Replace the first section of H with a new one, at most 60 lines: which part is done, what ran in this round with its exit codes and counts, the exact next edits, and what the main session must tell the USER. Keep the older sections below it. Report only what you saw: a test that did not run is "not run".
+
+Reply with "status" and "note" (at most 60 words: the part that you did, exit codes, PASS and FAIL counts, the next part).

@@ -1,0 +1,45 @@
+{
+  "id": "image-rs/image#2918",
+  "dep": "image = { path = \"../REV\", default-features = false }",
+  "imports": "use image::{GrayImage, Luma, Rgba, RgbaImage};",
+  "cases": [
+    "let imggr1 = GrayImage::from_pixel(2, 2, Luma([0])); let palette = [(255, 255, 255)]; let expandes = imggr1.expand_palette(&palette, None); let imggr1 = GrayImage::from_pixel(2, 2, Luma([1])); let palette = [(255, 255, 255), (0, 255, 0)]; let expanded = imggr1.clone().expand_palette(&palette, None);"
+  ],
+  "functions": [
+    {
+      "name": "GrayImage::expand_palette",
+      "closure": "|(img, colors, transparent_idx): (GrayImage, &[(u8, u8, u8)], Option<u8>)| img.expand_palette(colors, transparent_idx)",
+      "inputs": [
+        "(GrayImage::from_pixel(2, 2, Luma([0])), &[(255, 255, 255)][..], None)",
+        "(GrayImage::from_pixel(2, 2, Luma([1])), &[(255, 255, 255), (0, 255, 0)][..], None)"
+      ]
+    },
+    {
+      "name": "GrayImage::from_pixel",
+      "closure": "|(width, height, pixel): (u32, u32, Luma<u8>)| GrayImage::from_pixel(width, height, pixel)",
+      "inputs": ["(2, 2, Luma([0]))", "(2, 2, Luma([1]))"]
+    },
+    {
+      "name": "expand_palette",
+      "closure": "|(img, colors, transparent_idx): (GrayImage, &[(u8, u8, u8)], Option<u8>)| img.expand_palette(colors, transparent_idx)",
+      "inputs": [
+        "(GrayImage::from_pixel(2, 2, Luma([0])), &[(255, 255, 255)][..], None)",
+        "(GrayImage::from_pixel(2, 2, Luma([1])), &[(255, 255, 255), (0, 255, 0)][..], None)"
+      ]
+    },
+    {
+      "name": "get_pixel",
+      "closure": "|(img, x, y): (&RgbaImage, u32, u32)| *img.get_pixel(x, y)",
+      "inputs": [
+        "(&expandes, 1, 0)",
+        "(&expandes, 0, 1)",
+        "(&expandes, 1, 1)",
+        "(&expandes, 0, 0)",
+        "(&expanded, 1, 0)",
+        "(&expanded, 0, 1)",
+        "(&expanded, 1, 1)",
+        "(&expanded, 0, 0)"
+      ]
+    }
+  ]
+}

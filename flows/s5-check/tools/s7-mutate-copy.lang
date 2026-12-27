@@ -1,0 +1,35 @@
+-- repair-mutate on a scratch copy of the scripts of W. Only the import lines change: absolute to relative. W is read, not written.
+-- The second form of a relative import ("./") is tried for a definition only when the first form gives exit 2.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root, nth)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, Limits, small, outText, errText, codeText, Step, fine, tell, after, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (inOrder, putText)
+
+def mutateLimit : Limits := pair (durationOf 900000000000) 4000000
+
+def targets : List Text := textSplit " " "askAbout,lawAskAbout foundFault,lawFoundFault resultByFull,lawResultByFull distinctNamed,lawDistinctNamed distinctKeys,lawDistinctKeys unbuiltAmong,lawUnbuiltAmong placesOfSites,lawPlacesOfSites askFor,lawAskFor"
+
+def project : Root -> Text -> Text := fun (r : Root) (form : Text) => "{r}-mutate-{form}"
+
+def dots : Text -> Text := fun (form : Text) => textReplace "flat" "" (textReplace "dot" "./" form)
+
+def relative : Text -> Text -> Text := fun (form body : Text) => textReplace "import \"{work}/" "import \"{dots form}" body
+
+def copyOne : Root -> Text -> Text -> Step := fun (r : Root) (form name : Text) => after mutateLimit (command ["/bin/cat", "{work}/{name}"]) (fun (o : Output) => putText "{project r form}/{name}" (relative form (outText o)) fine)
+
+def namesIn : Text -> List Text := fun (found : Text) => filter (fun (name : Text) => boolNot (textEq name "")) (textSplit "\n" (textReplace "{work}/" "" found))
+
+def copyAll : Root -> Text -> Step := fun (r : Root) (form : Text) => after small (command ["/bin/mkdir", "-p", project r form]) (fun (_ : Output) => after small (command ["/usr/bin/find", work, "-maxdepth", "1", "-name", "*.lang"]) (fun (o : Output) => inOrder (map (copyOne r form) (namesIn (outText o)))))
+
+def mutate : Text -> Text -> Command := fun (root t : Text) => command ["/Users/oobi/.local/bin/repair-mutate", "--errand", "/Users/oobi/.local/bin/langc", "--file", "s5-compile-rules.lang", "--project", root, "--entry", "s5-compile-rules.lang", "--def", nth (textSplit "," t) 0, "--law", nth (textSplit "," t) 1]
+
+def report : Root -> Text -> Text -> Output -> Step -> Step := fun (r : Root) (form t : Text) (o : Output) (next : Step) => putText "{r}.mutate-{form}-{nth (textSplit "," t) 0}.txt" "{outText o}\n{errText o}\nEXIT {codeText o}\n" (tell "== {form} {t}: exit {codeText o}\n{textSlice (outText o) 0 600}\n{textSlice (errText o) 0 200}" next)
+
+def dotTarget : Root -> Text -> Step := fun (r : Root) (t : Text) => after mutateLimit (mutate (project r "dot") t) (fun (o : Output) => report r "dot" t o fine)
+
+def oneTarget : Root -> Text -> Step := fun (r : Root) (t : Text) => after mutateLimit (mutate (project r "flat") t) (fun (o : Output) => report r "flat" t o (inOrder (map (dotTarget r) (filter (fun (_ : Text) => textEq (codeText o) "2") [t]))))
+
+def leftAbsolute : Root -> Step := fun (r : Root) => after small (command ["/Users/oobi/.local/bin/errgrep", "-n", "^import \"/", "{project r "flat"}/s5-compile-rules.lang", "{project r "flat"}/s3-adapter.lang", "{project r "flat"}/s5-fetch-rules.lang"]) (fun (o : Output) => tell "absolute imports left: [{textSlice (outText o) 0 400}]" fine)
+
+def main : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => inOrder [copyAll r "flat", copyAll r "dot", leftAbsolute r, inOrder (map (oneTarget r) targets)])) onInt

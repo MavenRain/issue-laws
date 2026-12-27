@@ -1,0 +1,14 @@
+{
+  "id": "BurntSushi/jiff#797",
+  "dep": "jiff = { path = \"../REV/crates/jiff\", default-features = false }",
+  "imports": "use jiff::civil::{time, Time};\nuse jiff::Span;",
+  "cases": ["let start = time(0, 0, 0, 1); let span = Span::new().nanoseconds(i64::MAX);"],
+  "functions": [
+    { "name": "Time::wrapping_add", "closure": "|t: Time| t.wrapping_add(span)", "inputs": ["start"] },
+    { "name": "wrapping_sub", "closure": "|t: Time| t.wrapping_sub(span)", "inputs": ["start.wrapping_add(span)"] },
+    { "name": "time", "closure": "|(h, m, s, n): (i8, i8, i8, i32)| time(h, m, s, n)", "inputs": ["(0, 0, 0, 1)"] },
+    { "name": "Span::new", "closure": "|_: ()| Span::new()", "inputs": ["()"] },
+    { "name": "nanoseconds", "closure": "|n: i64| Span::new().nanoseconds(n)", "inputs": ["i64::MAX"] },
+    { "name": "wrapping_add", "closure": "|t: Time| t.wrapping_add(span)", "inputs": ["start"] }
+  ]
+}

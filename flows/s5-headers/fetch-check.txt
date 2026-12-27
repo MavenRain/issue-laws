@@ -1,0 +1,20 @@
+Attack a new errand-lang script before the USER starts it in a terminal. Read only: change nothing. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+Files: W/s5-cargo-fetch-rules.lang, W/s5-cargo-fetch.lang, W/s5-cargo-fetch-test.lang. The builder's notes are claims, not facts: W/flows/s5-headers/HANDOFF-cargo-fetch.md. Its reply: [[note]]
+For comparison: W/s3-fetch.lang (fetchCrates) and W/s3-run.lang lines 25 to 60 (manifest and paths).
+
+THE REQUIREMENT: `fetch REV` runs cargo fetch for the 19 harness crates of W/headers/s2-test.json, download only. It stops below 31764480 KiB of free disk space, continues after a failed crate, skips a complete one, gives exit 0 only if all 19 are fetched, and refuses `fix` while a fix directory is missing. `dry` has no network and no write. No entry builds or unpacks anything.
+
+TRY TO BREAK IT
+1. Can an entry exit 0 when a crate failed, was skipped without being complete, or the header file has a wrong count?
+2. Does the manifest land where s3-run.lang builds, with the same text, so that an offline build then finds each crate? Is the cargo home the same one?
+3. Can a step compile, run a build script, write outside W/crates and the cargo home, or write over evidence?
+4. Is the disk floor read before each crate, with the right unit and direction?
+5. Is a file changed that is in W/evidence/s2/test/FROZEN.sha256 or RUNNER.sha256?
+6. Do the laws state the requirement, or only repeat the implementation?
+7. Run mcp__langc__check on the two scripts, then the offline test entry one time. Never start `fetch`: it needs the network and belongs to the USER.
+
+langc only with mcp__langc__check and mcp__langc__run. Bash may start only `errgrep`, one call, no pipe, chain or prefix, on named files. Do not open W/expected, a fix archive or an issue text. Do not stop programs that you did not start.
+
+REPLY: PASS only if you ran the checks and found no fault that must be repaired. Give each fault in at most 40 words with file:line and a concrete failure.

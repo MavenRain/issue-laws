@@ -1,0 +1,15 @@
+{
+  "id": "Ogeon/palette#482",
+  "dep": "palette = { path = \"../REV/palette\", default-features = false, features = [\"std\"] }",
+  "imports": "use palette::convert::{FromColorUnclamped, IntoColorUnclamped};\nuse palette::{FromColor, Hsl, Srgb};",
+  "cases": [
+    "let blue = 0.99999994_f32; let rgb = Srgb::new(1.0, 1.0, blue); let hsl: Hsl = Hsl::from_color_unclamped(rgb);",
+    "let blue = 0.9999999_f32; let rgb = Srgb::new(1.0, 1.0, blue); let hsl: Hsl = Hsl::from_color_unclamped(rgb);"
+  ],
+  "functions": [
+    { "name": "Srgb::new", "closure": "|c: (f32, f32, f32)| -> Srgb { Srgb::new(c.0, c.1, c.2) }", "inputs": ["(1.0, 1.0, blue)"] },
+    { "name": "Hsl::from_color_unclamped", "closure": "|rgb: Srgb| -> Hsl { Hsl::from_color_unclamped(rgb) }", "inputs": ["rgb"] },
+    { "name": "into_color_unclamped", "closure": "|hsl: Hsl| -> Srgb { hsl.into_color_unclamped() }", "inputs": ["hsl"] },
+    { "name": "Hsl::from_color", "closure": "|rgb: Srgb| -> Hsl { Hsl::from_color(rgb) }", "inputs": ["rgb"] }
+  ]
+}

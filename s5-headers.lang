@@ -1,0 +1,86 @@
+-- issue-laws S5: the check, the merge and the freeze of the 19 import headers. The rules and their laws are in s5-headers-rules.lang.
+-- Entries: check (writes nothing), merge (writes headers/s2-test.json, again and again until the freeze), freeze (writes HEADERS.sha256, one time).
+-- `checkAt ROOT`, `mergeAt ROOT` and `freezeAt ROOT` do the same in another root, for the tests. No entry prints the text of a header.
+import "s2-select.lang" (Command, command, onInt)
+import "s3-fetch.lang" (work)
+import "s4-a3-rules.lang" (FilePath)
+import "s5-fetch-rules.lang" (Root, DirPath, Outcome)
+import "s5-fetch.lang" (Output, Ran, notRan, ranOf, Limits, small, codeText, outText, errText, isOk, Step, fine, tell, bad, both, after, must, mustOut, ending, argText)
+import "s5-headers-rules.lang" (IssueId, FileName, FileBytes, noFileBytes, dirOf, partFile, wantedIds, sumsLine, SumsExit, RunsExit, headerCap, writeTurn, WriteAct, Refusal, mergeAct, freezeAct, SetFault, setFaults, Fault, partFaults, wantedCount, refusalText, setLine, partLine, CheckState, noCheckState, tallied, mergedAct)
+
+-- 1. The files of a root.
+def partsDir : Root -> DirPath := fun (r : Root) => "{r}/flows/s5-headers/parts"
+def partPath : Root -> IssueId -> FilePath := fun (r : Root) (i : IssueId) => "{partsDir r}/{partFile i}"
+def schemaPath : Root -> IssueId -> FilePath := fun (r : Root) (i : IssueId) => "{r}/out/s5-prepared/{dirOf i}/schema.json"
+def selectionPath : Root -> FilePath := fun (r : Root) => "{r}/evidence/s2/issues/selection.json"
+def headersFile : Root -> FilePath := fun (r : Root) => "{r}/headers/s2-test.json"
+def sumsFile : Root -> FilePath := fun (r : Root) => "{r}/evidence/s2/test/HEADERS.sha256"
+def runsDir : Root -> DirPath := fun (r : Root) => "{r}/out/s5-test"
+
+-- 2. Files. A file over the cap is the same as a file that cannot be read.
+def someBytes : Bytes -> FileBytes := fun (b : Bytes) => some b
+def withFile : FilePath -> (FileBytes -> Step) -> Step := fun (p : FilePath) (k : FileBytes -> Step) => option (k noFileBytes) (fun (fp : FsPath) => scriptBind (Capped FsErr Bytes) Outcome (fsRead fp headerCap) (fun (r : Capped FsErr Bytes) => k (fold (fun (b : Bytes) => someBytes b) noFileBytes (fun (_ : FsErr) => noFileBytes) r))) (fsPath (textToBytes p))
+def sameBytes : Bytes -> FileBytes -> Bool := fun (b : Bytes) (f : FileBytes) => option false (fun (x : Bytes) => bytesEq b x) f
+-- Writes a file, reads it back and compares.
+def written : FilePath -> Bytes -> Step -> Step := fun (p : FilePath) (b : Bytes) (next : Step) => option (bad "STOP: bad path {p}") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) Outcome (fsWrite fp b) (fun (r : Result FsErr Unit) => resultCase FsErr Unit Step (fun (_ : FsErr) => bad "STOP: {p} cannot be written") (fun (_ : Unit) => withFile p (fun (f : FileBytes) => boolIf (sameBytes b f) next (bad "STOP: {p} does not have the bytes that were written"))) r)) (fsPath (textToBytes p))
+
+-- 3. The check. Each part and each schema is read one time.
+def idFilter : Text := ".[] | select(.role == \"test\" and .law == true) | .id"
+def withWanted : Root -> (List IssueId -> Step) -> Step := fun (r : Root) (k : List IssueId -> Step) => mustOut small (command ["/usr/bin/jq", "-r", idFilter, selectionPath r]) (fun (o : Output) => k (wantedIds (textLines (outText o))))
+def fileNames : Root -> Text -> List FileName := fun (r : Root) (t : Text) => filter (fun (n : FileName) => boolNot (textEq n "")) (textLines (textReplace "{partsDir r}/" "" t))
+def withListed : Root -> (List FileName -> Step) -> Step := fun (r : Root) (k : List FileName -> Step) => mustOut small (command ["/usr/bin/find", partsDir r, "-maxdepth", "1", "-name", "*.json"]) (fun (o : Output) => k (fileNames r (outText o)))
+def CheckStateStep : Type 0 := CheckState -> Step
+def partDone : IssueId -> FileBytes -> List Fault -> CheckState -> CheckStateStep -> Step := fun (i : IssueId) (b : FileBytes) (fs : List Fault) (t : CheckState) (rest : CheckStateStep) => tell (partLine i fs) (rest (tallied b fs t))
+def setDone : List SetFault -> CheckState -> CheckStateStep -> Step := fun (fs : List SetFault) (t : CheckState) (k : CheckStateStep) => fold (fun (f : SetFault) (rest : CheckStateStep) (acc : CheckState) => tell (setLine f) (rest (pair (intAdd (first acc) 1) (second acc)))) k fs t
+def eachPart : Root -> List IssueId -> List FileName -> CheckStateStep -> Step := fun (r : Root) (wanted : List IssueId) (listed : List FileName) (k : CheckStateStep) => fold (fun (i : IssueId) (rest : CheckStateStep) (t : CheckState) => withFile (partPath r i) (fun (b : FileBytes) => withFile (schemaPath r i) (fun (s : FileBytes) => partDone i b (partFaults i b s) t rest))) (fun (t : CheckState) => setDone (setFaults wantedCount wanted (first (second t)) listed) t k) wanted noCheckState
+def withChecked : Root -> CheckStateStep -> Step := fun (r : Root) (k : CheckStateStep) => withWanted r (fun (wanted : List IssueId) => withListed r (fun (listed : List FileName) => eachPart r wanted listed k))
+def checkStep : Root -> Step := fun (r : Root) => withChecked r (fun (t : CheckState) => boolIf (intEq (first t) 0) (tell "check: no fault in the parts and in the set" fine) (bad "check: number of faults: {intToText (first t)}"))
+
+-- 4. The merge. jq gets the bytes that were checked, so no part is read again.
+def mergeLimits : Limits := pair (durationOf 20000000000) 4000000
+def runInput : Limits -> Command -> Bytes -> Script Ran := fun (l : Limits) (c : Command) (input : Bytes) => option (scriptPure Ran (notRan "bad command")) (fun (sp : CmdSpec) => scriptBind ProcResult Ran (procRun sp input) (fun (r : ProcResult) => scriptPure Ran (ranOf (textJoin " " c) r))) (cmdSpec (map textToBytes c) (first l) (second l) 100000)
+def joined : List Bytes -> Bytes := fun (xs : List Bytes) => fold (fun (b rest : Bytes) => bytesConcat b (bytesConcat b"\n" rest)) b"" xs
+def decide : WriteAct -> Step -> Step := fun (a : WriteAct) (next : Step) => either (fun (_ : Unit) => next) (fun (x : Refusal) => bad "REFUSED: {refusalText x}") a
+-- The merged list must have each id of the checked parts one time.
+def withMerged : CheckState -> (Bytes -> Step) -> Step := fun (t : CheckState) (k : Bytes -> Step) => scriptBind Ran Outcome (runInput mergeLimits (command ["/usr/bin/jq", "-s", "sort_by(.id)"]) (joined (second (second t)))) (fun (r : Ran) => either (fun (x : Text) => bad "STOP: {x}") (fun (o : Output) => boolIf (isOk o) (decide (mergedAct (first (second t)) (first (second o))) (k (first (second o)))) (bad "STOP: jq exit {codeText o}: {errText o}")) r)
+def withProbes : Root -> (SumsExit -> RunsExit -> Step) -> Step := fun (r : Root) (k : SumsExit -> RunsExit -> Step) => after small (command ["/bin/test", "-e", sumsFile r]) (fun (a : Output) => after small (command ["/bin/test", "-e", runsDir r]) (fun (b : Output) => k (first a) (first b)))
+-- Merge and freeze share an exclusive directory. Only the writer that made it may release it.
+def writerDir : Root -> DirPath := fun (r : Root) => "{r}/headers/.s5-writer"
+def pendingFile : Root -> FilePath := fun (r : Root) => "{writerDir r}/pending"
+def releaseWriter : Root -> Step := fun (r : Root) =>
+  both (must small (command ["/bin/rm", "-f", pendingFile r]) fine) (must small (command ["/bin/rmdir", writerDir r]) fine)
+def withWriter : Root -> Bytes -> Step -> Step := fun (r : Root) (fresh : Bytes) (next : Step) =>
+  after small (command ["/bin/mkdir", "-m", "700", writerDir r]) (fun (o : Output) =>
+    either (fun (_ : Unit) => bad "REFUSED: cannot reserve {writerDir r}. Check for an active merge or freeze.")
+      (fun (size : Sum Unit Unit) => both
+        (either (fun (_ : Unit) => bad "REFUSED: merged list exceeds {intToText (natToInt headerCap)} bytes") (fun (_ : Unit) => next) size)
+        (releaseWriter r))
+      (writeTurn (first o) (bytesLen fresh)))
+-- Check the pending bytes before replacing the list. link fails if any directory entry already holds the checksum name.
+def publish : Root -> FilePath -> Bytes -> Step -> Step := fun (r : Root) (p : FilePath) (b : Bytes) (next : Step) =>
+  written (pendingFile r) b (withProbes r (fun (sums : SumsExit) (runs : RunsExit) =>
+    decide (mergeAct sums runs 0)
+      (must small (command ["/bin/test", "!", "-d", p])
+        (must small (boolIf (textEq p (sumsFile r)) (command ["/bin/link", pendingFile r, p]) (command ["/bin/mv", "-f", pendingFile r, p]))
+          (withFile p (fun (f : FileBytes) => boolIf (sameBytes b f) next (bad "STOP: {p} does not match the pending bytes")))))))
+def writtenLast : Root -> FilePath -> Bytes -> Step -> Step := fun (r : Root) (p : FilePath) (b : Bytes) (next : Step) =>
+  withWriter r b (publish r p b next)
+-- A new merge of the parts, only if a write is permitted before the check and after it.
+def freshMerge : Root -> (SumsExit -> RunsExit -> Bytes -> Step) -> Step := fun (r : Root) (k : SumsExit -> RunsExit -> Bytes -> Step) => withProbes r (fun (sums : SumsExit) (runs : RunsExit) => decide (mergeAct sums runs 0) (withChecked r (fun (t : CheckState) => decide (mergeAct sums runs (first t)) (withMerged t (k sums runs)))))
+def mergeStep : Root -> Step := fun (r : Root) => freshMerge r (fun (_ : SumsExit) (_ : RunsExit) (fresh : Bytes) => writtenLast r (headersFile r) fresh (tell "merged: {sumsLine (headersFile r) fresh}" fine))
+
+-- 5. The freeze, one time. shasum gives the hash of the file itself.
+def freezeStep : Root -> Step := fun (r : Root) => freshMerge r (fun (sums : SumsExit) (runs : RunsExit) (fresh : Bytes) =>
+  withWriter r fresh (withFile (headersFile r) (fun (old : FileBytes) =>
+    after small (command ["/usr/bin/shasum", "-a", "256", headersFile r]) (fun (o : Output) =>
+      decide (freezeAct sums runs 0 (headersFile r) old fresh (outText o))
+        (publish r (sumsFile r) (textToBytes (sumsLine (headersFile r) fresh)) (tell "frozen: {sumsLine (headersFile r) fresh}" fine))))))
+
+-- 6. The entries.
+def atRoot : (Root -> Step) -> Script ExitCode := fun (job : Root -> Step) => scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => ending (boolIf (textStartsWith "/" (argText xs 0)) (job (argText xs 0)) (bad "usage: checkAt | mergeAt | freezeAt ROOT, and ROOT is an absolute path")))
+def check : Entry := entryOf 1000000000 0 (ending (checkStep work)) onInt
+def merge : Entry := entryOf 1000000000 0 (ending (mergeStep work)) onInt
+def freeze : Entry := entryOf 1000000000 0 (ending (freezeStep work)) onInt
+def checkAt : Entry := entryOf 1000000000 0 (atRoot checkStep) onInt
+def mergeAt : Entry := entryOf 1000000000 0 (atRoot mergeStep) onInt
+def freezeAt : Entry := entryOf 1000000000 0 (atRoot freezeStep) onInt

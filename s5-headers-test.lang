@@ -1,0 +1,89 @@
+-- issue-laws S5: tests of s5-headers.lang on made-up parts. Entry: main ROOT, and ROOT is an absolute path that does not exist, below $TMPDIR.
+-- The tests start only checkAt, mergeAt and freezeAt, with a root below ROOT. No test starts merge or freeze on `work`.
+import "s2-select.lang" (Command, command, onInt)
+import "s3-fetch.lang" (work)
+import "s4-a3-rules.lang" (FilePath)
+import "s5-fetch-rules.lang" (Root, Count, counts)
+import "s5-fetch.lang" (Step, fine, tell, bad,small, must, ending, argText)
+import "s5-fetch-test.lang" (TestLabel, errandRun, steps, inOrder, tryRun, putText)
+import "s5-run-rules.lang" (testRoot)
+import "s5-run.lang" (headersPath, headersSums)
+import "s5-headers-rules.lang" (IssueId, FileName, dirOf, partFile, sampleId, sample, sampleSchema)
+import "s5-headers.lang" (partsDir, partPath, schemaPath, selectionPath, headersFile, sumsFile, runsDir, writerDir, writtenLast, atRoot)
+
+-- 1. The runner of the test phase reads the same files.
+def lawSamePaths : Path (Prod FilePath (Prod FilePath FilePath)) (pair (headersFile work) (pair (sumsFile work) (runsDir work))) (pair headersPath (pair headersSums (testRoot work))) := refl
+
+-- 2. The good root: 19 wanted ids that are not in order, the id that is left out, a development row and a row with no law.
+def madeIds : List IssueId := ["z/z#9", "a/b#1", "a/b#10", "a/b#2", "C/c#3", "d/e-f#4", "g/h#5", "i/j#6", "k/l#7", "m/n#8", "o/p#11", "q/r#12", "s/t#13", "u/v#14", "w/x#15", "y/y#16", "B/b#17", "D/d#18", "E/e#19"]
+def row : Text -> Text -> IssueId -> Text := fun (role hasLaw : Text) (i : IssueId) => "\{\"id\":\"{i}\",\"role\":\"{role}\",\"law\":{hasLaw}}"
+def selectionText : List IssueId -> Text := fun (xs : List IssueId) => "[{textJoin ",\n" (listAppend (map (row "test" "true") xs) (command [row "test" "true" "mitsuhiko/minijinja#992", row "development" "true" "x/dev#1", row "test" "false" "x/none#2"]))}]\n"
+def partText : IssueId -> Text := fun (i : IssueId) => textReplace sampleId i sample
+def makeIssue : Root -> IssueId -> Step := fun (r : Root) (i : IssueId) => must small (command ["/bin/mkdir", "-p", "{r}/out/s5-prepared/{dirOf i}"]) (putText (schemaPath r i) sampleSchema (putText (partPath r i) (partText i) fine))
+def makeGood : Root -> Step := fun (r : Root) => must small (command ["/bin/mkdir", "-p", partsDir r, "{r}/headers", "{r}/evidence/s2/issues", "{r}/evidence/s2/test"]) (putText (selectionPath r) (selectionText madeIds) (inOrder (map (makeIssue r) madeIds)))
+def goodRoot : Root -> Root := fun (r : Root) => "{r}/good"
+def copied : Root -> TestLabel -> (Root -> Step) -> Step := fun (r : Root) (l : TestLabel) (k : Root -> Step) => must small (command ["/bin/cp", "-R", goodRoot r, "{r}/{l}"]) (k "{r}/{l}")
+
+-- 3. The commands.
+def EntryName : Type 0 := Text
+def headersRun : EntryName -> Root -> Command := fun (e : EntryName) (r : Root) => errandRun "{work}/s5-headers.lang" (command [e, r])
+def noFile : TestLabel -> FilePath -> Step := fun (l : TestLabel) (p : FilePath) => tryRun l (command ["/bin/test", "!", "-e", p]) 0 (counts [])
+def removed : FilePath -> Step -> Step := fun (p : FilePath) (next : Step) => must small (command ["/bin/rm", p]) next
+def firstPart : Root -> FilePath := fun (r : Root) => partPath r sampleId
+
+-- 4. One changed text in the part a-b-1.json: the label, the old text, the new text and the wanted fault. The other 18 parts stay OK.
+def EditCase : Type 0 := Prod TestLabel (Prod Text (Prod Text Text))
+def editCase : TestLabel -> Text -> Text -> Text -> EditCase := fun (l : TestLabel) (old new wanted : Text) => pair l (pair old (pair new wanted))
+def editedPart : EditCase -> Text := fun (e : EditCase) => textReplace (first (second e)) (first (second (second e))) sample
+def faultTest : Root -> EditCase -> Step := fun (r : Root) (e : EditCase) => copied r (first e) (fun (x : Root) => putText (firstPart x) (editedPart e) (tryRun "fault: {first e}" (headersRun "checkAt" x) 1 (counts [pair "FAULT a-b-1.json: {second (second (second e))}\n" 1, pair "FAULT a-b-1.json" 1, pair "OK " 18])))
+def goodTest : Root -> EditCase -> Step := fun (r : Root) (e : EditCase) => copied r (first e) (fun (x : Root) => putText (firstPart x) (editedPart e) (tryRun "no fault: {first e}" (headersRun "checkAt" x) 0 (counts [pair "FAULT" 0, pair "OK " 19])))
+def faultCases : List EditCase := [editCase "two-values" sample "{sample}\n{sample}" "not one JSON value, or a key is there two times", editCase "cut-cases" "[\"\"]" "[\"a@\",\"b\"]" "a join that does not split back in cases", editCase "cut-closure" "f(x)" "f(x)@" "a join that does not split back in functions[0]", editCase "cut-functions" "[\"1\"]}]}" "[\"1%\"]},\{\"name\":\"g\",\"closure\":\"g\",\"inputs\":[]}]}" "a join that does not split back in functions", editCase "empty-input" "\"1\"" "\"1\",\"\"" "a join that does not split back in functions[0].inputs", editCase "cut-imports" "use b::f;" "@n\\nb" "a join that does not split back in imports",editCase "bad-json" "\{\"id\"" "\"id\"" "not one JSON value, or a key is there two times", editCase "key-twice" "\"imports\"" "\"dep\":\"\",\"imports\"" "not one JSON value, or a key is there two times", editCase "no-object" sample "[]" "wrong type of (the part)", editCase "wrong-key" "\"imports\"" "\"import\"" "no key imports; extra key import", editCase "extra-key" "\"imports\"" "\"note\":\"\",\"imports\"" "extra key note", editCase "function-key" "\"closure\"" "\"close\"" "no key functions[0].closure; extra key functions[0].close", editCase "type-cases" "[\"\"]" "\"\"" "wrong type of cases", editCase "type-inputs" "[\"1\"]" "[1]" "wrong type of functions[0].inputs", editCase "no-case" "[\"\"]" "[]" "cases is empty", editCase "no-rev" "../REV" "../parent" "dep does not have ../REV", editCase "other-id" "a/b#1" "a/b#2" "the id a/b#2 does not fit the file name", editCase "mark-n" "use b::f;" "@n@" "the mark @n@ in imports", editCase "mark-plus" "use b::f;" "@+@" "the mark @+@ in imports", editCase "mark-at" "f(x)" "f(x)@@" "the mark @@ in functions[0].closure", editCase "mark-percent" "\"1\"" "\"1%%\"" "the mark %% in functions[0].inputs[0]", editCase "tab" "[\"\"]" "[\"\\t\"]" "the mark \\t in cases[0]", editCase "line-dep" "../REV" "../REV\\n" "the mark \\n in dep", editCase "line-cases" "[\"\"]" "[\"\\n\"]" "the mark \\n in cases[0]", editCase "line-name" "\"name\":\"f\"" "\"name\":\"f\\n\"" "the mark \\n in functions[0].name; the function f\\n is not in the schema", editCase "line-closure" "f(x)" "f(\\nx)" "the mark \\n in functions[0].closure", editCase "line-inputs" "\"1\"" "\"1\\n\"" "the mark \\n in functions[0].inputs[0]", editCase "unknown-function" "\"name\":\"f\"" "\"name\":\"h\"" "the function h is not in the schema", editCase "function-twice" "}]}" "},\{\"name\":\"f\",\"closure\":\"f\",\"inputs\":[]}]}" "the function f is there two times", editCase "fix-dep" "../REV" "../REV/../x/fix" "a fix directory in dep", editCase "fix-inputs" "\"1\"" "\"/fix/a\"" "a fix directory in functions[0].inputs[0]"]
+def goodCases : List EditCase := [editCase "harmless-ends" "[\"\"]" "[\"\",\"@c\",\"100%\",\"x@\"]" "",editCase "line-imports" "use b::f;" "use b::f;\\nuse b::g;" "", editCase "line-patch" "\"imports\"" "\"patch\":\"a\\nb\",\"imports\"" "", editCase "fixtures" "use b::f;" "../fixtures/a" ""]
+
+-- 5. Faults of the files and of the set.
+def setTests : Root -> Step := fun (r : Root) => inOrder (steps [copied r "no-part" (fun (x : Root) => removed (firstPart x) (tryRun "fault: a missing part" (headersRun "checkAt" x) 1 (counts [pair "FAULT a-b-1.json: the file is missing or cannot be read\n" 1, pair "FAULT in the set: no part has the id a/b#1\n" 1, pair "OK " 18]))), copied r "no-schema" (fun (x : Root) => removed (schemaPath x sampleId) (tryRun "fault: a missing schema" (headersRun "checkAt" x) 1 (counts [pair "FAULT a-b-1.json: the schema is missing or is not JSON\n" 1, pair "FAULT" 1, pair "OK " 18]))), copied r "extra-file" (fun (x : Root) => putText "{partsDir x}/q-q-1.json" (partText "q/q#1") (tryRun "fault: an extra part" (headersRun "checkAt" x) 1 (counts [pair "FAULT in the set: the file q-q-1.json is not wanted\n" 1, pair "FAULT" 1, pair "OK " 19]))), copied r "one-less" (fun (x : Root) => putText (selectionPath x) (selectionText (filter (fun (i : IssueId) => boolNot (textEq i sampleId)) madeIds)) (tryRun "fault: 18 wanted ids" (headersRun "checkAt" x) 1 (counts [pair "the number of wanted ids is 18, not 19\n" 1, pair "the file a-b-1.json is not wanted\n" 1, pair "OK " 18]))), copied r "id-twice" (fun (x : Root) => putText (selectionPath x) (selectionText (cons sampleId madeIds)) (tryRun "fault: an id that is wanted two times" (headersRun "checkAt" x) 1 (counts [pair "the number of wanted ids is 20, not 19\n" 1, pair "the id a/b#1 is wanted two times\n" 1]))), tryRun "a root that is not absolute is refused" (headersRun "checkAt" "good") 1 (counts [pair "usage: " 1, pair "OK " 0])])
+
+-- 6. merge and freeze.
+def orderFilter : Text := "([.[].id] | . == sort) and length == 19"
+def keepCopy : FilePath -> Step := fun (p : FilePath) => must small (command ["/bin/cp", p, "{p}.old"]) fine
+def sameAsCopy : TestLabel -> FilePath -> Step := fun (l : TestLabel) (p : FilePath) => tryRun l (command ["/usr/bin/cmp", p, "{p}.old"]) 0 (counts [])
+def wholeTests : Root -> Step := fun (r : Root) => copied r "whole" (fun (x : Root) => inOrder (steps [tryRun "check of the good root" (headersRun "checkAt" x) 0 (counts [pair "OK " 19, pair "FAULT" 0]), noFile "check writes no list" (headersFile x), tryRun "merge" (headersRun "mergeAt" x) 0 (counts [pair "  {headersFile x}\n" 1, pair "FAULT" 0]), tryRun "19 headers in the order of the ids" (command ["/usr/bin/jq", "-e", orderFilter, headersFile x]) 0 (counts [pair "true" 1]), keepCopy (headersFile x), tryRun "merge again" (headersRun "mergeAt" x) 0 (counts [pair "merged: " 1]), sameAsCopy "the second merge gives the same bytes" (headersFile x), noFile "merge does not freeze" (sumsFile x), tryRun "freeze" (headersRun "freezeAt" x) 0 (counts [pair "frozen: " 1]), tryRun "shasum accepts the line" (command ["/usr/bin/shasum", "-a", "256", "-c", sumsFile x]) 0 (counts [pair "{headersFile x}: OK" 1]), tryRun "the sums file has one line" (command ["/usr/bin/wc", "-l", sumsFile x]) 0 (counts [pair " 1 " 1]), keepCopy (sumsFile x), tryRun "a second freeze is refused" (headersRun "freezeAt" x) 1 (counts [pair "REFUSED: HEADERS.sha256 exists" 1, pair "OK " 0]), tryRun "a merge after the freeze is refused" (headersRun "mergeAt" x) 1 (counts [pair "REFUSED: HEADERS.sha256 exists" 1, pair "OK " 0]), sameAsCopy "the frozen list is unchanged" (headersFile x), sameAsCopy "the sums file is unchanged" (sumsFile x)]))
+def changedTests : Root -> Step := fun (r : Root) => copied r "changed" (fun (x : Root) => inOrder (steps [tryRun "freeze without a merge is refused" (headersRun "freezeAt" x) 1 (counts [pair "REFUSED: s2-test.json is missing or is not equal to a new merge" 1]), tryRun "merge before the change" (headersRun "mergeAt" x) 0 (counts [pair "merged: " 1]), putText (headersFile x) "[]\n" fine, tryRun "freeze of a changed list is refused" (headersRun "freezeAt" x) 1 (counts [pair "REFUSED: s2-test.json is missing or is not equal to a new merge" 1]), tryRun "a new merge repairs the list" (headersRun "mergeAt" x) 0 (counts [pair "merged: " 1]), putText (firstPart x) (textReplace "f(x)" "f(x + 1)" sample) fine, tryRun "freeze after a changed part is refused" (headersRun "freezeAt" x) 1 (counts [pair "REFUSED: s2-test.json is missing or is not equal to a new merge" 1, pair "OK " 19]), noFile "no refused freeze wrote the sums file" (sumsFile x)]))
+def begunTests : Root -> Step := fun (r : Root) => copied r "begun" (fun (x : Root) => must small (command ["/bin/mkdir", runsDir x]) (inOrder (steps [tryRun "merge after the start of the test runs is refused" (headersRun "mergeAt" x) 1 (counts [pair "REFUSED: out/s5-test exists" 1]), tryRun "freeze after the start of the test runs is refused" (headersRun "freezeAt" x) 1 (counts [pair "REFUSED: out/s5-test exists" 1]), noFile "no list after the start of the test runs" (headersFile x), noFile "no sums file after the start of the test runs" (sumsFile x)])))
+def faultyTests : Root -> Step := fun (r : Root) => copied r "faulty" (fun (x : Root) => putText (firstPart x) (textReplace "../REV" "../parent" sample) (inOrder (steps [tryRun "merge with a fault is refused" (headersRun "mergeAt" x) 1 (counts [pair "REFUSED: the parts or the set have a fault" 1, pair "FAULT a-b-1.json" 1]), noFile "a refused merge writes no list" (headersFile x), tryRun "freeze with a fault is refused" (headersRun "freezeAt" x) 1 (counts [pair "REFUSED: the parts or the set have a fault" 1]), noFile "a refused freeze writes no sums file" (sumsFile x)])))
+-- The last look before a write. `lateWrite ROOT` writes a made-up file with the same step as merge and freeze, so a path that appears late is seen.
+def lateFile : Root -> FilePath := fun (r : Root) => "{r}/late.txt"
+def lateStep : Root -> Step := fun (r : Root) => writtenLast r (lateFile r) b"late\n" (tell "late: written" fine)
+def lateWrite : Entry := entryOf 1000000000 0 (atRoot lateStep) onInt
+def lateRun : Root -> Command := fun (r : Root) => errandRun "{work}/s5-headers-test.lang" (command ["lateWrite", r])
+def lateTests : Root -> Step := fun (r : Root) => copied r "late" (fun (x : Root) => inOrder (steps [tryRun "the last look permits a write" (lateRun x) 0 (counts [pair "late: written" 1]), removed (lateFile x) (putText (sumsFile x) "made\n" fine), tryRun "the last look sees a new sums file" (lateRun x) 1 (counts [pair "REFUSED: HEADERS.sha256 exists" 1]), noFile "no write after a new sums file" (lateFile x), removed (sumsFile x) (must small (command ["/bin/mkdir", runsDir x]) fine), tryRun "the last look sees new test runs" (lateRun x) 1 (counts [pair "REFUSED: out/s5-test exists" 1]), noFile "no write after new test runs" (lateFile x)]))
+
+-- 7. All tests. `main` runs all of them; `writeTests` and `checkTests` are the two halves, because one run has a limit of 600 seconds.
+def tooLarge : Bytes := fold (fun (b : Bytes) => bytesConcat b b) b"x" 20
+def largeStep : Root -> Step := fun (r : Root) => writtenLast r (headersFile r) tooLarge (tell "unexpected write" fine)
+def largeWrite : Entry := entryOf 1000000000 0 (atRoot largeStep) onInt
+def writerTests : Root -> Step := fun (r : Root) => copied r "writer" (fun (x : Root) => inOrder (steps [
+  tryRun "initial merge" (headersRun "mergeAt" x) 0 (counts [pair "merged: " 1]),
+  keepCopy (headersFile x),
+  must small (command ["/bin/mkdir", writerDir x]) fine,
+  tryRun "a competing freeze is refused" (headersRun "freezeAt" x) 1 (counts [pair "REFUSED: cannot reserve" 1]),
+  noFile "a competing freeze leaves no digest" (sumsFile x),
+  putText (firstPart x) (textReplace "f(x)" "f(x + 1)" sample) fine,
+  tryRun "a competing merge is refused" (headersRun "mergeAt" x) 1 (counts [pair "REFUSED: cannot reserve" 1]),
+  sameAsCopy "a competing merge leaves the list intact" (headersFile x),
+  must small (command ["/bin/rmdir", writerDir x]) fine,
+  tryRun "a list over the read limit is refused" (errandRun "{work}/s5-headers-test.lang" (command ["largeWrite", x])) 1 (counts [pair "REFUSED: merged list exceeds" 1]),
+  sameAsCopy "an oversized list never replaces the previous list" (headersFile x),
+  noFile "an oversized write releases the writer" (writerDir x),
+  tryRun "a new merge after contention" (headersRun "mergeAt" x) 0 (counts [pair "merged: " 1]),
+  must small (command ["/bin/ln", "-s", "{x}/absent", sumsFile x]) fine,
+  tryRun "freeze cannot replace a dangling link" (headersRun "freezeAt" x) 1 (counts [pair "frozen: " 0]),
+  tryRun "the original link remains" (command ["/bin/test", "-L", sumsFile x]) 0 (counts []),
+  noFile "freeze cannot write through a link" "{x}/absent",
+  noFile "failed publication releases the writer" (writerDir x)]))
+def writeHalf : Root -> List Step := fun (r : Root) => steps [wholeTests r, changedTests r, begunTests r, faultyTests r, lateTests r, writerTests r]
+def checkHalf : Root -> List Step := fun (r : Root) => steps [setTests r, inOrder (map (goodTest r) goodCases), inOrder (map (faultTest r) faultCases)]
+def onNew : (Root -> List Step) -> Script ExitCode := fun (tests : Root -> List Step) => scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => ending (boolIf (textStartsWith "/" (argText xs 0)) (must small (command ["/bin/mkdir", argText xs 0]) (inOrder (cons (makeGood (goodRoot (argText xs 0))) (tests (argText xs 0))))) (bad "usage: main | writeTests | checkTests ROOT, and ROOT is a new absolute path")))
+def main : Entry := entryOf 1000000000 0 (onNew (fun (r : Root) => listAppend (writeHalf r) (checkHalf r))) onInt
+def writeTests : Entry := entryOf 1000000000 0 (onNew writeHalf) onInt
+def checkTests : Entry := entryOf 1000000000 0 (onNew checkHalf) onInt

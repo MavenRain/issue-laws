@@ -1,0 +1,8 @@
+-- It runs the entry `main` of the test file with ROOT and saves the full output in ROOT.out.txt, because the job tool leaves out the middle of a long output.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, Limits, outText, errText, codeText, Step, fine, tell, after, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (putText)
+def longLimit : Limits := pair (durationOf 3000000000000) 4000000
+def main : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => after longLimit (command [langc, "run", "{work}/s5-compile-test.lang", "main", r]) (fun (o : Output) => putText "{r}.out.txt" "{outText o}{errText o}\nEXIT {codeText o}\n" (tell "EXIT {codeText o}" fine)))) onInt

@@ -1,0 +1,13 @@
+{
+  "id": "rust-ndarray/ndarray#1612",
+  "dep": "ndarray = { path = \"../REV\", default-features = false, features = [\"std\"] }",
+  "imports": "use ndarray::Array2;",
+  "cases": [
+    "let arr_one = Array2::from_elem((10, 10), 1.0f32); let arr_nan = Array2::from_elem((10, 10), f32::NAN);",
+    "let mut arr_one = Array2::from_elem((10, 10), 1.0f32); arr_one[(3, 3)] = f32::NAN; let arr_nan = Array2::from_elem((10, 10), f32::NAN);"
+  ],
+  "functions": [
+    { "name": "Array2::from_elem", "closure": "|a: ((usize, usize), f32)| Array2::<f32>::from_elem(a.0, a.1)", "inputs": ["((10, 10), 1.0f32)", "((10, 10), f32::NAN)"] },
+    { "name": "is_all_nan", "closure": "|a: Array2<f32>| a.is_all_nan()", "inputs": ["arr_one.clone()", "arr_nan.clone()"] }
+  ]
+}

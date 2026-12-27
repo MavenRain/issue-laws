@@ -1,0 +1,28 @@
+Build one errand-lang script that downloads the crates of 19 test harnesses. Round [[round]] of 2. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+Files that you own: W/s5-cargo-fetch-rules.lang (pure rules and laws), W/s5-cargo-fetch.lang (entries), W/s5-cargo-fetch-test.lang (offline tests), W/flows/s5-headers/HANDOFF-cargo-fetch.md.
+The checker of the round before found this (null in round 1). Repair each point: [[faults]]
+If the files exist, continue from HANDOFF-cargo-fetch.md. Do not start again.
+
+GOAL. The USER approved `cargo fetch` for the 19 test crates: download only, no build. The USER starts the script in a terminal. You never start its network entry.
+Read first: W/s3-fetch.lang (fetchCrates and its cargo home) and W/s3-run.lang lines 25 to 60 (manifestText, harness paths). Import and reuse what they have. Do not write a second copy.
+
+BEHAVIOR
+- Input: W/headers/s2-test.json. It is made at the same time as your work and may not exist yet. It has the form of W/headers/s2-dev.json, with 19 objects. Refuse with a clear message if it is missing or does not have 19 objects.
+- Entry `dry`: prints for each issue the manifest path and the exact cargo command. No network, no write.
+- Entry `fetch REV`, with REV = parent or fix: for each issue, reads the free disk space, stops below 31764480 KiB (30 GiB plus 300 MiB), writes the harness manifest where s3-run.lang expects it, and runs cargo fetch with the cargo home that s3-fetch.lang uses. One crate at a time, with a time limit for each. A failed crate is reported and the next one continues. The exit code is 0 only if all 19 are fetched, and the last line gives the counts. A second start skips what is complete.
+- `fetch fix` refuses while a fix directory is missing. Never unpack a fix archive.
+- No entry builds, checks or tests a crate, and no entry runs a build script.
+- cargocho has no fetch verb that is known to me. Read `cargocho --help` one time. If it has none, use plain cargo and say so in the hand-off.
+
+RULES
+- Read /Users/oobi/Documents/errand-lang/SKILL.md first. Laws first: write `def lawNAME : Path TYPE LHS RHS := refl`, see the refusal, then write the implementation until the check passes. Never weaken a law. Use the most precise types, not bare Text or Nat, and say in the hand-off where the language gives no precise type. A law sits below the definitions that it names.
+- langc only with mcp__langc__check and mcp__langc__run. Bash may start only `errgrep`, one call, no pipe, chain or prefix, on named files. No Python, no shell script.
+- Never change a file that is named in W/evidence/s2/test/FROZEN.sha256 or RUNNER.sha256. s3-fetch.lang and s3-run.lang can be in them: import only. Do not open W/expected, a fix archive, or the issue texts.
+- Tests are offline and finish in about one minute: use made-up header files in a new directory below $TMPDIR, and test the missing file, the wrong count, the disk floor on both sides, a failed crate followed by a good one, and the skip of a complete one. Do not write in W/crates.
+- The machine is loaded and other sessions work on it. Start one check at a time, and do not stop programs that you did not start.
+- You are stopped after about 12 messages with tool calls. Put independent reads in one message. Write HANDOFF-cargo-fetch.md by message 10: what passed with its exit code, what is not tested, what is open.
+- Do not stage, commit or delete anything of others.
+
+REPLY: status DONE only if each check and test ran and passed in this round. Otherwise INCOMPLETE, with the reason in "note".

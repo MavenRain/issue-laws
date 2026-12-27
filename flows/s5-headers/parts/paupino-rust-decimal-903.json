@@ -1,0 +1,10 @@
+{
+  "id": "paupino/rust-decimal#903",
+  "dep": "rust_decimal = { path = \"../REV\", default-features = false, features = [\"std\"] }",
+  "imports": "use rust_decimal::Decimal;",
+  "cases": [""],
+  "functions": [
+    { "name": "from_str_radix", "closure": "|(s, radix): (&str, u32)| Decimal::from_str_radix(s, radix)", "inputs": ["(\"0_1\", 16)"] },
+    { "name": "Decimal::from_str_radix", "closure": "|(s, radix): (&str, u32)| Decimal::from_str_radix(s, radix)", "inputs": ["(\"0_1\", 16)"] }
+  ]
+}

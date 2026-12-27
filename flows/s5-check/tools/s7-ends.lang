@@ -1,0 +1,96 @@
+-- issue-laws S5: the ends of the installed cargocho, tested with small real builds.
+-- Entries: cmds (runs the commands of its arguments one after the other; `--:` stands between two commands), prepare, cases, noisy.
+-- The entries wrapPass, wrapExit, wrapExitLate and wrapSleep are compiled into bin/ and are a RUSTC_WRAPPER.
+def Command : Type 0 := List Text
+def commandsOf : List Command -> List Command := fun (xs : List Command) => xs
+def utf8 : Bytes -> Text := fun (b : Bytes) => option "(not UTF-8)" (fun (t : Text) => t) (bytesToText b)
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def Step : Type 0 := Script ExitCode
+def say : Text -> Script Unit := fun (s : Text) => scriptBind (Result StdioErr Unit) Unit (writeStdout (textToBytes "{s}\n")) (fun (_ : Result StdioErr Unit) => scriptPure Unit unit)
+def tell : Text -> Step -> Step := fun (s : Text) (next : Step) => scriptBind Unit ExitCode (say s) (fun (_ : Unit) => next)
+def fine : Step := scriptPure ExitCode (exitCodeOf 0)
+def stop : Text -> Step := fun (s : Text) => tell "STOP: {s}" (scriptPure ExitCode (exitCodeOf 1))
+
+-- 1. The commands of an argument list.
+def Grouped : Type 0 := Prod Command (List Command)
+def noWords : Command := nil
+def groupStep : Bytes -> Grouped -> Grouped := fun (b : Bytes) (g : Grouped) => boolIf (bytesEq b b"--:") (pair noWords (cons (first g) (second g))) (pair (cons (utf8 b) (first g)) (second g))
+def grouped : List Bytes -> Grouped := fun (xs : List Bytes) => fold groupStep (pair nil nil) xs
+def commandsFrom : List Bytes -> List Command := fun (xs : List Bytes) => cons (first (grouped xs)) (second (grouped xs))
+def lawCommandsFrom : Path (List Command) (commandsFrom [b"a", b"b", b"--:", b"c"]) (commandsOf [["a", "b"], ["c"]]) := refl
+
+-- 2. How a process ended, as words.
+def endText : ProcResult -> Text := fun (r : ProcResult) => fold (fun (n : Nat) (_ _ : Bytes) => "exit {intToText (natToInt n)}") (fun (n : Nat) (_ _ : Bytes) => "signal {intToText (natToInt n)}") (fun (_ : FsErr) => "cannot start") (fun (_ _ : Bytes) => "time-out of procRun") "over the output cap of procRun" r
+def lawEndText : Path (List Text) (map endText [procExited 101 b"o" b"", procSignaled 9 b"" b"", procSpawnFailed fsNotFound, procTimedOut b"" b"", procOver]) ["exit 101", "signal 9", "cannot start", "time-out of procRun", "over the output cap of procRun"] := refl
+def Streams : Type 0 := Prod Bytes Bytes
+def streamsOf : ProcResult -> Streams := fun (r : ProcResult) => fold (fun (_ : Nat) (o e : Bytes) => pair o e) (fun (_ : Nat) (o e : Bytes) => pair o e) (fun (_ : FsErr) => pair b"" b"") (fun (o e : Bytes) => pair o e) (pair b"" b"") r
+def sizeText : Bytes -> Text := fun (b : Bytes) => intToText (natToInt (bytesLen b))
+def headOf : Bytes -> Text := fun (b : Bytes) => textSlice (utf8 b) 0 170
+
+-- 3. One process.
+def ByteCap : Type 0 := Nat
+def run : ByteCap -> ByteCap -> Command -> (ProcResult -> Step) -> Step := fun (o e : ByteCap) (c : Command) (k : ProcResult -> Step) => option (stop "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") k) (cmdSpec (map textToBytes c) (durationOf 300000000000) o e)
+def shown : Text -> Command -> Step -> Step := fun (label : Text) (c : Command) (next : Step) => run 400000 100000 c (fun (r : ProcResult) => tell "{label} [{endText r}]\n{textSlice (utf8 (first (streamsOf r))) 0 9000}{textSlice (utf8 (second (streamsOf r))) 0 2000}" next)
+def must : Command -> Step -> Step := fun (c : Command) (next : Step) => run 400000 100000 c (fun (r : ProcResult) => boolIf (textEq (endText r) "exit 0") next (stop "{endText r}: {textJoin " " c}\n{utf8 (second (streamsOf r))}"))
+def cmds : Entry := entryOf 4000000 0 (scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => fold (fun (c : Command) (next : Step) => shown "$ {textSlice (textJoin " " c) 0 160}" c next) fine (commandsFrom xs))) onInt
+
+-- 4. The wrappers for rustc. The late ones stop only at the compile of the crate `compile`, and let the questions of cargo (-vV, --print) go on.
+def RustcArgs : Type 0 := List Bytes
+def rustcCalls : List RustcArgs -> List RustcArgs := fun (xs : List RustcArgs) => xs
+def isCompile : RustcArgs -> Bool := fun (xs : RustcArgs) => fold (fun (b : Bytes) (r : Bool) => boolOr r (bytesEq b b"compile")) false xs
+def lawIsCompile : Path (List Bool) (map isCompile (rustcCalls [[b"rustc", b"-vV"], [b"rustc", b"--crate-name", b"___"], [b"rustc", b"--crate-name", b"compile"]])) [false, false, true] := refl
+def codeOf : ProcResult -> ExitCode := fun (r : ProcResult) => fold (fun (n : Nat) (_ _ : Bytes) => exitCodeClamp n) (fun (_ : Nat) (_ _ : Bytes) => exitCodeOf 251) (fun (_ : FsErr) => exitCodeOf 252) (fun (_ _ : Bytes) => exitCodeOf 253) (exitCodeOf 254) r
+def passOn : ProcResult -> Step := fun (r : ProcResult) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (first (streamsOf r))) (fun (_ : Result StdioErr Unit) => scriptBind (Result StdioErr Unit) ExitCode (writeStderr (second (streamsOf r))) (fun (_ : Result StdioErr Unit) => scriptPure ExitCode (codeOf r)))
+def rustc : RustcArgs -> Step := fun (xs : RustcArgs) => option (scriptPure ExitCode (exitCodeOf 250)) (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") passOn) (cmdSpec xs (durationOf 120000000000) 16777216 16777216)
+def exitOne : Step := scriptPure ExitCode (exitCodeOf 1)
+def sleepFirst : Step -> Step := fun (next : Step) => run 100 100 ["/bin/sleep", "20.25"] (fun (_ : ProcResult) => next)
+def late : Step -> RustcArgs -> Step := fun (atCompile : Step) (xs : RustcArgs) => boolIf (isCompile xs) atCompile (rustc xs)
+def withArgs : (RustcArgs -> Step) -> Step := fun (k : RustcArgs -> Step) => scriptBind (List Bytes) ExitCode argv k
+def wrapPass : Entry := entryOf 33554432 0 (withArgs rustc) onInt
+def wrapExit : Entry := entryOf 0 0 exitOne onInt
+def wrapExitLate : Entry := entryOf 33554432 0 (withArgs (late exitOne)) onInt
+def wrapSleep : Entry := entryOf 33554432 0 (withArgs (fun (xs : RustcArgs) => late (sleepFirst (rustc xs)) xs)) onInt
+
+-- 5. The build command has the form of lawLimitedBuild and lawInGroup in s5-compile-rules.lang.
+def DirPath : Type 0 := Text
+def CrateName : Type 0 := Text
+def WrapperName : Type 0 := Text
+def Seconds : Type 0 := Int
+def Tool : Type 0 := Command
+def home : DirPath := "/private/tmp/claude-501/s/465332834501/scratchpad/ends-1226"
+def crateDir : CrateName -> DirPath := fun (c : CrateName) => "{home}/cases/{c}"
+def cargocho : Tool := ["/Users/oobi/.cargo/bin/cargocho", "build", "--"]
+def cargo : Tool := ["/Users/oobi/.cargo/bin/cargo", "build"]
+def buildCommand : Tool -> Seconds -> WrapperName -> CrateName -> Command := fun (t : Tool) (n : Seconds) (w : WrapperName) (c : CrateName) => listAppend ["/opt/homebrew/bin/timeout", intToText n, "/usr/bin/env", "CARGO_HOME={home}/cargo-home", "RUSTC_WRAPPER={home}/bin/{w}", "CARGO_NET_OFFLINE=true"] (listAppend t ["--offline", "-j", "2", "--manifest-path", "{crateDir c}/Cargo.toml", "--bin", "compile"])
+def lawBuildCommand : Path Command (buildCommand cargocho 900 "w" "a") ["/opt/homebrew/bin/timeout", "900", "/usr/bin/env", "CARGO_HOME={home}/cargo-home", "RUSTC_WRAPPER={home}/bin/w", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "2", "--manifest-path", "{home}/cases/a/Cargo.toml", "--bin", "compile"] := refl
+
+-- 6. The sources.
+def SourceText : Type 0 := Text
+def Numbered : Type 0 := Prod Int (List Text)
+def noneYet : Numbered := pair 0 nil
+def numberStep : (Int -> Text) -> Numbered -> Numbered := fun (f : Int -> Text) (p : Numbered) => pair (intAdd (first p) 1) (cons (f (first p)) (second p))
+def numbered : (Int -> Text) -> Nat -> List Text := fun (f : Int -> Text) (n : Nat) => second (fold (numberStep f) noneYet n)
+def lawNumbered : Path (List Text) (numbered (fun (i : Int) => "f{intToText i}") 3) ["f2", "f1", "f0"] := refl
+def manifest : SourceText := "[package]\nname = \"ends\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n"
+def good : SourceText := "fn main() \{\n    println!(\"ok\");\n}\n"
+def typeError : SourceText := "fn main() \{\n    let x: u8 = \"text\";\n    println!(\"\{}\", x);\n}\n"
+def manyWarnings : SourceText := "{good}{textJoin "\n" (numbered (fun (i : Int) => "fn f{intToText i}() \{ let a{intToText i} = {intToText i}u32; }") 2500)}\n"
+def manyErrors : SourceText := "{good}{textJoin "\n" (numbered (fun (i : Int) => "pub fn f{intToText i}() -> u8 \{ \"x\" }") 2500)}\n"
+def save : DirPath -> SourceText -> Step -> Step := fun (p : DirPath) (t : SourceText) (next : Step) => option (stop "bad path") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite fp (textToBytes t)) (fun (r : Result FsErr Unit) => resultCase FsErr Unit Step (fun (_ : FsErr) => stop "cannot write {p}") (fun (_ : Unit) => next) r)) (fsPath (textToBytes p))
+def newCrate : CrateName -> SourceText -> Step -> Step := fun (c : CrateName) (t : SourceText) (next : Step) => must ["/bin/rm", "-rf", crateDir c] (must ["/bin/mkdir", "-p", "{crateDir c}/src/bin"] (save "{crateDir c}/Cargo.toml" manifest (save "{crateDir c}/src/bin/compile.rs" t next)))
+
+-- 7. One case: the files before, the build, the built file, the files after, and what is left in TMPDIR.
+def shorter : CrateName -> Text -> Text := fun (c : CrateName) (t : Text) => textJoin "" (textSplit "{crateDir c}/" t)
+def files : Text -> CrateName -> Step -> Step := fun (label : Text) (c : CrateName) (next : Step) => run 400000 100000 ["/usr/bin/find", crateDir c, "-type", "f", "-not", "-path", "{crateDir c}/target/*", "-exec", "/usr/bin/shasum", "-a", "256", "\{}", "+"] (fun (r : ProcResult) => tell "{label}:\n{shorter c (utf8 (first (streamsOf r)))}" next)
+def builtFile : CrateName -> Step -> Step := fun (c : CrateName) (next : Step) => run 100 1000 ["/bin/test", "-e", "{crateDir c}/target/debug/compile"] (fun (r : ProcResult) => tell "built file: {boolIf (textEq (endText r) "exit 0") "yes" "no"}" next)
+def withTmp : Command -> Command := fun (c : Command) => listAppend ["/usr/bin/env", "TMPDIR={home}/tmp"] c
+def build : Text -> Tool -> Seconds -> WrapperName -> ByteCap -> ByteCap -> CrateName -> Step -> Step := fun (label : Text) (t : Tool) (n : Seconds) (w : WrapperName) (o e : ByteCap) (c : CrateName) (next : Step) => run o e (withTmp (buildCommand t n w c)) (fun (r : ProcResult) => tell "=== {label}: {endText r} | stdout {sizeText (first (streamsOf r))}, stderr {sizeText (second (streamsOf r))}\n{headOf (first (streamsOf r))}{headOf (second (streamsOf r))}" (builtFile c (shown "TMPDIR" ["/usr/bin/find", "{home}/tmp", "-mindepth", "1"] next)))
+def buildWithFiles : Text -> Tool -> CrateName -> Step -> Step := fun (label : Text) (t : Tool) (c : CrateName) (next : Step) => files "before {label}" c (build label t 900 "rustc-pass" 400000 100000 c (files "after {label}" c next))
+def usual : Text -> SourceText -> Seconds -> WrapperName -> CrateName -> Step -> Step := fun (label : Text) (t : SourceText) (n : Seconds) (w : WrapperName) (c : CrateName) (next : Step) => newCrate c t (build label cargocho n w 400000 100000 c next)
+
+-- 8. The entries.
+def compiled : Text -> WrapperName -> Step -> Step := fun (entry : Text) (w : WrapperName) (next : Step) => must ["/Users/oobi/.local/bin/langc", "build", "{home}/ends.lang", entry, "-o", "{home}/bin/{w}"] next
+def copied : WrapperName -> Step -> Step := fun (w : WrapperName) (next : Step) => must ["/usr/bin/install", "-m", "755", "{home}/{w}", "{home}/bin/{w}"] next
+def prepare : Entry := entryOf 4000000 0 (must ["/bin/mkdir", "-p", "{home}/bin", "{home}/tmp", "{home}/cargo-home"] (compiled "wrapPass" "rustc-pass" (compiled "wrapExit" "rustc-exit-now" (compiled "wrapExitLate" "rustc-exit-late" (compiled "wrapSleep" "rustc-sleep" (copied "rustc-kill-now" (copied "rustc-kill-late" (copied "rustc-abort-now" (copied "rustc-abort-late" (shown "bin" ["/bin/ls", "-l", "{home}/bin"] fine)))))))))) onInt
+def cases : Entry := entryOf 4000000 0 (newCrate "good" good (buildWithFiles "1 good" cargocho "good" (must ["/bin/rm", "-rf", "{crateDir "good"}/target"] (buildWithFiles "1b good, Cargo.lock exists" cargocho "good" (newCrate "good-cargo" good (buildWithFiles "1c good, plain cargo" cargo "good-cargo" (usual "2 type error" typeError 900 "rustc-pass" "type-error" (usual "3a exit 1 at once" good 900 "rustc-exit-now" "exit-now" (usual "3b exit 1 at the compile" good 900 "rustc-exit-late" "exit-late" (usual "4a KILL at once" good 900 "rustc-kill-now" "kill-now" (usual "4b KILL at the compile" good 900 "rustc-kill-late" "kill-late" (usual "5a ABRT at once" good 900 "rustc-abort-now" "abort-now" (usual "5b ABRT at the compile" good 900 "rustc-abort-late" "abort-late" (usual "6 sleep over the limit" good 5 "rustc-sleep" "sleep" (shown "left processes" ["/usr/bin/pgrep", "-fl", "sleep 20.25|ends-1226/bin/rustc-sleep|cargo build"] fine))))))))))))))) onInt
+def noisy : Entry := entryOf 80000000 0 (usual "7a many warnings, caps of the check" manyWarnings 900 "rustc-pass" "warnings" (newCrate "warnings-wide" manyWarnings (build "7b many warnings, wide caps" cargocho 900 "rustc-pass" 20000000 20000000 "warnings-wide" (usual "7c many errors, caps of the check" manyErrors 900 "rustc-pass" "errors" (newCrate "errors-wide" manyErrors (build "7d many errors, wide caps" cargocho 900 "rustc-pass" 20000000 20000000 "errors-wide" fine)))))) onInt

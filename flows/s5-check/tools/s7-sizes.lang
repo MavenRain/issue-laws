@@ -1,0 +1,14 @@
+-- The number of program lines of each of the 19 real headers, with the read-only entry `show` of the compile check.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (command, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, small, outText, errText, codeText, Step, fine, tell, after, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (inOrder)
+
+def names : List Text := textSplit " " "BurntSushi-jiff-526 BurntSushi-jiff-797 Hexagon-croner-rust-72 Ogeon-palette-482 RoaringBitmap-roaring-rs-359 apache-datafusion-sqlparser-rs-2642 hyperium-http-785 image-rs-image-2918 kivikakk-comrak-972 mitsuhiko-minijinja-1040 paupino-rust-decimal-903 petgraph-petgraph-974 petgraph-petgraph-975 rust-ndarray-ndarray-1612 servo-html5ever-763 servo-rust-url-1155 sharksforarms-deku-603 statrs-dev-statrs-463 uuid-rs-uuid-881"
+
+def linesOf : Text -> Int := fun (t : Text) => natToInt (listLen (textSplit "\n" t))
+
+def sizeStep : Text -> Step := fun (name : Text) => after small (command [langc, "run", "{work}/s5-compile.lang", "show", name]) (fun (o : Output) => tell "{name}: exit {codeText o}, {intToText (linesOf (outText o))} lines {textReplace "\n" " / " (textSlice (errText o) 0 160)}" fine)
+
+def main : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (_ : Root) => inOrder (map sizeStep names))) onInt

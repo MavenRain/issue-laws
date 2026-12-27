@@ -1,0 +1,25 @@
+Do ONE small part of a repair in an errand-lang script, record it, and stop. (7 findings max, 56 agents max)
+
+This is round [[round]]. Reply of the round before: [[last]]
+W = /Users/oobi/Documents/issue-laws-work. C = W/flows/s5-check. S = the scratchpad directory of this session.
+The state is in C/HANDOFF-repair.md. If it is not there, this is the first round: do part 1. Else do the first part that it does not call done.
+
+THE FAULT: W/s5-compile.lang gives `langc: RUN_OOM: oneAt: the arena limit is reached` (2 GiB, exit 125) for a large header without a fault. 8 functions x 3 inputs fails, 5 x 1 fails too. 3 x 2 fits. Real headers have up to 234 cases. The likely cause, from reading and NOT measured, is in C/HANDOFF-edit.md section C: the places of all program lines are made again for each error line.
+
+PARTS
+1. TESTS FIRST. C/HANDOFF-edit.md sections A and B say what to add to W/s5-compile-test.lang and where (the texts are in C/HANDOFF-limit.md lines 29 to 38 and C/HANDOFF-big.md lines 16 to 33). Then check the file, and run the new entry `big`. It must be RED now (RUN_OOM): write the FAIL lines in the hand-off. If it is green, stop and say so.
+2. FIRST REPAIR. In W/s5-compile-rules.lang: `placeAt`, `placesOfSites`, `placeOfLine` (line 139), `ownPlaces` (219), `usedPlaces` (437), as in section C. Check the three files, then measure with C/tools/s6-big.lang, entry `search` (specs like 3,3,long,good, then 5,1, 6,3 and 8,3). Write the numbers.
+3. SECOND REPAIR, only what the numbers still need, one step at a time with a measurement after each: one `resultOf` in `askFor` (433) and `resultWith` (438); then `distinctPlaces` (218) and `leftOutOf` (529) without making each text again for each pair; then `laterBuilds` (531) and `unbuiltClosures` (380). Do not change what is already fast enough.
+4. END. Entry `big` is green (good and wrong 8 x 3), and the control of the time limit was run from a scratch script and is green. The two comments that say that `timeout` stops the whole build are corrected (rules line 502, s5-compile.lang line 3: for cargocho, cargocho passes the signal on). The three files give exit 0 at the check. Your roots have no `target` directory.
+
+If the repair of parts 2 and 3 does not make 8 x 3 fit, stop and write the numbers. Do not raise a limit, do not make the header of the test smaller, and do not split a header: that is a decision of the main session.
+
+RULES
+- The results must not change: each old law, each old test and each wanted value stays as it is. New definitions get a law first, then the code. Precise types (`LineNo`, `HeaderPlace`, `LinePlace`, `ErrorSite`), not Text or Nat.
+- YOUR BUDGET IS SMALL: the last builder was stopped after 4 messages, at 134,000 tokens. Read only the line windows that are named here, at most 40 lines for each read, never a full file and never two hand-off files in full. Line numbers can have moved: find a definition with errgrep.
+- langc only with mcp__langc__check and mcp__langc__run (foreground, below 240 s). Bash may start only `errgrep`, one call, no pipe, chain or prefix. Errand-lang only.
+- Never start `one` or `all` on W, and not `main` of the test file. Do not change W/headers/s2-test.json or another file of W, but the three s5-compile files and C/HANDOFF-repair.md. Do not open W/expected, an issue text, a model output or a `fix` directory.
+- If the disk hook stops a command (30 GiB floor), write that in the hand-off, and stop.
+
+BEFORE YOU STOP: check that the three files are not half changed (`mcp__langc__check`, exit 0). Then write C/HANDOFF-repair.md again (at most 40 lines): which parts are done, what changed with line numbers, the measurements, the exact next edit.
+STATUS: DONE only when part 4 is done. Else CONTINUE.

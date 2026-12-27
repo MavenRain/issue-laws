@@ -1,0 +1,17 @@
+Attack a new errand-lang script before the main session uses it. It compiles 19 import headers on third-party sources. Read only: change nothing in W. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+Files: W/s5-compile-rules.lang, W/s5-compile.lang, W/s5-compile-test.lang. The notes of the builder are claims, not facts: W/flows/s5-headers/HANDOFF-compile.md. Its reply: [[note]]
+The requirement is the section REQUIREMENT of W/flows/s5-headers/compile-build.txt.
+
+YOUR LENS: [[lens]]
+
+RULES
+- Run mcp__langc__check on the three files, then what your lens needs. You can add a made-up case in a new directory below $TMPDIR. One cargo build at a time.
+- Never start the entries `one` or `all` on W, and never `s5-cargo-fetch.lang fetch`. `look` and `show DIR` on W are permitted. A crate that is not downloaded on W is not a fault of the script.
+- langc only with mcp__langc__check and mcp__langc__run. Bash may start only `errgrep`, one call, no pipe, chain or prefix, on named files.
+- Do not open W/expected, an issue text, a model output, a fix archive or a `fix` directory.
+- Free disk is near the floor of the disk hook (30 GiB). Delete the `target` directories of your own cases. If the disk hook stops a command, stop, and give that as a fault that starts with "DISK".
+- You are stopped after about 12 messages with tool calls. Put independent reads in one message.
+
+REPLY: PASS only if you ran the checks and found no fault that must be repaired. Give each fault in at most 40 words with file:line and a concrete failure.

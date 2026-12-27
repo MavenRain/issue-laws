@@ -1,0 +1,14 @@
+{
+  "id": "RoaringBitmap/roaring-rs#359",
+  "dep": "roaring = { path = \"../REV/roaring\", default-features = false }",
+  "imports": "use roaring::RoaringBitmap;",
+  "cases": ["let mut b = RoaringBitmap::new(); b.insert_range(0..=2); b.insert(4);"],
+  "functions": [
+    { "name": "remove_smallest", "closure": "|(mut b, n): (RoaringBitmap, u64)| b.remove_smallest(n)", "inputs": ["(b.clone(), 3)"] },
+    { "name": "remove_biggest", "closure": "|(mut b, n): (RoaringBitmap, u64)| b.remove_biggest(n)", "inputs": ["({ let mut b = RoaringBitmap::new(); b.insert_range(4..=8); b.insert(2); b }, 5)"] },
+    { "name": "RoaringBitmap::new", "closure": "|_: ()| RoaringBitmap::new()", "inputs": ["()"] },
+    { "name": "insert_range", "closure": "|(mut b, r): (RoaringBitmap, std::ops::RangeInclusive<u32>)| b.insert_range(r)", "inputs": ["(RoaringBitmap::new(), 0..=2)"] },
+    { "name": "insert", "closure": "|(mut b, v): (RoaringBitmap, u32)| b.insert(v)", "inputs": ["({ let mut b = RoaringBitmap::new(); b.insert_range(0..=2); b }, 4)"] },
+    { "name": "len", "closure": "|b: RoaringBitmap| b.len()", "inputs": ["b.clone()"] }
+  ]
+}

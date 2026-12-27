@@ -1,0 +1,11 @@
+{
+  "id": "petgraph/petgraph#975",
+  "dep": "petgraph = { path = \"../REV/crates/petgraph\", default-features = false }",
+  "imports": "use petgraph::{Graph, Undirected, algo::dsatur_coloring};",
+  "cases": ["let graph: Graph<(), (), Undirected> = Graph::new_undirected(); let (coloring, nb_colors) = dsatur_coloring(&graph);"],
+  "functions": [
+    { "name": "dsatur_coloring", "closure": "|g: &Graph<(), (), Undirected>| dsatur_coloring(g)", "inputs": ["&graph"] },
+    { "name": "Graph::new_undirected", "closure": "|_: ()| Graph::<(), (), Undirected>::new_undirected()", "inputs": ["()"] },
+    { "name": "is_empty", "closure": "|g: &Graph<(), (), Undirected>| dsatur_coloring(g).0.is_empty()", "inputs": ["&graph"] }
+  ]
+}

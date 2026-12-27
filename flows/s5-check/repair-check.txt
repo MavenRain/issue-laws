@@ -1,0 +1,13 @@
+Compare the old and the new text of some errand-lang definitions. Read only: change nothing. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+Reply of the last builder (a claim, not a fact): [[last]]
+W/flows/s5-check/HANDOFF-repair.md names the definitions of W/s5-compile-rules.lang and W/s5-compile.lang that were changed to use less memory. The old text of both files is in W/flows/s5-check/before/.
+
+YOUR ONLY QUESTION: is there an input for which a changed definition gives another result than the old one? Look at the order of the places, at duplicates, at an empty list, at an error line that is not in the program, at a header entry that is left out of the second build, and at the use of a result that was made one time and is now shared. Look also for a law, a test or a wanted value that was removed or made weaker.
+
+DO: search the definitions with errgrep in both texts, then read the windows (at most 40 lines for each read, never a full file). Follow the callers one step. Run mcp__langc__check on the three s5-compile files. Do not start `main`, `one` or `all`.
+
+VERDICT: PASS = each changed definition compared, no other result possible, no law or test weaker. FAULTS = file:line, the input, the old and the new result, at most 40 words each. INCOMPLETE = say which definition is left. An honest INCOMPLETE is better than a PASS that is not complete.
+
+RULES: langc only with mcp__langc__check and mcp__langc__run. Bash may start only `errgrep`, one call, no pipe, chain or prefix. You are stopped after about 12 messages with tool calls: give your verdict by message 9.

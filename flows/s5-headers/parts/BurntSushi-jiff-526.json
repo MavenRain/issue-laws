@@ -1,0 +1,10 @@
+{
+  "id": "BurntSushi/jiff#526",
+  "dep": "jiff = { path = \"../REV\", default-features = false }",
+  "imports": "use jiff::SignedDuration;",
+  "cases": [""],
+  "functions": [
+    { "name": "std::time::Duration::try_from", "closure": "|d: SignedDuration| std::time::Duration::try_from(d).map_err(|e| e.to_string())", "inputs": ["jiff::SignedDuration::new(0, -1)"] },
+    { "name": "jiff::SignedDuration::new", "closure": "|(secs, nanos): (i64, i32)| jiff::SignedDuration::new(secs, nanos)", "inputs": ["(0, -1)"] }
+  ]
+}

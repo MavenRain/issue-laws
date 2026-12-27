@@ -1,0 +1,33 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tBuilt : Ty := closed (tObj [need "status" (tEnum ["CONTINUE", "DONE"]), need "note" (about "at most 60 words" tText)])
+
+def tAttack : Ty := closed (tObj [need "verdict" (tEnum ["PASS", "FAULTS"]), need "faults" (maxItems 7 (tList tText))])
+
+def flow : Flow := agentCap 15 (workflow "s5-compile" "Builds and attacks the script that compiles the 19 import headers on the parent sources" [title "Build" "one builder at a time, at most 5 rounds", title "Check" "two checkers with different lenses, the second only after a PASS of the first"] noArgs [
+  keep "last" (tMaybe tBuilt) noValue,
+  keep "faults" (tMaybe (tList tText)) noValue,
+  keep "textFaults" (tMaybe (tList tText)) noValue,
+  keep "end" (tMaybe tAttack) noValue,
+  keep "same" (tMaybe tAttack) noValue,
+  rounds "round" 5 [
+    ask "built" [label (say "compile:build:[[round]]"), phase "Build", crew "wf-builder" "opus" "xhigh", schema tBuilt] (file "compile-build.txt" [own "round", put "last" (json (v "last")), put "faults" (json (v "faults")), put "textFaults" (json (v "textFaults"))]),
+    ifNull "built" [done (obj [put "error" (say "round [[round]]: the builder gave no reply"), own "last", own "end", own "same"])],
+    set "last" (v "built"),
+    set "end" noValue,
+    set "same" noValue,
+    log (say "round [[round]]: [[built.status]]"),
+    when (same (v "built.status") (lit "DONE")) [
+      ask "attack" [label (say "compile:check:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "compile-check.txt" [put "note" (v "built.note"), put "lens" (lit "SAFE AND HONEST RESULTS. Can a result be COMPILES when the build failed, did not run, hit the time or memory limit, or used another header? Can a CRATE FAULT be reported as a HEADER FAULT or the reverse? Does it run a built program, use the network, write in harness-parent or the parent source, delete a directory that it did not make, or continue below the disk floor? Do one and all refuse when W/out/s5-test exists? Does the 4 GB limit really stop a build, also in a child process, and is the result then MEMORY? Look at the points A to E of the section SECOND WORKFLOW in compile-build.txt. Run the test entry one time and look at what each test really proves.")]),
+      ifNull "attack" [done (obj [put "error" (say "round [[round]]: the first checker gave no reply"), own "last", own "end", own "same"])],
+      set "end" (v "attack"),
+      set "faults" (v "attack.faults"),
+      ask "fidelity" [label (say "compile:same-text:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "compile-check.txt" [put "note" (v "built.note"), put "lens" (lit "THE SAME RUST TEXT AS THE ADAPTER. Read W/s3-adapter.lang and oneHarness in W/s3-run.lang yourself, then compare with the output of show DIR for at least 6 issues of different kinds, among them Hexagon-croner-rust-72, hyperium-http-785, servo-html5ever-763 and image-rs-image-2918. Is each entry with each input in the program, one time for each form of law? Are the imports, the patch, the cases and the use of the result the same as in the adapter, with the same edition, profile, toolchain and dependencies? Which program does the S5 measurement (W/s5-run.lang, entry laws) really build? Name a header that compiles here and fails there, or the reverse. You do not need to run the test entry.")]),
+      ifNull "fidelity" [done (obj [put "error" (say "round [[round]]: the second checker gave no reply"), own "last", own "end", own "same"])],
+      set "same" (v "fidelity"),
+      set "textFaults" (v "fidelity.faults"),
+      when (same (v "attack.verdict") (lit "PASS")) [when (same (v "fidelity.verdict") (lit "PASS")) [stop]]]],
+  done (obj [put "error" noValue, own "last", own "end", own "same"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-headers/s5-compile-flow.lang" flow) onInt

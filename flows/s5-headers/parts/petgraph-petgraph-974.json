@@ -1,0 +1,11 @@
+{
+  "id": "petgraph/petgraph#974",
+  "dep": "petgraph = { path = \"../REV/crates/petgraph\", default-features = false, features = [\"generate\"] }",
+  "imports": "use petgraph as pg;\nuse petgraph::generate::Generator;\nuse petgraph::Undirected;",
+  "cases": [""],
+  "functions": [
+    { "name": "Generator::all", "closure": "|(nodes, allow_selfloops): (usize, bool)| Generator::<Undirected>::all(nodes, allow_selfloops)", "inputs": ["(3, false)"] },
+    { "name": "pg::generate::Generator::all", "closure": "|(nodes, allow_selfloops): (usize, bool)| pg::generate::Generator::<Undirected>::all(nodes, allow_selfloops)", "inputs": ["(3, false)"] },
+    { "name": "count", "closure": "|g: Generator<Undirected>| g.count()", "inputs": ["pg::generate::Generator::<Undirected>::all(3, false)"] }
+  ]
+}

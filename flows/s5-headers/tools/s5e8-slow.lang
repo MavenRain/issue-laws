@@ -1,0 +1,15 @@
+-- The question of checker 1: does `timeout` also stop a rustc that our wrapper started with procRun? ROOT is a finished root of the entry `main` of the test file.
+-- A macro keeps rustc of own-crate-17 for 15 s and writes early.txt and late.txt. Arm 1 is the build command of the script. Arm 2 is the control: `timeout --foreground` stops only its first process, so late.txt must be there.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, Limits, outText, errText, codeText, Step, fine, tell, both, after, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (putText)
+import "/Users/oobi/Documents/issue-laws-work/s5-compile-rules.lang" (buildCommand, limitedBuild, wrapperPath, inGroup)
+import "/Users/oobi/Documents/issue-laws-work/s5-compile-test.lang" (goodLibrary, stopLibrary, crateDir)
+def limits : Limits := pair (durationOf 100000000000) 4000000
+def shown : Command -> Step := fun (c : Command) => after limits c (fun (o : Output) => tell "{textJoin " " c}: exit {codeText o}\n{textSlice (outText o) 0 3000}{textSlice (errText o) 0 3000}" fine)
+def build : Root -> Command := fun (r : Root) => limitedBuild (wrapperPath r) (buildCommand "{r}/crates" "own-crate-17")
+def emptied : Root -> Step := fun (r : Root) => shown (command ["/bin/rm", "-rf", "{crateDir r 17}/killer/early.txt", "{crateDir r 17}/killer/late.txt", "{crateDir r 17}/harness-compile/target"])
+def arm : Root -> Text -> Command -> Step := fun (r : Root) (label : Text) (c : Command) => tell "ARM {label}" (both (emptied r) (both (shown c) (both (shown (command ["/bin/sleep", "25"])) (shown (command ["/bin/ls", "{crateDir r 17}/killer"])))))
+def arms : Root -> Step := fun (r : Root) => both (arm r "1, the whole group" (inGroup 12 (build r))) (arm r "2, control, only the first process" (listAppend (command ["/opt/homebrew/bin/timeout", "--foreground", "12"]) (build r)))
+def main : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => both (shown (command ["/bin/df", "-k", r])) (putText "{crateDir r 17}/parent/src/lib.rs" "{goodLibrary}killer::wait!();\n" (both (arms r) (both (emptied r) (putText "{crateDir r 17}/parent/src/lib.rs" stopLibrary (shown (command ["/Users/oobi/.local/bin/errgrep", "-n", "setpgid|setsid|SETPGROUP|killpg", "/Users/oobi/Documents/errand-lang/src"])))))))) onInt

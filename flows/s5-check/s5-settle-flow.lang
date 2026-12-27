@@ -1,0 +1,31 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tProbe : Ty := closed (tObj [need "status" (tEnum ["NO FAULT", "FAULT", "INCOMPLETE"]), need "faults" (maxItems 3 (tList tText)), need "note" (about "at most 80 words" tText)])
+
+def tSame : Ty := closed (tObj [need "verdict" (tEnum ["SAME", "DIFFERENT", "INCOMPLETE"]), need "faults" (maxItems 3 (tList tText)), need "looked" (about "what was compared, at most 60 words" tText)])
+
+def tEdited : Ty := closed (tObj [need "status" (tEnum ["DONE", "INCOMPLETE"]), need "changed" (maxItems 7 (tList tText)), need "note" (about "at most 80 words" tText)])
+
+def flow : Flow := agentCap 8 (workflow "s5-settle" "Settles the time-out question, the size of one issue and the comparison with the adapter, then edits the test file" [title "Probe" "two builders with scratch files and three readers, at the same time", title "Edit" "one builder adds the tests that the probes ask for"] noArgs [
+  val "pairs" (listOf [
+    obj [put "a" (lit "Hexagon-croner-rust-72"), put "b" (lit "hyperium-http-785")],
+    obj [put "a" (lit "servo-html5ever-763"), put "b" (lit "petgraph-petgraph-974")],
+    obj [put "a" (lit "image-rs-image-2918"), put "b" (lit "statrs-dev-statrs-463")]]),
+  par [
+    branch "limit" [
+      ask "reply" [label (say "settle:limit"), phase "Probe", crew "wf-builder" "opus" "xhigh", schema tProbe] (file "settle-limit.txt" []),
+      done (v "reply")],
+    branch "big" [
+      ask "reply" [label (say "settle:big"), phase "Probe", crew "wf-builder" "opus" "xhigh", schema tProbe] (file "settle-big.txt" []),
+      done (v "reply")],
+    branch "same" [
+      pipe "compared" "x" 3 (v "pairs") [
+        stage "read" [
+          ask "reply" [label (say "settle:same:[[x.a]]"), phase "Probe", crew "wf-verifier" "opus" "xhigh", schema tSame] (file "settle-same.txt" [put "a" (v "x.a"), put "b" (v "x.b")]),
+          done (obj [put "a" (v "x.a"), put "b" (v "x.b"), put "reply" (v "reply")])]],
+      done (v "compared")]],
+  ask "edited" [label (say "settle:edit"), phase "Edit", crew "wf-builder" "opus" "xhigh", schema tEdited] (file "settle-edit.txt" [put "limit" (json (v "limit")), put "big" (json (v "big")), put "same" (json (v "same"))]),
+  done (obj [own "limit", own "big", own "same", own "edited"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-check/s5-settle-flow.lang" flow) onInt

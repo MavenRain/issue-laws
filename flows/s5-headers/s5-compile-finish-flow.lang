@@ -1,0 +1,33 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tBuilt : Ty := closed (tObj [need "status" (tEnum ["CONTINUE", "DONE"]), need "note" (about "at most 60 words" tText)])
+
+def tAttack : Ty := closed (tObj [need "verdict" (tEnum ["PASS", "FAULTS"]), need "faults" (maxItems 7 (tList tText))])
+
+def flow : Flow := agentCap 24 (workflow "s5-compile-finish" "Finishes the compile check of the 19 import headers in small parts, with a 2 GiB limit for each rustc, then attacks it" [title "Build" "one builder at a time, one part in each round, at most 8 rounds", title "Check" "two checkers with different lenses, both in each round that the builder calls done"] noArgs [
+  keep "last" (tMaybe tBuilt) noValue,
+  keep "faults" (tMaybe (tList tText)) noValue,
+  keep "textFaults" (tMaybe (tList tText)) noValue,
+  keep "end" (tMaybe tAttack) noValue,
+  keep "same" (tMaybe tAttack) noValue,
+  rounds "round" 8 [
+    ask "built" [label (say "finish:build:[[round]]"), phase "Build", crew "wf-builder" "opus" "xhigh", schema tBuilt] (file "compile-finish.txt" [own "round", put "last" (json (v "last")), put "faults" (json (v "faults")), put "textFaults" (json (v "textFaults"))]),
+    ifNull "built" [done (obj [put "error" (say "round [[round]]: the builder gave no reply"), own "last", own "end", own "same"])],
+    set "last" (v "built"),
+    set "end" noValue,
+    set "same" noValue,
+    log (say "round [[round]]: [[built.status]]: [[built.note]]"),
+    when (same (v "built.status") (lit "DONE")) [
+      ask "attack" [label (say "finish:honest:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "compile-check.txt" [put "note" (v "built.note"), put "lens" (lit "SAFE AND HONEST RESULTS. Can a result be COMPILES when the build failed, did not run, hit the time or memory limit, or used another header? Can a CRATE FAULT be reported as a HEADER FAULT or the reverse? Does it run a built program, use the network, write in harness-parent or the parent source, delete a directory that it did not make, or continue below the disk floor? Do one and all refuse when W/out/s5-test exists? MEMORY: the USER accepted a limit of 2 GiB for each rustc process, two at a time, and knows that the linker, build scripts and cargo have no limit, so that is not a fault. But show if a rustc can run without the limit: through sccache (rustc-wrapper in ~/.cargo/config.toml, its server compiles outside the limit), for a dependency, for a proc macro, in the second build with plain cargo, or when the wrapper is missing. Is the result MEMORY when the limit stops a rustc, and is no rustc left after a time-out? Look at the points A to E of the section SECOND WORKFLOW in compile-build.txt, and at parts 1 and 2 of compile-finish.txt. YOUR BUDGET IS SMALL: the last checker was stopped after 3 messages. Read by windows, never a full file. Start with what no checker has read: the refusal when W/out/s5-test exists, and the builds with and without same_as (point A). Start the test entry in the background in your first message, with a new ROOT, and read its result with the job tool at the end.")]),
+      ifNull "attack" [done (obj [put "error" (say "round [[round]]: the first checker gave no reply"), own "last", own "end", own "same"])],
+      set "end" (v "attack"),
+      set "faults" (v "attack.faults"),
+      ask "fidelity" [label (say "finish:same-text:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "compile-check.txt" [put "note" (v "built.note"), put "lens" (lit "THE SAME RUST TEXT AS THE ADAPTER. Read W/s3-adapter.lang and oneHarness, programOfRow and evaluate in W/s3-run.lang yourself, then compare with the output of show DIR for at least 6 issues of different kinds, among them Hexagon-croner-rust-72, hyperium-http-785, servo-html5ever-763 and image-rs-image-2918. Is each entry with each input in the program, one time for each form of law? Are the imports, the patch, the cases and the use of the result the same as in the adapter, with the same edition, profile, toolchain and dependencies? Does the memory wrapper change anything that rustc sees, so that a header can compile here and fail there? Which program does the S5 measurement (W/s5-run.lang, entry laws) really build? Name a header that compiles here and fails there, or the reverse. You do not need to run the test entry. YOUR BUDGET IS SMALL: the last checker was stopped after 4 messages. Read by windows, never a full file, and read the output of show for one issue at a time. Start with image-rs-image-2918 and two issues that it did not see: it saw croner, http, html5ever, image and jiff-797.")]),
+      ifNull "fidelity" [done (obj [put "error" (say "round [[round]]: the second checker gave no reply"), own "last", own "end", own "same"])],
+      set "same" (v "fidelity"),
+      set "textFaults" (v "fidelity.faults"),
+      when (same (v "attack.verdict") (lit "PASS")) [when (same (v "fidelity.verdict") (lit "PASS")) [stop]]]],
+  done (obj [put "error" noValue, own "last", own "end", own "same"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-headers/s5-compile-finish-flow.lang" flow) onInt

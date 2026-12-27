@@ -1,0 +1,146 @@
+-- issue-laws S5: builds the 19 import headers of headers/s2-test.json on the parent sources, before the headers are frozen. Build only: no built program runs.
+-- Entries: look, show DIR, one DIR, all. For the tests, the same with a base directory and a disk floor in KiB: lookAt BASE FLOOR, showAt BASE FLOOR DIR, oneAt BASE FLOOR DIR, allAt BASE FLOOR. oneAtShort is oneAt with 12 s for the build. issueAt BASE FLOOR DIR DIGEST is the child process that `all` and `allAt` start for each issue: do not start it alone.
+-- The rules and their laws are in s5-compile-rules.lang. The build command is the one of `evaluate` in s3-run.lang, started by `timeout`, which stops all processes of a build at the limit. Each rustc has a limit of 2048 MiB (entry rustcLimit, started by cargo as RUSTC_WRAPPER). s3-run.lang has no limit, so RUSTC_WRAPPER is the one word that differs from its build command.
+import "s2-select.lang" (Command, command, onInt, utf8)
+import "s3-fetch.lang" (work, langc)
+import "s4-rustc-limit.lang" (RustcCommand, Passed, passedOf, finish, finishFault, noProgram)
+import "s5-fetch-rules.lang" (IssueName, DirPath, Floor, floorKib, Room, Outcome, isZero)
+import "s5-fetch.lang" (Output, Limits, small, outText, errText, codeText, Step, fine, tell, bad, after, mustOut, exists, ending, noRoomText, argText)
+import "s5-cargo-fetch-rules.lang" (CrateHeader, Place, headerPathOf, rootOf, crateCount, manifestOf)
+import "s5-fetch-rules.lang" (parentRev)
+import "s5-cargo-fetch.lang" (withHeaders, diskNow, written, tried, emptyLib)
+import "s5-compile-rules.lang" (NamedHeader, compileRows, namedHeadersOf, programFor, BuildEnd, built, signalled, timedOut, cannotStart, overCap, notPrepared, IssueResult, issueResults, compiles, notFetched, diskFull, labelOf, endingText, tallyText, stopped, firstLines, Wanted, runEnd, Base, placeIn, compileDir, parentHarness, logPath, measuredPath, buildCommand, fetched, absent, lookLine, FullText, askFor, Look, notAsked, lookedAt, lookText, resultAfter, resultOf, strayText, runningPath, runningText, LeftOut, PieceKey, keyText, laterBuilds, pairLines, nothingLeftOut, HeaderPlace, noPlaces, headerFault, Question, questionCommand, questionText, fromError, withRoom, leftOutOf, nextOf,DigestLine, issueLine, logText, Seconds, inGroup, endOf, WrapperPath, wrapperPath, limitedRustc, limitedBuild, childLine, childResult, RunDigest, FileFault, fileFault, runSeen)
+import "s3-adapter.lang" (Header, FnEntry)
+
+-- 1. The 19 issues, each with its crate lines, its header and the digest of the header file. A run prints the digest first.
+-- The time for a build is a choice of two: 900 s for a run, 12 s for the test of TIME.
+def BuildTime : Type 0 := Sum Unit Unit
+def runTime : BuildTime := inl unit
+def testTime : BuildTime := inr unit
+def Site : Type 0 := Prod Base (Prod Floor BuildTime)
+def realSite : Site := pair work (pair floorKib runTime)
+def placeOf : Site -> Place := fun (s : Site) => placeIn (first s) (first (second s))
+def CompileJob : Type 0 := Prod CrateHeader (Prod Header DigestLine)
+def nameOf : CompileJob -> IssueName := fun (j : CompileJob) => first (first j)
+def headerOf : CompileJob -> Header := fun (j : CompileJob) => first (second j)
+def digestOf : CompileJob -> DigestLine := fun (j : CompileJob) => second (second j)
+def jobsOf : DigestLine -> List CrateHeader -> List NamedHeader -> List CompileJob := fun (d : DigestLine) (hs : List CrateHeader) (ns : List NamedHeader) => bind hs (fun (h : CrateHeader) => map (fun (n : NamedHeader) => pair h (pair (second n) d)) (filter (fun (n : NamedHeader) => textEq (first n) (first h)) ns))
+def ifAll : (List CompileJob -> Step) -> List CompileJob -> Step := fun (k : List CompileJob -> Step) (js : List CompileJob) => boolIf (intEq (natToInt (listLen js)) (natToInt crateCount)) (k js) (bad "REFUSED: an object of the header file has no readable imports, cases or functions")
+-- The digest is read before and after the header file is read, so the jobs are from the file of the digest.
+def digestCommand : Site -> Command := fun (s : Site) => command ["/usr/bin/shasum", "-a", "256", headerPathOf (placeOf s)]
+def ifSameFile : RunDigest -> DigestLine -> Step -> Step := fun (r : RunDigest) (d : DigestLine) (next : Step) => fold (fun (t : FileFault) (_ : Step) => bad t) next (fileFault r d)
+def withSameFile : Site -> RunDigest -> Step -> Step := fun (s : Site) (r : RunDigest) (next : Step) => mustOut small (digestCommand s) (fun (o : Output) => ifSameFile r (textTrim (outText o)) next)
+def withJobs : Site -> (List CompileJob -> Step) -> Step := fun (s : Site) (k : List CompileJob -> Step) => mustOut small (digestCommand s) (fun (o : Output) => tell "SHA256 {textTrim (outText o)}" (withHeaders (placeOf s) (fun (hs : List CrateHeader) => mustOut small (compileRows (headerPathOf (placeOf s))) (fun (rows : Output) => withSameFile s (textTrim (outText o)) (ifAll k (jobsOf (textTrim (outText o)) hs (namedHeadersOf (outText rows))))))))
+def withJob : Site -> IssueName -> (CompileJob -> Step) -> Step := fun (s : Site) (n : IssueName) (k : CompileJob -> Step) => withJobs s (fun (js : List CompileJob) => option (bad "REFUSED: no issue has the directory name {n}") k (listGet (filter (fun (j : CompileJob) => textEq (nameOf j) n) js) 0))
+
+-- 2. look and show: no build and no write.
+def lockOf : Site -> CompileJob -> DirPath := fun (s : Site) (j : CompileJob) => "{parentHarness (rootOf (placeOf s)) (nameOf j)}/Cargo.lock"
+def lookStep : Site -> Step := fun (s : Site) => withJobs s (fun (js : List CompileJob) => fold (fun (j : CompileJob) (rest : Step) => exists (lockOf s j) (tell (lookLine (nameOf j) fetched (headerOf j)) rest) (tell (lookLine (nameOf j) absent (headerOf j)) rest)) fine js)
+def showStep : Site -> IssueName -> Step := fun (s : Site) (n : IssueName) => withJob s n (fun (j : CompileJob) => tell (programFor nothingLeftOut (headerOf j)) fine)
+
+-- 3. One build. Files are written only in harness-compile and in out/s5-compile.
+def IssueNext : Type 0 := IssueResult -> Step
+def dirOf : Site -> CompileJob -> DirPath := fun (s : Site) (j : CompileJob) => compileDir (rootOf (placeOf s)) (nameOf j)
+def logDir : Site -> DirPath := fun (s : Site) => "{first s}/out/s5-compile"
+def prepared : Site -> CompileJob -> Step -> Step -> Step := fun (s : Site) (j : CompileJob) (yes no : Step) => tried small (command ["/bin/mkdir", "-p", "{dirOf s j}/src/bin", logDir s]) (written "{dirOf s j}/Cargo.toml" (manifestOf (pair (first j) parentRev)) (written "{dirOf s j}/src/lib.rs" emptyLib (tried small (command ["/bin/cp", lockOf s j, "{dirOf s j}/Cargo.lock"]) yes no) no) no) no
+-- `timeout` has the seconds of the first part. procRun has 30 s more, for the case that `timeout` itself does not end.
+-- procRun stops only its first process. After its time-out, too much output or a signal, cargo and rustc can go on: then `stray` gets the end of the build, and not `k`.
+def BuildLimits : Type 0 := Prod Seconds Limits
+def runLimits : BuildLimits := pair 900 (pair (durationOf 930000000000) 400000)
+def testLimits : BuildLimits := pair 12 (pair (durationOf 42000000000) 400000)
+def askLimits : BuildLimits := pair 300 (pair (durationOf 330000000000) 400000)
+def buildLimits : Site -> BuildLimits := fun (s : Site) => either (fun (_ : Unit) => runLimits) (fun (_ : Unit) => testLimits) (second (second s))
+def runBuild : WrapperPath -> BuildLimits -> Command -> (BuildEnd -> Step) -> (BuildEnd -> Step) -> Step := fun (w : WrapperPath) (l : BuildLimits) (c : Command) (stray k : BuildEnd -> Step) => option (k (built cannotStart "")) (fun (sp : CmdSpec) => scriptBind ProcResult Outcome (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => k (built (endOf code) "{utf8 out}{utf8 err}")) (fun (n : Nat) (out err : Bytes) => stray (built (signalled n) "{utf8 out}{utf8 err}")) (fun (_ : FsErr) => k (built cannotStart "")) (fun (out err : Bytes) => stray (built timedOut "{utf8 out}{utf8 err}")) (stray (built overCap "")) r)) (cmdSpec (map textToBytes (inGroup (first l) (limitedBuild w c))) (first (second l)) (second (second l)) 100000)
+def removeLimits : Limits := pair (durationOf 300000000000) 200000
+def cleaned : Site -> CompileJob -> Step -> Step := fun (s : Site) (j : CompileJob) (next : Step) => tried removeLimits (command ["/bin/rm", "-rf", "{dirOf s j}/target"]) next (tell "{nameOf j}: {dirOf s j}/target cannot be deleted" next)
+def errorPart : IssueResult -> Text -> Text := fun (r : IssueResult) (t : Text) => boolIf (textEq (labelOf r) (labelOf compiles)) "" "\n{firstLines 20 t}"
+-- Each result replaces the file of the run before it, also a result without a build.
+def logged : Site -> CompileJob -> IssueResult -> Text -> Step -> Step := fun (s : Site) (j : CompileJob) (r : IssueResult) (body : Text) (next : Step) => written (logPath (first s) (nameOf j)) (logText (issueLine (nameOf j) (headerOf j) r) (digestOf j) body) next (tell "{nameOf j}: {logPath (first s) (nameOf j)} cannot be written" next)
+-- What the builds of one issue gave until now: the faults in same_as pieces, the text for the file (first build first), and the lines for the screen (last build first).
+def Past : Type 0 := Prod (List HeaderPlace) (Prod Text Text)
+def past : List HeaderPlace -> Text -> Text -> Past := fun (ps : List HeaderPlace) (body lines : Text) => pair ps (pair body lines)
+def noPast : Past := past noPlaces "" ""
+def foundOf : Past -> List HeaderPlace := fun (p : Past) => first p
+def bodyOf : Past -> Text := fun (p : Past) => first (second p)
+def shownOf : Past -> Text := fun (p : Past) => second (second p)
+def leftOf : Past -> LeftOut := fun (p : Past) => leftOutOf (foundOf p)
+def pairNote : CompileJob -> Past -> Text := fun (j : CompileJob) (p : Past) => pairLines (nameOf j) (headerOf j) (leftOf p)
+def runText : Site -> CompileJob -> Past -> Text := fun (s : Site) (j : CompileJob) (p : Past) => "{textJoin " " (inGroup (first (buildLimits s)) (limitedBuild (wrapperPath (first s)) (buildCommand (rootOf (placeOf s)) (nameOf j))))}{pairNote j p}\n\n{bodyOf p}"
+def ended : Site -> CompileJob -> IssueNext -> IssueResult -> Past -> Step := fun (s : Site) (j : CompileJob) (k : IssueNext) (r : IssueResult) (p : Past) => logged s j r (runText s j p) (cleaned s j (tell "{issueLine (nameOf j) (headerOf j) r}{pairNote j p}{errorPart r (shownOf p)}" (k r)))
+-- A build that can still go on: the file and the screen get its result, `target` stays, and the run stops, so no other build starts beside it.
+def leftRunning : Site -> CompileJob -> IssueResult -> Past -> Step := fun (s : Site) (j : CompileJob) (r : IssueResult) (p : Past) => logged s j r (runText s j p) (tell "{issueLine (nameOf j) (headerOf j) r}{pairNote j p}{errorPart r (shownOf p)}" (bad (strayText (nameOf j) (dirOf s j) (runningPath (first s)))))
+-- A second look is a title and the end of its build. It has 300 s. If it gives no answer about a CRATE FAULT, the result is UNKNOWN with the end of the second look.
+def SecondLook : Type 0 := Prod Text Look
+def lookOf : Question -> BuildEnd -> SecondLook := fun (q : Question) (e : BuildEnd) => pair "\n{questionText q}: {endingText (first e)}\n" (lookedAt e)
+def withBuild : Past -> BuildEnd -> SecondLook -> Past := fun (p : Past) (b : BuildEnd) (f : SecondLook) => past (foundOf p) "{bodyOf p}{second b}{first f}{lookText (second f)}" "{second b}{first f}{fromError (lookText (second f))}\n{shownOf p}"
+-- The disk is read before each build, also before a second look. Below the floor no build starts, and the result is DISK.
+def withDisk : Site -> CompileJob -> IssueNext -> Past -> Step -> Step := fun (s : Site) (j : CompileJob) (k : IssueNext) (p : Past) (build : Step) => scriptBind Room Outcome (diskNow (placeOf s)) (fun (room : Room) => either (fun (_ : Unit) => build) (fun (_ : Unit) => tell noRoomText (ended s j k diskFull p)) room)
+def asked : Site -> CompileJob -> IssueNext -> Past -> BuildEnd -> (SecondLook -> Step) -> Step := fun (s : Site) (j : CompileJob) (low : IssueNext) (p : Past) (b : BuildEnd) (k : SecondLook -> Step) => option (k (pair "" notAsked)) (fun (q : Question) => withDisk s j low (withBuild p b (pair "" notAsked)) (runBuild (wrapperPath (first s)) askLimits (questionCommand (rootOf (placeOf s)) (nameOf j) q) (fun (e : BuildEnd) => leftRunning s j (resultAfter (leftOf p) (headerOf j) (lookedAt e) b) (withBuild p b (lookOf q e))) (fun (e : BuildEnd) => k (lookOf q e)))) (askFor (leftOf p) (headerOf j) b)
+def withFaults : List HeaderPlace -> Past -> Past := fun (ps : List HeaderPlace) (p : Past) => past ps "{bodyOf p}\n\nbuild without the pieces of {textJoin "; " (map keyText (leftOutOf ps))}\n" (shownOf p)
+-- The floor of a run protects the computer, and a build does not fail because of it. After a failed build the disk is the cause only if less than 1 GiB is free.
+def causeFloor : Floor := 1048576
+def Attempt : Type 0 := Past -> Step
+def judged : Site -> CompileJob -> IssueNext -> Attempt -> Past -> BuildEnd -> Step := fun (s : Site) (j : CompileJob) (k : IssueNext) (rest : Attempt) (p : Past) (b : BuildEnd) => asked s j k p b (fun (f : SecondLook) => scriptBind Room Outcome (diskNow (placeIn (first s) causeFloor)) (fun (room : Room) => either (fun (r : IssueResult) => ended s j k r (withBuild p b f)) (fun (ps : List HeaderPlace) => rest (withFaults ps (withBuild p b f))) (nextOf (foundOf p) (withRoom room (resultAfter (leftOf p) (headerOf j) (second f) b)))))
+-- The first build has all pieces. Each build after it leaves out one law of `laterBuilds` or more, so one build for each of them and one more is enough.
+def attempt : Site -> CompileJob -> IssueNext -> Attempt -> Attempt := fun (s : Site) (j : CompileJob) (k : IssueNext) (rest : Attempt) (p : Past) => written "{dirOf s j}/src/bin/compile.rs" (programFor (leftOf p) (headerOf j)) (withDisk s j k p (runBuild (wrapperPath (first s)) (boolIf (isZero (listLen (foundOf p))) (buildLimits s) askLimits) (buildCommand (rootOf (placeOf s)) (nameOf j)) (fun (e : BuildEnd) => leftRunning s j (resultOf (leftOf p) (headerOf j) e) (withBuild p e (pair "" notAsked))) (judged s j k rest p))) (judged s j k rest p (built notPrepared ""))
+def outOfAttempts : Site -> CompileJob -> IssueNext -> Attempt := fun (s : Site) (j : CompileJob) (k : IssueNext) (p : Past) => ended s j k (headerFault (foundOf p)) p
+def attempts : Site -> CompileJob -> IssueNext -> Attempt := fun (s : Site) (j : CompileJob) (k : IssueNext) => fold (fun (_ : PieceKey) (rest : Attempt) => attempt s j k rest) (attempt s j k (outOfAttempts s j k)) (laterBuilds (headerOf j))
+def withoutBuild : Site -> CompileJob -> IssueResult -> Step -> Step := fun (s : Site) (j : CompileJob) (r : IssueResult) (next : Step) => tried small (command ["/bin/mkdir", "-p", logDir s]) (logged s j r "not built\n" next) (tell "{nameOf j}: {logDir s} cannot be made" next)
+def plain : Site -> CompileJob -> IssueResult -> IssueNext -> Step := fun (s : Site) (j : CompileJob) (r : IssueResult) (k : IssueNext) => withoutBuild s j r (tell (issueLine (nameOf j) (headerOf j) r) (k r))
+def buildOne : Site -> CompileJob -> IssueNext -> Step := fun (s : Site) (j : CompileJob) (k : IssueNext) => exists (lockOf s j) (prepared s j (attempts s j k noPast) (judged s j k (outOfAttempts s j k) noPast (built notPrepared ""))) (plain s j notFetched k)
+-- Only one run at a time. /bin/ln fails if RUNNING is there, so two starts cannot both go on. RUNNING stays after Ctrl-C, after a time limit of the tool and after a build that can still go on.
+def alone : Site -> Step -> Step := fun (s : Site) (next : Step) => tried small (command ["/bin/mkdir", "-p", logDir s]) (written "{runningPath (first s)}.new" "a run of s5-compile.lang\n" (tried small (command ["/bin/ln", "{runningPath (first s)}.new", runningPath (first s)]) next (exists (runningPath (first s)) (bad (runningText (runningPath (first s)))) (bad "REFUSED: {runningPath (first s)} cannot be made"))) (bad "REFUSED: {runningPath (first s)}.new cannot be written")) (bad "REFUSED: {logDir s} cannot be made")
+def freed : Site -> Step -> Step := fun (s : Site) (next : Step) => tried small (command ["/bin/rm", "-f", "{runningPath (first s)}.new", runningPath (first s)]) next (bad "the run ended, but {runningPath (first s)} cannot be deleted")
+-- The program that limits rustc is made again for each run, so it is of the present text. The old file is deleted first: macOS can stop a program whose signed file was written over.
+def withWrapper : Site -> Step -> Step := fun (s : Site) (next : Step) => fold (fun (c : Command) (rest : Step) => tried removeLimits c rest (freed s (bad "REFUSED: the program for the memory limit cannot be made: {wrapperPath (first s)}"))) next [command ["/bin/mkdir", "-p", logDir s], command ["/bin/rm", "-f", wrapperPath (first s)], command [langc, "build", "{work}/s5-compile.lang", "rustcLimit", "-o", wrapperPath (first s)]]
+-- The wrapper reads its stdin to the end and gives the same bytes to rustc, because a build script can send a program to `rustc -`. An input that it cannot pass in full stops it, and rustc does not start.
+def InputFault : Type 0 := Sum Unit Unit
+def inputOver : InputFault := inl unit
+def inputUnread : InputFault := inr unit
+def inputFault : InputFault -> Passed := fun (f : InputFault) => either (fun (_ : Unit) => pair (pair b"" b"rustc-limit: STOP: the input of rustc is over the cap of 16777216 bytes, and rustc did not start\n") (exitCodeOf 118)) (fun (_ : Unit) => pair (pair b"" b"rustc-limit: STOP: cannot read the input of rustc, and rustc did not start\n") (exitCodeOf 119)) f
+def lawInputFault : Path (Prod Passed Passed) (pair (inputFault inputOver) (inputFault inputUnread)) (pair (pair (pair b"" b"rustc-limit: STOP: the input of rustc is over the cap of 16777216 bytes, and rustc did not start\n") (exitCodeOf 118)) (pair (pair b"" b"rustc-limit: STOP: cannot read the input of rustc, and rustc did not start\n") (exitCodeOf 119))) := refl
+def startedWith : RustcCommand -> Bytes -> Script ExitCode := fun (c : RustcCommand) (input : Bytes) => option (finish (passedOf (procSpawnFailed fsNotFound))) (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp input) (fun (r : ProcResult) => finish (passedOf r))) (cmdSpec c (durationOf 900000000000) 16777216 16777216)
+-- readStdin gives an error for /dev/null, and cargo gives /dev/null to rustc. Then the input is empty. But `rustc -` without --print compiles a program from stdin: there an error stops the wrapper, so a probe never succeeds with a lost program.
+def mustRead : RustcCommand -> Bool := fun (c : RustcCommand) => boolAnd (boolNot (isZero (listLen (filter (fun (b : Bytes) => bytesEq b b"-") c)))) (isZero (listLen (filter (fun (b : Bytes) => bytesEq (bytesSlice b 0 7) b"--print") c)))
+def lawMustRead : Path (List Bool) (map mustRead [[b"rustc", b"--emit", b"metadata", b"-"], [b"rustc", b"-", b"--print=file-names"], [b"rustc", b"-vV"], [b"rustc", b"a.rs"]]) [true, false, false, false] := refl
+def withInput : RustcCommand -> Script ExitCode := fun (c : RustcCommand) => scriptBind (Capped StdioErr Bytes) ExitCode (readStdin 16777216) (fun (r : Capped StdioErr Bytes) => fold (startedWith c) (finish (inputFault inputOver)) (fun (_ : StdioErr) => boolIf (mustRead c) (finish (inputFault inputUnread)) (startedWith c b"")) r)
+def rustcLimit : Entry := entryOf 67108864 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (finishFault noProgram) withInput (limitedRustc args))) onInt
+
+-- 4. The run: the disk is read before each issue. After one DISK, the issues that are left also get DISK, and nothing more is built.
+def RunNext : Type 0 := List IssueResult -> Step
+def noResults : List IssueResult := issueResults []
+def withResult : List IssueResult -> RunNext -> IssueNext := fun (rs : List IssueResult) (rest : RunNext) (r : IssueResult) => rest (listAppend rs (issueResults [r]))
+def Builder : Type 0 := Site -> CompileJob -> IssueNext -> Step
+def oneIssue : Builder -> Site -> CompileJob -> RunNext -> RunNext := fun (b : Builder) (s : Site) (j : CompileJob) (rest : RunNext) (rs : List IssueResult) => boolIf (stopped rs) (plain s j diskFull (withResult rs rest)) (scriptBind Room Outcome (diskNow (placeOf s)) (fun (room : Room) => either (fun (_ : Unit) => b s j (withResult rs rest)) (fun (_ : Unit) => tell noRoomText (plain s j diskFull (withResult rs rest))) room))
+def finished : Site -> Wanted -> RunNext := fun (s : Site) (w : Wanted) (rs : List IssueResult) => freed s (tell (tallyText rs) (scriptPure Outcome (runEnd w rs)))
+def unmeasured : Site -> Step -> Step := fun (s : Site) (next : Step) => exists (measuredPath (first s)) (bad "REFUSED: {measuredPath (first s)} exists, so a measurement has started") next
+def oneStep : Site -> IssueName -> Step := fun (s : Site) (n : IssueName) => unmeasured s (withJob s n (fun (j : CompileJob) => alone s (withWrapper s (oneIssue buildOne s j (finished s 1) noResults))))
+-- One langc process has at most 2 GiB for its arena, and the builds of 19 issues need more. So `all` starts one child process for each issue, one after the other. RUNNING and the program for the memory limit belong to the parent.
+-- Each build has its own time limit, so the child ends without this limit. 100000 s is longer than a first build and 149 later builds, each with a second look.
+def childLimits : Limits := pair (durationOf 100000000000000) 4000000
+def childCommand : Site -> IssueName -> RunDigest -> Command := fun (s : Site) (n : IssueName) (d : RunDigest) => command [langc, "run", "{work}/s5-compile.lang", "issueAt", first s, intToText (first (second s)), n, d]
+def madeUpSite : Site := pair "/b" (pair 1 runTime)
+-- The child has the digest of the run, and the pgrep line of a refused start finds the child.
+def lawChildCommand : Path (Prod Command Bool) (pair (childCommand madeUpSite "a-b-1" "1  /f") (runSeen (textJoin " " (childCommand madeUpSite "a-b-1" "1  /f")))) (pair (command [langc, "run", "{work}/s5-compile.lang", "issueAt", "/b", "1", "a-b-1", "1  /f"]) true) := refl
+def childOf : Site -> CompileJob -> Command := fun (s : Site) (j : CompileJob) => childCommand s (nameOf j) (digestOf j)
+-- A child without a result stops the run, and RUNNING stays, because cargo and rustc of the child can go on.
+def inChild : Builder := fun (s : Site) (j : CompileJob) (k : IssueNext) => after childLimits (childOf s j) (fun (o : Output) => tell (textTrim (outText o)) (fold (fun (r : IssueResult) (_ : Step) => k r) (bad "{errText o}STOP: the child process of {nameOf j} ended with exit {codeText o} and without a result. No other issue is built. The next start is refused:\n{runningText (runningPath (first s))}") (childResult (pair (codeText o) (outText o)))))
+def issueStep : Site -> IssueName -> RunDigest -> Step := fun (s : Site) (n : IssueName) (d : RunDigest) => exists (runningPath (first s)) (withJob s n (fun (j : CompileJob) => ifSameFile d (digestOf j) (buildOne s j (fun (r : IssueResult) => tell (childLine r) fine)))) (bad "REFUSED: issueAt is started only by all and allAt, and {runningPath (first s)} is not there")
+def allStep : Site -> Step := fun (s : Site) => unmeasured s (withJobs s (fun (js : List CompileJob) => alone s (withWrapper s (fold (oneIssue inChild s) (finished s (natToInt crateCount)) js noResults))))
+
+-- 5. The entries. A floor that is not a number stops the run.
+def usage : Step := bad "usage: look | show DIR | one DIR | all | lookAt BASE FLOOR | showAt BASE FLOOR DIR | oneAt BASE FLOOR DIR | oneAtShort BASE FLOOR DIR | allAt BASE FLOOR"
+def farTooHigh : Floor := 99999999999
+def withArg : List Bytes -> Nat -> (Text -> Step) -> Step := fun (xs : List Bytes) (i : Nat) (k : Text -> Step) => boolIf (textEq (argText xs i) "") usage (k (argText xs i))
+def withSite : BuildTime -> List Bytes -> (Site -> Step) -> Step := fun (t : BuildTime) (xs : List Bytes) (k : Site -> Step) => withArg xs 0 (fun (b : Text) => withArg xs 1 (fun (f : Text) => k (pair b (pair (option farTooHigh (fun (n : Int) => n) (textToInt f)) t))))
+def withArgs : (List Bytes -> Step) -> Script ExitCode := fun (k : List Bytes -> Step) => scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => ending (k xs))
+def look : Entry := entryOf 128000000 0 (ending (lookStep realSite)) onInt
+def show : Entry := entryOf 128000000 0 (withArgs (fun (xs : List Bytes) => withArg xs 0 (showStep realSite))) onInt
+def one : Entry := entryOf 128000000 0 (withArgs (fun (xs : List Bytes) => withArg xs 0 (oneStep realSite))) onInt
+def all : Entry := entryOf 128000000 0 (ending (allStep realSite)) onInt
+def lookAt : Entry := entryOf 128000000 0 (withArgs (fun (xs : List Bytes) => withSite runTime xs lookStep)) onInt
+def showAt : Entry := entryOf 128000000 0 (withArgs (fun (xs : List Bytes) => withSite runTime xs (fun (s : Site) => withArg xs 2 (showStep s)))) onInt
+def oneAt : Entry := entryOf 128000000 0 (withArgs (fun (xs : List Bytes) => withSite runTime xs (fun (s : Site) => withArg xs 2 (oneStep s)))) onInt
+def oneAtShort : Entry := entryOf 128000000 0 (withArgs (fun (xs : List Bytes) => withSite testTime xs (fun (s : Site) => withArg xs 2 (oneStep s)))) onInt
+def issueAt : Entry := entryOf 128000000 0 (withArgs (fun (xs : List Bytes) => withSite runTime xs (fun (s : Site) => withArg xs 2 (fun (n : Text) => withArg xs 3 (issueStep s n))))) onInt
+def allAt : Entry :=entryOf 128000000 0 (withArgs (fun (xs : List Bytes) => withSite runTime xs allStep)) onInt

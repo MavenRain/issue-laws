@@ -1,0 +1,11 @@
+{
+  "id": "servo/rust-url#1155",
+  "dep": "url = { path = \"../REV/url\" }",
+  "imports": "use url::{ParseError, Url};",
+  "cases": ["let url = url::Url::parse(\"htup://a:b@c:2\\\\9/\");"],
+  "functions": [
+    { "name": "url::Url::parse", "closure": "|s: &str| url::Url::parse(s)", "inputs": ["\"htup://a:b@c:2\\\\9/\""] },
+    { "name": "map", "closure": "|r: Result<Url, ParseError>| r.map(|u| u.to_string())", "inputs": ["url.clone()"] },
+    { "name": "to_string", "closure": "|r: Result<Url, ParseError>| r.map(|u| u.to_string())", "inputs": ["url.clone()"] }
+  ]
+}

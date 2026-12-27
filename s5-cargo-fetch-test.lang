@@ -1,0 +1,84 @@
+-- issue-laws S5: offline tests of s5-cargo-fetch.lang in a new directory below TMPDIR, with made-up headers and 19 made-up crates. Entry: main.
+-- The real cargo runs here, with CARGO_NET_OFFLINE=true and a cargo home in the new directory. The made-up crates have path dependencies,
+-- and one has a dependency from a made-up registry in the new directory, which replaces crates.io there.
+-- The entries dryHere, fetchHere and fillHere are child programs of main. No test starts the entry `fetch` of s5-cargo-fetch.lang, and none writes in W/crates.
+import "s2-select.lang" (Command, command, onInt)
+import "s3-fetch.lang" (work, langc)
+import "s5-fetch-rules.lang" (Rev, revOf, Root, DirPath, Sha, names, linesOf, Room, enough, tooLittle, Count, counts, hasCounts)
+import "s5-fetch.lang" (Output, Ran, small, run, isOk, outText, errText, codeText, Step, fine, bad, tell, after, must, mustOut, ending, argText)
+import "s5-fetch-test.lang" (TestLabel, longRun, steps, inOrder, passIf, tryRun, putText)
+import "s5-cargo-fetch-rules.lang" (DepLine, HeaderPath, Place, rootOf, TallyLine)
+import "s5-cargo-fetch.lang" (RoomReader, dryAt, fetchWith, fetchAt)
+
+-- 1. The child programs. A floor that is not a number stops the run.
+def farTooHigh : Int := 99999999999
+def placeOf : List Bytes -> Place := fun (xs : List Bytes) => pair (argText xs 0) (pair (argText xs 1) (option farTooHigh (fun (n : Int) => n) (textToInt (argText xs 2))))
+def Fetcher : Type 0 := Place -> Rev -> Step
+def fetchHereStep : Fetcher -> List Bytes -> Step := fun (go : Fetcher) (xs : List Bytes) => option (bad "usage: fetchHere|fillHere HEADERS ROOT FLOOR parent|fix") (go (placeOf xs)) (revOf (argText xs 3))
+-- A disk that fills up during the run: it has room until the harness of own-crate-16, the third crate of a run, is written.
+def fillingDisk : RoomReader := fun (p : Place) => scriptBind Ran Room (run small (command ["/bin/test", "-e", "{rootOf p}/own-crate-16/harness-parent/Cargo.toml"])) (fun (r : Ran) => scriptPure Room (either (fun (_ : Text) => tooLittle) (fun (o : Output) => boolIf (isOk o) tooLittle enough) r))
+def dryHere : Entry := entryOf 4000000 0 (scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => ending (dryAt (placeOf xs)))) onInt
+def fetchHere : Entry := entryOf 128000000 0 (scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => ending (fetchHereStep fetchAt xs))) onInt
+def fillHere : Entry := entryOf 128000000 0 (scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => ending (fetchHereStep (fetchWith fillingDisk) xs))) onInt
+-- The start of one crate. The word "start" alone is also in "not started" and in "Nothing is started".
+def startMark : Text := "start own-crate-"
+def child : List Text -> Command := fun (xs : List Text) => listAppend (command ["/usr/bin/env", "CARGO_NET_OFFLINE=true", langc, "run", "{work}/s5-cargo-fetch-test.lang"]) xs
+def lastLine : Text -> Text := fun (t : Text) => fold (fun (l rest : Text) => boolIf (textEq rest "") l rest) "" (linesOf t)
+def tryTally : TestLabel -> Command -> Int -> TallyLine -> List Count -> Step := fun (l : TestLabel) (c : Command) (code : Int) (tally : TallyLine) (xs : List Count) => after longRun c (fun (o : Output) => passIf l (boolAnd (intEq (natToInt (first o)) code) (boolAnd (textEq (lastLine (outText o)) tally) (hasCounts (outText o) xs))) "exit {codeText o}, wanted {intToText code}\n{textSlice (outText o) 0 1800}\n{textSlice (errText o) 0 500}")
+
+-- 2. The made-up headers and sources. The issues are own/crate#18 down to own/crate#0, so the first crate of a run is own-crate-18.
+def IssueNumber : Type 0 := Int
+def noNumbers : List IssueNumber := nil
+def numberStep : Prod IssueNumber (List IssueNumber) -> Prod IssueNumber (List IssueNumber) := fun (acc : Prod IssueNumber (List IssueNumber)) => pair (intAdd (first acc) 1) (cons (first acc) (second acc))
+def numbers : Nat -> List IssueNumber := fun (n : Nat) => second (fold numberStep (pair 0 noNumbers) n)
+def plainDep : IssueNumber -> DepLine := fun (_ : IssueNumber) => "made_up = \{ path = \\\"../REV\\\" }"
+def changedDep : IssueNumber -> DepLine := fun (n : IssueNumber) => boolIf (intEq n 5) "made_up = \{ path = \\\"../REV\\\", default-features = false }" (boolIf (intEq n 3) "made_reg = \\\"1\\\"" (plainDep n))
+def objectOf : (IssueNumber -> DepLine) -> IssueNumber -> Text := fun (dep : IssueNumber -> DepLine) (n : IssueNumber) => "\{\"id\": \"own/crate#{intToText n}\", \"dep\": \"{dep n}\", \"imports\": \"\", \"cases\": [], \"functions\": []}"
+def jsonOf : (IssueNumber -> DepLine) -> Nat -> Text := fun (dep : IssueNumber -> DepLine) (n : Nat) => "[{textJoin ",\n" (map (objectOf dep) (numbers n))}]\n"
+def crateDir : Root -> Text -> IssueNumber -> DirPath := fun (root : Root) (tail : Text) (n : IssueNumber) => "{root}/own-crate-{intToText n}/{tail}"
+def madeDirs : Root -> Text -> List IssueNumber -> Step := fun (root : Root) (tail : Text) (xs : List IssueNumber) => must small (listAppend (command ["/bin/mkdir", "-p"]) (map (crateDir root tail) xs)) fine
+def madeUpManifest : Text := "[package]\nname = \"made_up\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+def madeSource : Root -> IssueNumber -> Step := fun (root : Root) (n : IssueNumber) => putText "{crateDir root "parent" n}/src/lib.rs" "//! Made up.\n" (putText "{crateDir root "parent" n}/Cargo.toml" madeUpManifest fine)
+
+-- 3. The made-up registry D/registry with the crate made_reg. The index names a version, and the archive of that version can be missing.
+def RegVersion : Type 0 := Text
+def packedPath : Root -> RegVersion -> DirPath := fun (d : Root) (v : RegVersion) => "{d}/packed/made_reg-{v}.crate"
+def regManifest : RegVersion -> Text := fun (v : RegVersion) => "[package]\nname = \"made_reg\"\nversion = \"{v}\"\nedition = \"2021\"\n"
+def packed : Root -> RegVersion -> Step := fun (d : Root) (v : RegVersion) => must small (command ["/bin/mkdir", "-p", "{d}/made/made_reg-{v}/src", "{d}/packed", "{d}/registry/index/ma/de", "{d}/crates/cargo-home"]) (putText "{d}/made/made_reg-{v}/Cargo.toml" (regManifest v) (putText "{d}/made/made_reg-{v}/src/lib.rs" "//! Made up.\n" (must small (command ["/usr/bin/tar", "--no-mac-metadata", "-czf", packedPath d v, "-C", "{d}/made", "made_reg-{v}"]) fine)))
+def offered : Root -> RegVersion -> Step := fun (d : Root) (v : RegVersion) => must small (command ["/bin/cp", packedPath d v, "{d}/registry/made_reg-{v}.crate"]) fine
+def indexLine : RegVersion -> Sha -> Text := fun (v : RegVersion) (s : Sha) => "\{\"name\":\"made_reg\",\"vers\":\"{v}\",\"deps\":[],\"cksum\":\"{s}\",\"features\":\{},\"yanked\":false}\n"
+def indexed : Root -> List RegVersion -> Step := fun (d : Root) (vs : List RegVersion) => fold (fun (v : RegVersion) (rest : Text -> Step) (acc : Text) => mustOut small (command ["/usr/bin/shasum", "-a", "256", packedPath d v]) (fun (o : Output) => rest "{acc}{indexLine v (textSlice (outText o) 0 64)}")) (fun (t : Text) => putText "{d}/registry/index/ma/de/made_reg" t fine) vs ""
+def replaced : Root -> Step := fun (d : Root) => putText "{d}/crates/cargo-home/config.toml" "[source.crates-io]\nreplace-with = \"made-up\"\n\n[source.made-up]\nlocal-registry = \"{d}/registry\"\n" fine
+
+-- 4. The tests. D is the new directory, and D/crates is the root.
+def headersAt : Root -> Text -> HeaderPath := fun (d : Root) (name : Text) => "{d}/{name}.json"
+def dryRun : Root -> Text -> Command := fun (d : Root) (name : Text) => child (command ["dryHere", headersAt d name, "{d}/crates", "0"])
+def fetchRun : Root -> Text -> Text -> Text -> Command := fun (d : Root) (name floor rev : Text) => child (command ["fetchHere", headersAt d name, "{d}/crates", floor, rev])
+def fillRun : Root -> Command := fun (d : Root) => child (command ["fillHere", headersAt d "good", "{d}/crates", "0", "parent"])
+def nothingMade :Root -> TestLabel -> Step := fun (d : Root) (l : TestLabel) => tryRun l (command ["/usr/bin/find", "{d}/crates", "-name", "harness-*", "-o", "-name", "cargo-home"]) 0 (counts [pair "harness-" 0, pair "cargo-home" 0])
+def setUp : Root -> Step := fun (d : Root) => inOrder (listAppend (steps [madeDirs "{d}/crates" "parent/src" (numbers 19), putText (headersAt d "good") (jsonOf plainDep 19) fine, putText (headersAt d "changed") (jsonOf changedDep 19) fine, putText (headersAt d "short") (jsonOf plainDep 18) fine, putText (headersAt d "long") (jsonOf plainDep 20) fine, putText (headersAt d "text") "not json\n" fine]) (map (madeSource "{d}/crates") (numbers 18)))
+def refusals : Root -> Step := fun (d : Root) => inOrder (steps [
+  tryRun "dry refuses a missing header file" (dryRun d "none") 1 (counts [pair "none.json is missing" 1, pair "command" 0]),
+  tryRun "fetch refuses a missing header file" (fetchRun d "none" "0" "parent") 1 (counts [pair "none.json is missing" 1, pair startMark 0]),
+  tryRun "dry refuses 18 objects" (dryRun d "short") 1 (counts [pair "does not have 19 objects" 1, pair "command" 0]),
+  tryRun "fetch refuses 20 objects" (fetchRun d "long" "0" "parent") 1 (counts [pair "does not have 19 objects" 1, pair startMark 0]),
+  tryRun "fetch refuses a file that is not JSON" (fetchRun d "text" "0" "parent") 1 (counts [pair "is not one JSON list" 1, pair startMark 0]),
+  tryRun "dry shows 38 manifests and 38 commands" (dryRun d "good") 0 (counts [pair "  manifest " 38, pair " fetch --quiet --target " 38, pair "19 issues, no network used, nothing written" 1]),
+  tryTally "a floor above the free space stops before the first crate" (fetchRun d "good" "99999999999" "parent") 1 "0 of 19 crates are complete: 0 fetched now, 0 complete before, 0 failed, 19 not started" (counts [pair "STOP" 1, pair startMark 0]),
+  madeDirs "{d}/crates" "fix" (numbers 18),
+  tryRun "fetch fix refuses while one fix directory is missing" (fetchRun d "good" "0" "fix") 1 (counts [pair "REFUSED: no fix directory for own-crate-18." 1, pair "own-crate-" 1, pair startMark 0]),
+  nothingMade d "no refused run wrote a harness or a cargo home"])
+def goodRuns : Root -> Step := fun (d : Root) => inOrder (steps [
+  tryTally "the disk is read again before each crate, and a disk that fills up stops the run" (fillRun d) 1 "2 of 19 crates are complete: 2 fetched now, 0 complete before, 1 failed, 16 not started" (counts [pair "STOP" 1, pair startMark 3, pair "FAILED own-crate-18 parent" 1]),
+  tryTally "the first crate fails, and the run goes on with the 18 after it" (fetchRun d "good" "0" "parent") 1 "18 of 19 crates are complete: 16 fetched now, 2 complete before, 1 failed, 0 not started" (counts [pair "FAILED own-crate-18 parent" 1, pair "FETCHED " 16, pair "SKIPPED " 2]),
+  madeSource "{d}/crates" 18,
+  packed d "1.0.0", packed d "1.1.0", offered d "1.0.0", indexed d (names ["1.0.0"]), replaced d,
+  tryTally "a second start skips 16 crates, and fetches the repaired one and the 2 with a changed dependency line" (fetchRun d "changed" "0" "parent") 0 "19 of 19 crates are complete: 3 fetched now, 16 complete before, 0 failed, 0 not started" (counts [pair "FETCHED own-crate-18 parent" 1, pair "FETCHED own-crate-5 parent" 1, pair "FETCHED own-crate-3 parent" 1, pair "SKIPPED " 16, pair startMark 3]),
+  must small (command ["/bin/rm", "{d}/crates/own-crate-7/harness-parent/Cargo.lock"]) fine,
+  indexed d (names ["1.0.0", "1.1.0"]),
+  tryTally "not complete: no lock file, or a new resolution that selects a version without its archive" (fetchRun d "changed" "0" "parent") 1 "18 of 19 crates are complete: 1 fetched now, 17 complete before, 1 failed, 0 not started" (counts [pair "FETCHED own-crate-7 parent" 1, pair "FAILED own-crate-3 parent" 1, pair "SKIPPED " 17]),
+  offered d "1.1.0",
+  tryTally "a start with 19 complete crates fetches nothing" (fetchRun d "changed" "0" "parent") 0 "19 of 19 crates are complete: 0 fetched now, 19 complete before, 0 failed, 0 not started" (counts [pair "SKIPPED " 19, pair startMark 0]),
+  tryRun "19 manifests and 19 lock files are there, and no build directory" (command ["/usr/bin/find", "{d}/crates", "-path", "*/harness-*/Cargo.*", "-o", "-name", "target"]) 0 (counts [pair "/harness-parent/Cargo.toml\n" 19, pair "/harness-parent/Cargo.lock\n" 19, pair "/harness-fix" 0, pair "target" 0])])
+def withNewDir : (Root -> Step) -> Step := fun (k : Root -> Step) => mustOut small (command ["/usr/bin/printenv", "TMPDIR"]) (fun (t : Output) => mustOut small (command ["/usr/bin/mktemp", "-d", "{textTrim (outText t)}/s5-cargo-fetch.XXXXXX"]) (fun (o : Output) => tell "directory {textTrim (outText o)}" (k (textTrim (outText o)))))
+def main : Entry := entryOf 128000000 0 (ending (withNewDir (fun (d : Root) => inOrder (steps [setUp d, refusals d, goodRuns d])))) onInt

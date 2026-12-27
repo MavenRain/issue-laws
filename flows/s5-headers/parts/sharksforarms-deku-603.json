@@ -1,0 +1,11 @@
+{
+  "id": "sharksforarms/deku#603",
+  "dep": "deku = { path = \"../REV\", default-features = false, features = [\"bits\"] }",
+  "imports": "use deku::prelude::*;\n#[derive(Debug, PartialEq, DekuRead, DekuWrite)]\n#[deku(endian = \"little\", bit_order = \"lsb\")]\nstruct Header {\n    #[deku(bits = 20)]\n    foo: u32,\n    #[deku(bits = 12)]\n    bar: u32,\n}",
+  "cases": ["let reference = Header { foo: 0xabc, bar: 0xdef }; let data = reference.to_bytes().unwrap();"],
+  "functions": [
+    { "name": "::from_bytes", "closure": "|input: (_, usize)| Header::from_bytes(input)", "inputs": ["(&data[..], 0)"] },
+    { "name": "to_bytes", "closure": "|header: &Header| header.to_bytes()", "inputs": ["&reference"] },
+    { "name": "Header::from_bytes", "closure": "|input: (_, usize)| Header::from_bytes(input)", "inputs": ["(&data[..], 0)"] }
+  ]
+}

@@ -1,0 +1,27 @@
+Put the tests of two probes in one test file, and repair a proven fault if there is one. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+S = /private/tmp/claude-501/s/111893687596/scratchpad (your scratch files go here, names start with `s6-edit`)
+
+REPLIES OF THE PROBES (claims, not facts)
+- time limit: [[limit]]
+- large header: [[big]]
+- same text as the adapter: [[same]]
+Their hand-off files: W/flows/s5-check/HANDOFF-limit.md and W/flows/s5-check/HANDOFF-big.md. A probe that is null or INCOMPLETE gives no test: do the other parts, then answer INCOMPLETE and name it.
+
+DO
+1. Read the two hand-off files, and the windows of W/s5-compile-test.lang that they name.
+2. Add the control for the time limit to `timeCases`: a build with a limit that stops nothing must write late.txt, then the marker files are deleted and the old cases follow. Keep each old case and each wanted value.
+3. Add the cases of the large header, with their own entry `big` and a line in `main`.
+4. A FAULT of a probe, or a DIFFERENT of a comparison: first a red test or a law that fails, then the smallest repair in W/s5-compile-rules.lang or W/s5-compile.lang. Read the proof first. If you do not agree with a fault, do not repair it: say why. Never make a law or a wanted value weaker.
+5. mcp__langc__check on W/s5-compile-rules.lang, W/s5-compile.lang and W/s5-compile-test.lang: exit 0 for the three.
+6. Run the entry `big` with a new root S/s6-edit-root1. For the control, run the smallest entry that has `timeCases`, if there is one below 240 s; if there is none, run the control alone from a scratch script that imports it. Do NOT start `main`: the main session does that.
+7. Write W/flows/s5-check/HANDOFF-edit.md, at most 40 lines: what changed with line numbers, what was red and then green, what was run and its result, what is not tested.
+
+STATUS: DONE only if steps 1 to 7 are done and all checks gave exit 0. If not, INCOMPLETE. `changed` names each changed file with the definitions.
+
+RULES
+- langc only with mcp__langc__check and mcp__langc__run (foreground, below 240 s for each run). Bash may start only `errgrep`, one call, no pipe, chain or prefix. Errand-lang only; prefer precise types (the file has `TestLabel`, `Count`, `RustText`) to Text and Nat.
+- `one` and `all` on W are forbidden. Do not change W/headers/s2-test.json or a frozen file (s3-*.lang, s5-run*.lang, s5-fetch*.lang). Do not open W/expected, an issue text, a model output or a `fix` directory.
+- Delete the `target` directories of your roots. If the disk hook stops a command, stop, and say "DISK" in the note.
+- You are stopped after about 12 messages with tool calls. Put independent calls in one message. Write the hand-off file by message 10.

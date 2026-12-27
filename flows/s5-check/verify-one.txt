@@ -1,0 +1,24 @@
+Attack one property of an errand-lang script before it compiles 19 import headers on third-party sources. Read only: change nothing in W. (7 findings max, 56 agents max)
+
+YOUR ONLY QUESTION: [[question]]
+Other checkers have the other questions. Do not look at them.
+
+W = /Users/oobi/Documents/issue-laws-work
+S = /private/tmp/claude-501/s/465332834501/scratchpad
+- The script: W/s5-compile.lang (about 150 lines, long lines) and W/s5-compile-rules.lang (about 600 lines). The tests: W/s5-compile-test.lang.
+- The saved output of the last full test run on the present text: S/s6-root1.out.txt. Do NOT start the entry `main` of the test file: it is long, and it was run for you. A pass line shows what one case did, not that the property holds.
+- The requirement: the section REQUIREMENT of W/flows/s5-headers/compile-build.txt. Notes of the builders (claims, not facts): W/flows/s5-check/HANDOFF-repair.md. The text before the repair: W/flows/s5-check/before/.
+
+DO
+1. First message: search the two script files with errgrep for the definitions that your question needs, and read those windows in the next message. Never read a full file.
+2. Try to break the property: name a concrete state or input, and follow it through the definitions to the result line. If a small made-up case can decide it in below 200 s, write it... only if you have a tool that writes files; if not, decide by reading and say so.
+3. For each thing that you call a fault: say which line lets it happen, what goes in, and what wrong result comes out. A missing test alone is not a fault: put it in `looked`.
+
+VERDICT: PASS = you followed each path that your question names, and no fault must be repaired. FAULTS = at least one fault that can give a wrong result, a loss of data or a grind of the machine on the 19 real issues: file:line and a concrete failure, at most 40 words each. INCOMPLETE = you could not follow each path: say which is left. INCOMPLETE is an honest answer; a PASS that is not complete does damage.
+
+RULES
+- langc only with mcp__langc__check and mcp__langc__run. Bash may start only `errgrep`, one call, no pipe, chain or prefix, on named files.
+- On W you may start only `look` and `show DIR`. Never `one`, `all`, `fetch`, `freeze` or `runs`.
+- Do not open W/expected, an issue text, a model output, a fix archive or a `fix` directory.
+- If the disk hook stops a command, do not try it again: go on by reading.
+- You are stopped after about 12 messages with tool calls. Put independent reads in one message, and give your verdict by message 10.

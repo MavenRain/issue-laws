@@ -1,0 +1,19 @@
+-- The question of checker 1, with a control that can see a rustc that goes on. ROOT is a finished root of the entry `main` of the test file.
+-- A macro keeps rustc of own-crate-17 for 15 s and writes early.txt and late.txt. Entry `control`: `timeout -s CONT` stops nothing, so late.txt must be there. Entry `group`: the command of the script.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, Limits, outText, errText, codeText, Step, fine, tell, both, after, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (putText)
+import "/Users/oobi/Documents/issue-laws-work/s5-compile-rules.lang" (buildCommand, limitedBuild, wrapperPath, inGroup)
+import "/Users/oobi/Documents/issue-laws-work/s5-compile-test.lang" (goodLibrary, stopLibrary, crateDir)
+def limits : Limits := pair (durationOf 100000000000) 4000000
+def shown : Command -> Step := fun (c : Command) => after limits c (fun (o : Output) => tell "{textJoin " " c}: exit {codeText o}\n{textSlice (outText o) 0 3000}{textSlice (errText o) 0 3000}" fine)
+def build : Root -> Command := fun (r : Root) => limitedBuild (wrapperPath r) (buildCommand "{r}/crates" "own-crate-17")
+def emptied : Root -> Step := fun (r : Root) => shown (command ["/bin/rm", "-rf", "{crateDir r 17}/killer/early.txt", "{crateDir r 17}/killer/late.txt", "{crateDir r 17}/harness-compile/target"])
+def look : Root -> Step := fun (r : Root) => both (shown (command ["/bin/date", "+%H:%M:%S"])) (shown (command ["/bin/ls", "-lT", "{crateDir r 17}/killer"]))
+def arm : Root -> Text -> Command -> Step := fun (r : Root) (label : Text) (c : Command) => tell "ARM {label}" (both (emptied r) (both (shown (command ["/bin/date", "+%H:%M:%S"])) (both (shown c) (both (look r) (both (shown (command ["/bin/sleep", "25"])) (look r))))))
+def prepared : Root -> Step -> Step := fun (r : Root) (s : Step) => both (shown (command ["/bin/df", "-k", r])) (putText "{crateDir r 17}/parent/src/lib.rs" "{goodLibrary}killer::wait!();\n" (both s (both (emptied r) (putText "{crateDir r 17}/parent/src/lib.rs" stopLibrary fine))))
+def withSignal : Text -> Command -> Command := fun (s : Text) (c : Command) => listAppend (command ["/opt/homebrew/bin/timeout", "-s", s, "12"]) c
+def control : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => prepared r (arm r "control, timeout -s CONT 12 stops nothing" (withSignal "CONT" (build r))))) onInt
+def group : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => prepared r (arm r "the command of the script" (inGroup 12 (build r))))) onInt
+def hard : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => prepared r (arm r "KILL to the whole group" (withSignal "KILL" (build r))))) onInt

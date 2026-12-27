@@ -1,0 +1,23 @@
+Compare two generated Rust programs with the text of the adapter that the measurement uses. Read only: change nothing in W. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+YOUR TWO ISSUES: [[a]] and [[b]]. Do the first one to its end before the second one.
+
+BACKGROUND: later, the measurement builds each claim of a model with `programOf` and `checksOfClaim` of W/s3-adapter.lang (97 lines) and `evaluate` of W/s3-run.lang. W/s5-compile.lang compiles the import headers (W/headers/s2-test.json) before that, to show that each header can be built. That is worth nothing if its program is not the text that the adapter makes.
+
+THE QUESTION: is there a header entry or input of these two issues that compiles in the program of `show` and fails in the program of the adapter, or the reverse?
+
+DO
+1. mcp__langc__run on W/s5-compile.lang, entry `show`, args [the issue directory name]. Its output is a Rust program (statrs is 1181 lines: read it by windows from the saved file that the size guard names).
+2. Read W/s3-adapter.lang by windows, and the header object of the issue in W/headers/s2-test.json (search for the id with errgrep, then read a window). The parts are also in W/flows/s5-headers/parts/[[a]].json and W/flows/s5-headers/parts/[[b]].json.
+3. Compare: the imports (same lines, same place), the crate attributes, the cases blocks, each entry with each input for each form of law that the adapter can make (same call text, same borrow or clone, same use of the result), the selection of an entry by the last segment of its name, closures that the adapter makes and `show` does not, and the reverse. Look also at pairs of entries with the same last segment.
+4. Cargo.toml: `manifestOf` in W/s5-cargo-fetch-rules.lang:85 calls `manifestText` of W/s3-run.lang:33. Compare the cells for the dependency, its features and the patch for your two issues.
+
+VERDICT: SAME = both issues compared to the end and no difference that can change a compile result. DIFFERENT = give each difference with file:line, the entry and the two texts, at most 40 words each. INCOMPLETE = you could not finish: say which issue and which part is left.
+An entry without an input, named by the script as such, is known for http#785 and croner#72 (`alternative_weekdays`): not a fault.
+
+RULES
+- langc only with mcp__langc__run and mcp__langc__check. Bash may start only `errgrep`, one call, no pipe, chain or prefix.
+- `show` and `look` are the only entries that you may start on W. Never `one`, `all`, `fetch`, `freeze`, `runs`.
+- Do not open W/expected, an issue text, a model output, a fix archive or a `fix` directory.
+- You are stopped after about 12 messages with tool calls. Put independent reads in one message, and read by windows.

@@ -1,0 +1,26 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tBuilt : Ty := closed (tObj [need "status" (tEnum ["CONTINUE", "DONE"]), need "note" (about "at most 60 words" tText)])
+
+def tAttack : Ty := closed (tObj [need "verdict" (tEnum ["PASS", "FAULTS"]), need "faults" (maxItems 7 (tList tText))])
+
+def flow : Flow := agentCap 8 (workflow "s5-merge" "Finishes the script that merges, checks and freezes the 19 import headers" [title "Build" "one builder at a time, at most 4 rounds", title "Check" "attacks a script that the builder calls done"] noArgs [
+  keep "last" (tMaybe tBuilt) noValue,
+  keep "faults" (tMaybe (tList tText)) noValue,
+  keep "end" (tMaybe tAttack) noValue,
+  rounds "round" 4 [
+    ask "built" [label (say "merge:build:[[round]]"), phase "Build", crew "wf-builder" "opus" "xhigh", schema tBuilt] (file "merge-build.txt" [own "round", put "last" (json (v "last")), put "faults" (json (v "faults"))]),
+    ifNull "built" [done (obj [put "error" (say "round [[round]]: the builder gave no reply"), own "last", own "end"])],
+    set "last" (v "built"),
+    set "end" noValue,
+    log (say "round [[round]]: [[built.status]]"),
+    when (same (v "built.status") (lit "DONE")) [
+      ask "attack" [label (say "merge:check:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "merge-check.txt" [put "note" (v "built.note")]),
+      ifNull "attack" [done (obj [put "error" (say "round [[round]]: the checker gave no reply"), own "last", own "end"])],
+      set "end" (v "attack"),
+      set "faults" (v "attack.faults"),
+      when (same (v "attack.verdict") (lit "PASS")) [stop]]],
+  done (obj [put "error" noValue, own "last", own "end"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-headers/s5-merge-flow.lang" flow) onInt

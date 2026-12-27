@@ -1,0 +1,12 @@
+{
+  "id": "mitsuhiko/minijinja#1040",
+  "dep": "minijinja = { path = \"../REV/minijinja\" }",
+  "imports": "use minijinja::{context, Environment};",
+  "cases": [
+    "let env = Environment::new(); let template = \"{% autoescape true %}{% set x = 2 %}{% endautoescape %}{{ x }}\";"
+  ],
+  "functions": [
+    { "name": "Environment::new", "closure": "|_: ()| Environment::new()", "inputs": ["()"] },
+    { "name": "render_str", "closure": "|s: &str| Environment::new().render_str(s, context!(x => 1)).map_err(|e| e.to_string())", "inputs": ["template"] }
+  ]
+}

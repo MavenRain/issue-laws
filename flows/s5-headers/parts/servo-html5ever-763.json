@@ -1,0 +1,15 @@
+{
+  "id": "servo/html5ever#763",
+  "dep": "html5ever = { path = \"../REV/html5ever\" }",
+  "patch": "[dependencies.markup5ever_rcdom]\npath = \"../REV/rcdom\"",
+  "imports": "use html5ever::driver::parse_document;\nuse html5ever::driver::ParseOpts;\nuse html5ever::tendril::StrTendril;\nuse html5ever::tendril::TendrilSink;\nuse markup5ever_rcdom::RcDom;",
+  "cases": ["let html = r#\"<meta http-equiv=\"Content-Type\" content=\"text/html; charset\">\"#;"],
+  "functions": [
+    { "name": "len", "closure": "|t: StrTendril| t.len()", "inputs": ["StrTendril::from(\"text/html; charset\")"] },
+    { "name": "as_bytes", "closure": "|t: &'static StrTendril| t.as_bytes()", "inputs": ["Box::leak(Box::new(StrTendril::from(\"text/html; charset\")))"] },
+    { "name": "parse_document", "closure": "|(sink, opts): (RcDom, ParseOpts)| parse_document(sink, opts)", "inputs": ["(RcDom::default(), Default::default())"] },
+    { "name": "RcDom::default", "closure": "|_: ()| RcDom::default()", "inputs": ["()"] },
+    { "name": "Default::default", "closure": "|_: ()| <ParseOpts as Default>::default()", "inputs": ["()"] },
+    { "name": "one", "closure": "|html: &str| parse_document(RcDom::default(), Default::default()).one(html)", "inputs": ["html"] }
+  ]
+}

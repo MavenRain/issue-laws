@@ -1,0 +1,11 @@
+-- It waits for ROOT.out.txt, at most 38 x 15 s, then prints the FAIL lines with their numbers and the count of the pass lines. Entry `code` prints the lines of the source about RUNNING.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, small, outText, errText, codeText, Step, fine, tell, both, after, exists, withRoot)
+def turns : List Unit := map (fun (_ : Text) => unit) (textSplit " " "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38")
+def pause : Text -> Step -> Step := fun (seconds : Text) (next : Step) => after small (command ["/bin/sleep", seconds]) (fun (_ : Output) => next)
+def shown : Command -> Step := fun (c : Command) => after small c (fun (o : Output) => tell "{textJoin " " c}: exit {codeText o}\n{outText o}{errText o}" fine)
+def errgrep : Text -> Text -> Command := fun (pattern file : Text) => command ["/Users/oobi/.local/bin/errgrep", pattern, file]
+def report : Root -> Step := fun (r : Root) => both (shown (errgrep "^FAIL |^FAULT|^REFUSED|^EXIT " "{r}.out.txt")) (after small (errgrep "^pass " "{r}.out.txt") (fun (o : Output) => tell "pass lines: {intToText (intSub (natToInt (listLen (textSplit "\n" (outText o)))) 1)}" fine))
+def main : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => fold (fun (_ : Unit) (rest : Step) => exists "{r}.out.txt" (pause "2" (report r)) (pause "15" rest)) (tell "NOT ENDED" fine) turns)) onInt
+def code : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => both (shown (errgrep "RUNNING|alone|freed|goesOn|stray" "{r}/s5-compile.lang")) (both (shown (errgrep "RUNNING|[sS]tray|def goesOn" "{r}/s5-compile-rules.lang")) (shown (errgrep "RUNNING|def strayCases|oneAtShort" "{r}/s5-compile-test.lang"))))) onInt

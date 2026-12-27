@@ -1,0 +1,62 @@
+-- issue-laws S5: download the crates of the 19 test harnesses, so that s3-run.lang can build them offline later. Download only.
+-- The rules and their laws are in s5-cargo-fetch-rules.lang. Entries: dry (the plan: no network, no write), fetch parent|fix (the USER starts it in a terminal).
+-- `cargo fetch` compiles nothing and runs no build script. cargocho has no fetch mode, so this is plain cargo.
+-- No entry opens the archive of a repository revision. `cargo fetch` itself unpacks the sources of the crates that it downloads, into the cargo home.
+-- The only files that this script writes are Cargo.toml and src/lib.rs of a harness crate; cargo writes Cargo.lock there, and the cargo home.
+import "s2-select.lang" (Command, command, onInt)
+import "s3-run.lang" (harnessRows)
+import "s5-fetch-rules.lang" (IssueName, Rev, parentRev, fixRev, revOf, revName, Root, Room, ToolExit, isZero, Outcome)
+import "s5-fetch.lang" (Output, Ran, Limits, small, run, outText, errText, codeText, isOk, Step, fine, tell, bad, after, ending, roomNow, noRoomText, argText)
+import "s5-cargo-fetch-rules.lang" (CrateHeader, HeaderPath, HeaderFault, missingFile, readingOf, Place, realPlace, headerPathOf, rootOf, floorOf, CrateJob, jobName, sourceDir, harnessDir, manifestPath, online, fetchCommand, CheckPlan, checkPlan, ManifestText, manifestOf, SeenDir, noDirs, seenDirs, startOf, SavedManifest, noManifest, sameManifest, CrateState, incomplete, stateOf, CrateEnd, wasComplete, failedCrate, endAfter, endText, noEnds, tallyLine, runEnd)
+
+-- 1. One process with two continuations. A process that did not run to its end counts as a failure, and the run goes on.
+def fetchLimits : Limits := pair (durationOf 600000000000) 200000
+def checkLimits : Limits := pair (durationOf 120000000000) 200000
+def noExit : ToolExit := 1
+def exitOf : Ran -> ToolExit := fun (r : Ran) => either (fun (_ : Text) => noExit) (fun (o : Output) => first o) r
+def tried : Limits -> Command -> Step -> Step -> Step := fun (l : Limits) (c : Command) (yes no : Step) => scriptBind Ran Outcome (run l c) (fun (r : Ran) => boolIf (isZero (exitOf r)) yes no)
+def written : Text -> Text -> Step -> Step -> Step := fun (p t : Text) (yes no : Step) => option no (fun (fp : FsPath) => scriptBind (Result FsErr Unit) Outcome (fsWrite fp (textToBytes t)) (fun (r : Result FsErr Unit) => resultCase FsErr Unit Step (fun (_ : FsErr) => no) (fun (_ : Unit) => yes) r)) (fsPath (textToBytes p))
+
+-- 2. The 19 headers, or a refusal that says why.
+def faultLine : HeaderPath -> HeaderFault -> Text := fun (p : HeaderPath) (f : HeaderFault) => either (fun (_ : Unit) => "REFUSED: {p} is missing") (fun (a : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "REFUSED: {p} is not one JSON list of objects with the texts id and dep") (fun (b : Sum Unit Unit) => either (fun (_ : Unit) => "REFUSED: {p} does not have 19 objects") (fun (_ : Unit) => "REFUSED: {p} has a repeated or bad id, or a tab in a text") b) a) f
+def withHeaders : Place -> (List CrateHeader -> Step) -> Step := fun (p : Place) (k : List CrateHeader -> Step) => tried small (command ["/bin/test", "-f", headerPathOf p]) (after small (harnessRows (headerPathOf p)) (fun (o : Output) => either (fun (f : HeaderFault) => bad "{errText o}{faultLine (headerPathOf p) f}") k (readingOf (first o) (outText o)))) (bad (faultLine (headerPathOf p) missingFile))
+
+-- 3. dry.
+def jobText : CrateJob -> Text := fun (j : CrateJob) => "{jobName j} {revName (second j)}"
+def planOf : Root -> CrateJob -> Text := fun (root : Root) (j : CrateJob) => "{jobText j}\n  manifest {manifestPath root j}\n  command  {textJoin " " (fetchCommand online root j)}"
+def plansOf : Root -> CrateHeader -> Text := fun (root : Root) (h : CrateHeader) => "{planOf root (pair h parentRev)}\n{planOf root (pair h fixRev)}"
+def dryAt : Place -> Step := fun (p : Place) => withHeaders p (fun (hs : List CrateHeader) => tell (textJoin "\n" (map (plansOf (rootOf p)) hs)) (tell "{intToText (natToInt (listLen hs))} issues, no network used, nothing written" fine))
+def dry : Entry := entryOf 4000000 0 (ending (dryAt realPlace)) onInt
+
+-- 4. The state of one harness crate on the disk. The offline checks run only if the manifest is the wanted one, and they stop at the first failure.
+def firstFailure : CheckPlan -> Script ToolExit := fun (cs : CheckPlan) => fold (fun (c : Command) (rest : Script ToolExit) => scriptBind Ran ToolExit (run checkLimits c) (fun (r : Ran) => boolIf (isZero (exitOf r)) rest (scriptPure ToolExit (exitOf r)))) (scriptPure ToolExit 0) cs
+def savedOf : Ran -> SavedManifest := fun (r : Ran) => either (fun (_ : Text) => noManifest) (fun (o : Output) => boolIf (isOk o) (some (outText o)) noManifest) r
+def checkOffline : Root -> CrateJob -> SavedManifest -> (CrateState -> Step) -> Step := fun (root : Root) (j : CrateJob) (saved : SavedManifest) (k : CrateState -> Step) => boolIf (sameManifest (manifestOf j) saved) (scriptBind ToolExit Outcome (firstFailure (checkPlan root j)) (fun (code : ToolExit) => k (stateOf (manifestOf j) (pair saved code)))) (k incomplete)
+def withState : Root -> CrateJob -> (CrateState -> Step) -> Step := fun (root : Root) (j : CrateJob) (k : CrateState -> Step) => scriptBind Ran Outcome (run small (command ["/bin/cat", manifestPath root j])) (fun (r : Ran) => checkOffline root j (savedOf r) k)
+
+-- 5. One crate: write the harness as s3-run.lang does, download, then check offline.
+def CrateNext : Type 0 := CrateEnd -> Step
+def emptyLib : Text := "//! Empty: the law tests are in src/bin.\n"
+def prepared : Root -> CrateJob -> Step -> Step -> Step := fun (root : Root) (j : CrateJob) (yes no : Step) => tried small (command ["/bin/mkdir", "-p", "{harnessDir root j}/src/bin"]) (written "{harnessDir root j}/src/lib.rs" emptyLib (written (manifestPath root j) (manifestOf j) yes no) no) no
+def failedFor : CrateJob -> Text -> CrateNext -> Step := fun (j : CrateJob) (why : Text) (k : CrateNext) => tell "{endText failedCrate} {jobText j}: {why}" (k failedCrate)
+def stateText : CrateState -> Text := fun (s : CrateState) => either (fun (_ : Unit) => "passed") (fun (_ : Unit) => "failed") s
+def ranText : Ran -> Text := fun (r : Ran) => either (fun (t : Text) => t) (fun (o : Output) => "exit {codeText o}{boolIf (textEq (errText o) "") "" "\n"}{textSlice (errText o) 0 2000}") r
+def ended : CrateJob -> Ran -> CrateState -> CrateNext -> Step := fun (j : CrateJob) (r : Ran) (s : CrateState) (k : CrateNext) => tell "{endText (endAfter (pair (exitOf r) s))} {jobText j}: offline check {stateText s}, download {ranText r}" (k (endAfter (pair (exitOf r) s)))
+def download : Root -> CrateJob -> CrateNext -> Step := fun (root : Root) (j : CrateJob) (k : CrateNext) => scriptBind Ran Outcome (run fetchLimits (fetchCommand online root j)) (fun (r : Ran) => withState root j (fun (s : CrateState) => ended j r s k))
+def fetchOne : Root -> CrateJob -> CrateNext -> Step := fun (root : Root) (j : CrateJob) (k : CrateNext) => tell "start {jobText j}" (tried small (command ["/bin/test", "-d", sourceDir root j]) (prepared root j (download root j k) (failedFor j "the harness cannot be written" k)) (failedFor j "{sourceDir root j} is missing" k))
+
+-- 6. The 19 crates, one after the other. The disk is read before each one, also before one that is complete. The last line has the counts.
+-- The reader of the disk is an argument, so that a test can give a disk that fills up during the run. `fetch` always uses `diskNow`.
+def RoomReader : Type 0 := Place -> Script Room
+def diskNow : RoomReader := fun (p : Place) => roomNow (floorOf p) (rootOf p)
+def RunNext : Type 0 := List CrateEnd -> Step
+def finish : RunNext := fun (ends : List CrateEnd) => tell (tallyLine ends) (scriptPure Outcome (runEnd ends))
+def skipOrFetch : Root -> CrateJob -> CrateNext -> Step := fun (root : Root) (j : CrateJob) (k : CrateNext) => withState root j (fun (s : CrateState) => either (fun (_ : Unit) => tell "{endText wasComplete} {jobText j}: complete" (k wasComplete)) (fun (_ : Unit) => fetchOne root j k) s)
+def oneCrate : RoomReader -> Place -> Rev -> CrateHeader -> RunNext -> RunNext := fun (look : RoomReader) (p : Place) (r : Rev) (h : CrateHeader) (rest : RunNext) (ends : List CrateEnd) => scriptBind Room Outcome (look p) (fun (room : Room) => either (fun (_ : Unit) => skipOrFetch (rootOf p) (pair h r) (fun (e : CrateEnd) => rest (cons e ends))) (fun (_ : Unit) => tell noRoomText (finish ends)) room)
+def lookAt : Place -> Rev -> CrateHeader -> (List SeenDir -> Step) -> List SeenDir -> Step := fun (p : Place) (r : Rev) (h : CrateHeader) (rest : List SeenDir -> Step) (seen : List SeenDir) => scriptBind Ran Outcome (run small (command ["/bin/test", "-d", sourceDir (rootOf p) (pair h r)])) (fun (x : Ran) => rest (listAppend seen (seenDirs [pair (first h) (exitOf x)])))
+def startWith : RoomReader -> Place -> Rev -> List CrateHeader -> List SeenDir -> Step := fun (look : RoomReader) (p : Place) (r : Rev) (hs : List CrateHeader) (seen : List SeenDir) => either (fun (xs : List IssueName) => bad "REFUSED: no {revName r} directory for {textJoin " " xs}. Nothing is started.") (fun (_ : Unit) => fold (oneCrate look p r) finish hs noEnds) (startOf r seen)
+def fetchWith : RoomReader -> Place -> Rev -> Step := fun (look : RoomReader) (p : Place) (r : Rev) => withHeaders p (fun (hs : List CrateHeader) => fold (lookAt p r) (startWith look p r hs) hs noDirs)
+def fetchAt : Place -> Rev -> Step := fun (p : Place) (r : Rev) => fetchWith diskNow p r
+def usage : Step := bad "usage: fetch parent|fix"
+def fetchArgs : List Bytes -> Step := fun (xs : List Bytes) => boolIf (intEq (natToInt (listLen xs)) 1) (option usage (fetchAt realPlace) (revOf (argText xs 0))) usage
+def fetch : Entry := entryOf 128000000 0 (scriptBind (List Bytes) ExitCode argv (fun (xs : List Bytes) => ending (fetchArgs xs))) onInt

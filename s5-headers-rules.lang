@@ -1,0 +1,256 @@
+-- issue-laws S5: the pure rules of the 19 import headers. No file, no process and no model run in this file.
+-- The language has no named sum or record types: a fault is a nested Sum, and each arm has one named constructor.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (member)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (has)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath)
+import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (ExitNo, acceptsExit, success, missing)
+import "/Users/oobi/Documents/issue-laws-work/s5-run-rules.lang" (SumsText)
+
+-- 1. The names. The part of an issue is DIR.json, and DIR is the id with "/" and "#" replaced by "-". One issue is left out (USER).
+def IssueId : Type 0 := Text
+def FileName : Type 0 := Text
+def FieldKey : Type 0 := Text
+def FnName : Type 0 := Text
+def Place : Type 0 := Text
+def Mark : Type 0 := Text
+def FileBytes : Type 0 := Option Bytes
+def noFileBytes : FileBytes := none
+def noTexts : List Text := nil
+def issueIds : List IssueId -> List IssueId := fun (xs : List IssueId) => xs
+def leftOut : IssueId := "mitsuhiko/minijinja#992"
+def dirOf : IssueId -> IssueName := fun (i : IssueId) => textReplace "#" "-" (textReplace "/" "-" i)
+def partFile : IssueId -> FileName := fun (i : IssueId) => "{dirOf i}.json"
+def wantedIds : List Text -> List IssueId := fun (rows : List Text) => filter (fun (t : Text) => boolNot (boolOr (textEq t "") (textEq t leftOut))) rows
+def lawNames : Path (Prod FileName (List IssueId)) (pair (partFile "servo/rust-url#1155") (wantedIds ["a/b#1", "mitsuhiko/minijinja#992", "", "c/d#2"])) (pair "servo-rust-url-1155.json" (issueIds ["a/b#1", "c/d#2"])) := refl
+
+-- 2. The line of HEADERS.sha256, in the form of `shasum -a 256`.
+def sumsLine : FilePath -> Bytes -> SumsText := fun (p : FilePath) (b : Bytes) => "{hexEncode (sha256ToBytes (sha256 b))}  {p}\n"
+def lawSums : Path SumsText (sumsLine "/a/b.json" b"abc") "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  /a/b.json\n" := refl
+
+-- 3. When `merge` and `freeze` may write. The two numbers are the exit codes of /bin/test for HEADERS.sha256 and out/s5-test.
+def SumsExit : Type 0 := ExitNo
+def RunsExit : Type 0 := ExitNo
+def WriterExit : Type 0 := ExitNo
+def HeaderBytes : Type 0 := Nat
+def headerCap : HeaderBytes := 1000000
+def WriteTurn : Type 0 := Sum Unit (Sum Unit Unit)
+def writerBusy : WriteTurn := inl unit
+def oversized : WriteTurn := inr (inl unit)
+def admitted : WriteTurn := inr (inr unit)
+def writeTurn : WriterExit -> HeaderBytes -> WriteTurn := fun (code : WriterExit) (n : HeaderBytes) =>
+  boolIf (acceptsExit success code) (boolIf (intLe (natToInt n) (natToInt headerCap)) admitted oversized) writerBusy
+def lawWriteTurn : Path (List WriteTurn)
+  [writeTurn 0 999999, writeTurn 0 1000000, writeTurn 0 1000001, writeTurn 1 0, writeTurn 2 1000001]
+  [admitted, admitted, oversized, writerBusy, writerBusy] := refl
+
+def FaultCount : Type 0 := Int
+def ThreeWay : Type 0 := Sum Unit (Sum Unit Unit)
+def PathRefusal : Type 0 := ThreeWay
+def ContentRefusal : Type 0 := Sum ThreeWay Unit
+def Refusal : Type 0 := Sum PathRefusal ContentRefusal
+def frozenBefore : Refusal := inl (inl unit)
+def runsBegan : Refusal := inl (inr (inl unit))
+def probeFailed : Refusal := inl (inr (inr unit))
+def partsFaulty : Refusal := inr (inl (inl unit))
+def otherHeaders : Refusal := inr (inl (inr (inl unit)))
+def otherHash : Refusal := inr (inl (inr (inr unit)))
+def otherMerge : Refusal := inr (inr unit)
+def WriteAct : Type 0 := Sum Unit Refusal
+def mayWrite : WriteAct := inl unit
+def refusedFor : Refusal -> WriteAct := fun (r : Refusal) => inr r
+def writeActs : List WriteAct -> List WriteAct := fun (xs : List WriteAct) => xs
+def bothMissing : SumsExit -> RunsExit -> Bool := fun (sums : SumsExit) (runs : RunsExit) => boolAnd (acceptsExit missing sums) (acceptsExit missing runs)
+def mergeAct : SumsExit -> RunsExit -> FaultCount -> WriteAct := fun (sums : SumsExit) (runs : RunsExit) (n : FaultCount) => boolIf (acceptsExit success sums) (refusedFor frozenBefore) (boolIf (acceptsExit success runs) (refusedFor runsBegan) (boolIf (bothMissing sums runs) (boolIf (intEq n 0) mayWrite (refusedFor partsFaulty)) (refusedFor probeFailed)))
+-- `saved` is s2-test.json, `fresh` is a new merge, `line` is the output of shasum for s2-test.json.
+def freezeAct : SumsExit -> RunsExit -> FaultCount -> FilePath -> FileBytes -> Bytes -> SumsText -> WriteAct := fun (sums : SumsExit) (runs : RunsExit) (n : FaultCount) (p : FilePath) (saved : FileBytes) (fresh : Bytes) (line : SumsText) => either (fun (_ : Unit) => boolIf (option false (fun (b : Bytes) => bytesEq fresh b) saved) (boolIf (textEq line (sumsLine p fresh)) mayWrite (refusedFor otherHash)) (refusedFor otherHeaders)) refusedFor (mergeAct sums runs n)
+def sampleLine : SumsText := sumsLine "/h" b"abc"
+def lawWrites : Path (Prod (List WriteAct) (List WriteAct)) (pair (writeActs [mergeAct 1 1 0, mergeAct 0 1 0, mergeAct 1 0 0, mergeAct 0 0 0, mergeAct 2 1 0, mergeAct 1 2 0, mergeAct 1 1 3, mergeAct 0 1 3]) (writeActs [freezeAct 1 1 0 "/h" (some b"abc") b"abc" sampleLine, freezeAct 1 1 0 "/h" noFileBytes b"abc" sampleLine, freezeAct 1 1 0 "/h" (some b"abd") b"abc" sampleLine, freezeAct 1 1 0 "/h" (some b"abc") b"abc" "", freezeAct 0 1 0 "/h" (some b"abc") b"abc" sampleLine, freezeAct 1 0 0 "/h" (some b"abc") b"abc" sampleLine, freezeAct 1 2 0 "/h" (some b"abc") b"abc" sampleLine, freezeAct 1 1 1 "/h" (some b"abc") b"abc" sampleLine])) (pair (writeActs [mayWrite, refusedFor frozenBefore, refusedFor runsBegan, refusedFor frozenBefore, refusedFor probeFailed, refusedFor probeFailed, refusedFor partsFaulty, refusedFor frozenBefore]) (writeActs [mayWrite, refusedFor otherHeaders, refusedFor otherHeaders, refusedFor otherHash, refusedFor frozenBefore, refusedFor runsBegan, refusedFor probeFailed, refusedFor partsFaulty])) := refl
+
+-- 4. The set: the wanted ids, the ids in the parts, and the names of the JSON files in the directory of the parts.
+def PartCount : Type 0 := Int
+def SetFault : Type 0 := Sum PartCount (Sum IssueId (Sum IssueId FileName))
+def otherCount : PartCount -> SetFault := fun (n : PartCount) => inl n
+def twiceWanted : IssueId -> SetFault := fun (i : IssueId) => inr (inl i)
+def lacksPart : IssueId -> SetFault := fun (i : IssueId) => inr (inr (inl i))
+def extraFile : FileName -> SetFault := fun (f : FileName) => inr (inr (inr f))
+def noSetFaults : List SetFault := nil
+def setLists : List (List SetFault) -> List (List SetFault) := fun (xs : List (List SetFault)) => xs
+def Seen : Type 0 := Prod (List Text) (List Text)
+def nothingSeen : Seen := pair noTexts noTexts
+def seenNext : Text -> Seen -> Seen := fun (x : Text) (s : Seen) => boolIf (member (first s) x) (pair (first s) (boolIf (member (second s) x) (second s) (cons x (second s)))) (pair (cons x (first s)) (second s))
+def repeatedIn : List Text -> List Text := fun (xs : List Text) => second (fold seenNext nothingSeen xs)
+def notIn : List Text -> List Text -> List Text := fun (known xs : List Text) => filter (fun (x : Text) => boolNot (member known x)) xs
+def sizeOf : List Text -> PartCount := fun (xs : List Text) => natToInt (listLen xs)
+def countFaults : PartCount -> List IssueId -> List SetFault := fun (count : PartCount) (wanted : List IssueId) => boolIf (intEq (sizeOf wanted) count) noSetFaults (cons (otherCount (sizeOf wanted)) noSetFaults)
+def setFaults : PartCount -> List IssueId -> List IssueId -> List FileName -> List SetFault := fun (count : PartCount) (wanted inParts : List IssueId) (listed : List FileName) => listAppend (countFaults count wanted) (listAppend (map twiceWanted (repeatedIn wanted)) (listAppend (map lacksPart (notIn inParts wanted)) (map extraFile (notIn (map partFile wanted) listed))))
+def lawSet : Path (List (List SetFault)) (setLists [setFaults 2 ["a/b#1", "c/d#2"] ["c/d#2", "a/b#1"] ["a-b-1.json", "c-d-2.json"], setFaults 2 ["a/b#1", "c/d#2"] ["a/b#1"] ["a-b-1.json"], setFaults 2 ["a/b#1", "c/d#2"] ["c/d#2", "a/b#1"] ["a-b-1.json", "c-d-2.json", "e-f-3.json"], setFaults 2 ["a/b#1"] ["a/b#1"] ["a-b-1.json"], setFaults 2 ["a/b#1", "a/b#1"] ["a/b#1"] ["a-b-1.json"]]) (setLists [noSetFaults, [lacksPart "c/d#2"], [extraFile "e-f-3.json"], [otherCount 1], [twiceWanted "a/b#1"]]) := refl
+
+-- 5. The faults of one part. A Place is the path of a value, for example functions[0].closure.
+def FileFault : Type 0 := ThreeWay
+def ValueFault : Type 0 := Sum Unit (Sum Unit IssueId)
+def KeyFault : Type 0 := ThreeWay
+def TextFault : Type 0 := Sum Mark (Sum Unit Unit)
+def FnFault : Type 0 := Sum Unit Unit
+def WholeFault : Type 0 := Sum FileFault ValueFault
+def PlacedFault : Type 0 := Sum (Prod KeyFault Place) (Prod TextFault Place)
+def NamedFault : Type 0 := Prod FnFault FnName
+def Fault : Type 0 := Sum WholeFault (Sum PlacedFault NamedFault)
+def noPart : Fault := inl (inl (inl unit))
+def badJson : Fault := inl (inl (inr (inl unit)))
+def noSchema : Fault := inl (inl (inr (inr unit)))
+def noCase : Fault := inl (inr (inl unit))
+def noRev : Fault := inl (inr (inr (inl unit)))
+def otherId : IssueId -> Fault := fun (i : IssueId) => inl (inr (inr (inr i)))
+def lacksKey : Place -> Fault := fun (p : Place) => inr (inl (inl (pair (inl unit) p)))
+def extraKey : Place -> Fault := fun (p : Place) => inr (inl (inl (pair (inr (inl unit)) p)))
+def otherType : Place -> Fault := fun (p : Place) => inr (inl (inl (pair (inr (inr unit)) p)))
+def hasMark : Mark -> Place -> Fault := fun (m : Mark) (p : Place) => inr (inl (inr (pair (inl m) p)))
+def namesFix : Place -> Fault := fun (p : Place) => inr (inl (inr (pair (inr (inl unit)) p)))
+def cutsWrong : Place -> Fault := fun (p : Place) => inr (inl (inr (pair (inr (inr unit)) p)))
+def unknownFn : FnName -> Fault := fun (n : FnName) => inr (inr (pair (inl unit) n))
+def twiceFn : FnName -> Fault := fun (n : FnName) => inr (inr (pair (inr unit) n))
+def noFaults : List Fault := nil
+def faultLists : List (List Fault) -> List (List Fault) := fun (xs : List (List Fault)) => xs
+def wholePart : Place := "(the part)"
+def oneFault : Fault -> List Fault := fun (f : Fault) => cons f noFaults
+def faultUnless : Bool -> Fault -> List Fault := fun (ok : Bool) (f : Fault) => boolIf ok noFaults (oneFault f)
+def joinFaults : List (List Fault) -> List Fault := fun (xs : List (List Fault)) => bind xs (fun (x : List Fault) => x)
+def keyPlace : Place -> FieldKey -> Place := fun (p : Place) (k : FieldKey) => boolIf (textEq p wholePart) k "{p}.{k}"
+def itemPlace : Place -> Int -> Place := fun (p : Place) (i : Int) => "{p}[{intToText i}]"
+-- The JSON of a file. The decoder refuses a key that is there two times.
+def decoded : FileBytes -> Option Json := fun (b : FileBytes) => bind (bind b (fun (x : Bytes) => bytesToText x)) (fun (t : Text) => jsonDecode t)
+def keysOf : Json -> List FieldKey := fun (j : Json) => option noTexts (fun (m : Map Text Json) => mapFold (fun (k : Text) (_ : Json) (rest : List Text) => cons k rest) noTexts m) (jsonAsObject j)
+def textAt : FieldKey -> Json -> Option Text := fun (k : FieldKey) (j : Json) => bind (jsonField j k) jsonAsText
+def noItems : List Json := nil
+def itemsAt : FieldKey -> Json -> List Json := fun (k : FieldKey) (j : Json) => option noItems (fun (xs : List Json) => xs) (bind (jsonField j k) jsonAsArray)
+def Numbered : Type 0 := Prod Int Json
+def noNumbered : List Numbered := nil
+def numbered : List Json -> List Numbered := fun (xs : List Json) => fold (fun (x : Json) (rest : Int -> List Numbered) (i : Int) => cons (pair i x) (rest (intAdd i 1))) (fun (_ : Int) => noNumbered) xs 0
+-- The keys and their types.
+def FieldKind : Type 0 := ThreeWay
+def aText : FieldKind := inl unit
+def textList : FieldKind := inr (inl unit)
+def objectList : FieldKind := inr (inr unit)
+def Need : Type 0 := Sum Unit Unit
+def mustHave : Need := inl unit
+def mayHave : Need := inr unit
+def FieldRule : Type 0 := Prod FieldKey (Prod Need FieldKind)
+def fieldRule : FieldKey -> Need -> FieldKind -> FieldRule := fun (k : FieldKey) (n : Need) (t : FieldKind) => pair k (pair n t)
+def partRules : List FieldRule := [fieldRule "id" mustHave aText, fieldRule "dep" mustHave aText, fieldRule "patch" mayHave aText, fieldRule "imports" mustHave aText, fieldRule "cases" mustHave textList, fieldRule "functions" mustHave objectList]
+def functionRules : List FieldRule := [fieldRule "name" mustHave aText, fieldRule "closure" mustHave aText, fieldRule "inputs" mustHave textList]
+def isOptional : FieldRule -> Bool := fun (r : FieldRule) => either (fun (_ : Unit) => false) (fun (_ : Unit) => true) (first (second r))
+def isText : Json -> Bool := fun (j : Json) => option false (fun (_ : Text) => true) (jsonAsText j)
+def onlyTexts : List Json -> Bool := fun (xs : List Json) => fold (fun (x : Json) (ok : Bool) => boolAnd (isText x) ok) true xs
+def isKind : FieldKind -> Json -> Bool := fun (k : FieldKind) (j : Json) => either (fun (_ : Unit) => isText j) (fun (r : Sum Unit Unit) => option false (fun (xs : List Json) => either (fun (_ : Unit) => onlyTexts xs) (fun (_ : Unit) => true) r) (jsonAsArray j)) k
+def ruleFaults : Place -> Json -> FieldRule -> List Fault := fun (p : Place) (j : Json) (r : FieldRule) => option (faultUnless (isOptional r) (lacksKey (keyPlace p (first r)))) (fun (x : Json) => faultUnless (isKind (second (second r)) x) (otherType (keyPlace p (first r)))) (jsonField j (first r))
+def ruleKeys : List FieldRule -> List FieldKey := fun (rs : List FieldRule) => map (fun (r : FieldRule) => first r) rs
+def shapeFaults : List FieldRule -> Place -> Json -> List Fault := fun (rs : List FieldRule) (p : Place) (j : Json) => option (oneFault (otherType p)) (fun (_ : Map Text Json) => listAppend (bind rs (ruleFaults p j)) (map (fun (k : FieldKey) => extraKey (keyPlace p k)) (notIn (ruleKeys rs) (keysOf j)))) (jsonAsObject j)
+def functionShapes : Json -> List Fault := fun (j : Json) => bind (numbered (itemsAt "functions" j)) (fun (n : Numbered) => shapeFaults functionRules (itemPlace "functions" (first n)) (second n))
+-- All texts of a JSON value with their places, down to depth 32.
+def Leaf : Type 0 := Prod Place Text
+def noLeaves : List Leaf := nil
+def LeavesOf : Type 0 := Place -> Json -> List Leaf
+def noLeavesAt : LeavesOf := fun (_ : Place) (_ : Json) => noLeaves
+def keyLeaves : LeavesOf -> LeavesOf := fun (deeper : LeavesOf) (p : Place) (j : Json) => bind (keysOf j) (fun (k : FieldKey) => option noLeaves (deeper (keyPlace p k)) (jsonField j k))
+def itemLeaves : LeavesOf -> Place -> List Json -> List Leaf := fun (deeper : LeavesOf) (p : Place) (xs : List Json) => bind (numbered xs) (fun (n : Numbered) => deeper (itemPlace p (first n)) (second n))
+def nodeLeaves : LeavesOf -> LeavesOf := fun (deeper : LeavesOf) (p : Place) (j : Json) => option (option (keyLeaves deeper p j) (itemLeaves deeper p) (jsonAsArray j)) (fun (t : Text) => cons (pair p t) noLeaves) (jsonAsText j)
+def depthLimit : Nat := 32
+def leavesOf : LeavesOf := fold nodeLeaves noLeavesAt depthLimit
+def textsIn : Json -> List Text := fun (j : Json) => map (fun (l : Leaf) => second l) (leavesOf wholePart j)
+-- The separators of s3-run.lang. A path ends at a character of pathEnds, so ../fixtures is not a fix directory.
+def separators : List Mark := ["@n@", "@+@", "@@", "%%", "\t"]
+def pathEnds : List Mark := ["\"", "'", "`", " ", "\n", "\r", "\t", "(", ")", "[", "]", "\{", "}", "=", ",", ";", "\\"]
+def pathText : Text -> Text := fun (t : Text) => fold (fun (m : Mark) (acc : Text) => textReplace m "|" acc) " {t} " pathEnds
+def fixMarks : List Mark := ["/fix/", "/fix|", "|fix/"]
+def marksIn : List Mark -> Text -> List Mark := fun (ms : List Mark) (t : Text) => filter (fun (m : Mark) => has m t) ms
+def manyLines : List Place := ["imports", "patch"]
+def lineFaults : Leaf -> List Fault := fun (l : Leaf) => faultUnless (boolOr (boolNot (has "\n" (second l))) (member manyLines (first l))) (hasMark "\n" (first l))
+-- A quoted one-component path can name the directory without a slash. An identifier named fix is allowed.
+def fixPath : Text -> Bool := fun (t : Text) =>
+  boolOr (boolOr (has "\"fix\"" t) (has "'fix'" t)) (boolNot (intEq (sizeOf (marksIn fixMarks (pathText t))) 0))
+def leafFaults : Leaf -> List Fault := fun (l : Leaf) => joinFaults [map (fun (m : Mark) => hasMark m (first l)) (marksIn separators (second l)), lineFaults l, faultUnless (boolNot (fixPath (second l))) (namesFix (first l))]
+def lawFixPaths : Path (List (List Fault)) (map leafFaults [
+  pair "patch" "dep = \{ path = \"fix\" }",
+  pair "patch" "path='fix'",
+  pair "imports" "include!(\"../fix/mod.rs\");",
+  pair "imports" "../fix\r\nuse b::f;",
+  pair "imports" "let p = [fix/src];",
+  pair "imports" "use fix; fn fix() \{}",
+  pair "functions[0].name" "fix",
+  pair "patch" "path = \"../fixtures\"",
+  pair "imports" "use b::prefix;"]) (faultLists [
+  [namesFix "patch"], [namesFix "patch"], [namesFix "imports"], [namesFix "imports"], [namesFix "imports"],
+  noFaults, noFaults, noFaults, noFaults]) := refl
+
+def idFaults : IssueId -> Json -> List Fault := fun (i : IssueId) (j : Json) => option noFaults (fun (t : Text) => faultUnless (textEq t i) (otherId t)) (textAt "id" j)
+def depFaults : Json -> List Fault := fun (j : Json) => option noFaults (fun (t : Text) => faultUnless (has "../REV" t) noRev) (textAt "dep" j)
+def caseFaults : Json -> List Fault := fun (j : Json) => option noFaults (fun (xs : List Json) => faultUnless (boolNot (intEq (natToInt (listLen xs)) 0)) noCase) (bind (jsonField j "cases") jsonAsArray)
+def namesIn : Json -> List FnName := fun (j : Json) => bind (itemsAt "functions" j) (fun (f : Json) => option noTexts (fun (t : Text) => cons t noTexts) (textAt "name" f))
+def nameFaults : Json -> Json -> List Fault := fun (j schema : Json) => listAppend (map unknownFn (notIn (textsIn schema) (namesIn j))) (map twiceFn (repeatedIn (namesIn j)))
+-- s3-run.lang joins the cases with "@@", the inputs with "@+@", the three parts of a function with "@@" and the functions with "%%", and splits them again.
+-- "a@" before "@@" moves the cut, and an empty input is lost. A text with a whole separator is a fault already, so its list is not reported again.
+def Framed : Type 0 := Text
+def framed : List Text -> Framed := fun (xs : List Text) => textJoin "" (map (fun (t : Text) => "{intToText (natToInt (bytesLen (textToBytes t)))}:{t}") xs)
+def sameTexts : List Text -> List Text -> Bool := fun (xs ys : List Text) => textEq (framed xs) (framed ys)
+def readBack : Mark -> List Text -> List Text := fun (m : Mark) (xs : List Text) => boolIf (intEq (sizeOf xs) 0) noTexts (textSplit m (textJoin m xs))
+def cutFault : Place -> List Text -> List Text -> List Text -> List Fault := fun (p : Place) (group written back : List Text) => faultUnless (boolOr (sameTexts written back) (boolNot (intEq (sizeOf (bind group (marksIn separators))) 0))) (cutsWrong p)
+def oneText : FieldKey -> Json -> Text := fun (k : FieldKey) (j : Json) => option "" (fun (t : Text) => t) (textAt k j)
+def textsAt : FieldKey -> Json -> List Text := fun (k : FieldKey) (j : Json) => bind (itemsAt k j) (fun (x : Json) => option noTexts (fun (t : Text) => cons t noTexts) (jsonAsText x))
+def fnTexts : Json -> List Text := fun (f : Json) => cons (oneText "name" f) (cons (oneText "closure" f) (textsAt "inputs" f))
+def rowParts : Json -> List Text := fun (f : Json) => cons (oneText "name" f) (cons (oneText "closure" f) (cons (textJoin "@+@" (textsAt "inputs" f)) noTexts))
+def rowText : Json -> Text := fun (f : Json) => textJoin "@@" (rowParts f)
+def lineCut : Json -> FieldKey -> List Fault := fun (j : Json) (k : FieldKey) => cutFault k [oneText k j] [oneText k j] [textReplace "@n@" "\n" (textReplace "\n" "@n@" (oneText k j))]
+def fnCuts : Numbered -> List Fault := fun (n : Numbered) => listAppend (cutFault (itemPlace "functions" (first n)) (fnTexts (second n)) (rowParts (second n)) (readBack "@@" (rowParts (second n)))) (cutFault (keyPlace (itemPlace "functions" (first n)) "inputs") (fnTexts (second n)) (textsAt "inputs" (second n)) (filter (fun (t : Text) => boolNot (textEq t "")) (readBack "@+@" (textsAt "inputs" (second n)))))
+def cutFaults : Json -> List Fault := fun (j : Json) => joinFaults [bind manyLines (lineCut j), cutFault "cases" (textsAt "cases" j) (textsAt "cases" j) (readBack "@@" (textsAt "cases" j)), bind (numbered (itemsAt "functions" j)) fnCuts, cutFault "functions" (bind (itemsAt "functions" j) fnTexts) (map rowText (itemsAt "functions" j)) (readBack "%%" (map rowText (itemsAt "functions" j)))]
+def jsonFaults : IssueId -> FileBytes -> Json -> List Fault := fun (i : IssueId) (schema : FileBytes) (j : Json) => joinFaults [shapeFaults partRules wholePart j, functionShapes j, idFaults i j, depFaults j, caseFaults j, bind (leavesOf wholePart j) leafFaults, cutFaults j, option (oneFault noSchema) (nameFaults j) (decoded schema)]
+def partFaults : IssueId -> FileBytes -> FileBytes -> List Fault := fun (i : IssueId) (part schema : FileBytes) => option (oneFault noPart) (fun (_ : Bytes) => option (oneFault badJson) (jsonFaults i schema) (decoded part)) part
+def sampleId : IssueId := "a/b#1"
+def sample : Text := "\{\"id\":\"a/b#1\",\"dep\":\"b = \{ path = \\\"../REV\\\" }\",\"imports\":\"use b::f;\",\"cases\":[\"\"],\"functions\":[\{\"name\":\"f\",\"closure\":\"|x: u8| f(x)\",\"inputs\":[\"1\"]}]}"
+def sampleSchema : Text := "\{\"a\":[\{\"b\":[\"f\",\"g\"]}]}"
+def schemaBytes : FileBytes := some (textToBytes sampleSchema)
+def edited : Text -> Text -> FileBytes := fun (old new : Text) => some (textToBytes (textReplace old new sample))
+def faultsAfter : Text -> Text -> List Fault := fun (old new : Text) => partFaults sampleId (edited old new) schemaBytes
+def lawFaults : Path (List (List Fault)) (faultLists [faultsAfter "zz" "zz", faultsAfter "\"imports\"" "\"patch\":\"c = 1\",\"imports\"", partFaults sampleId noFileBytes schemaBytes, faultsAfter "\{\"id\"" "\"id\"", faultsAfter "\"imports\"" "\"dep\":\"\",\"imports\"", partFaults sampleId (some b"\xff") schemaBytes, partFaults sampleId (some b"[]") schemaBytes, faultsAfter "\"imports\"" "\"import\"", faultsAfter "\"closure\"" "\"close\"", faultsAfter "[\"\"]" "\"\"", faultsAfter "[\"1\"]" "[1]", faultsAfter "\"functions\":[" "\"functions\":[1,", faultsAfter "[\"\"]" "[]", faultsAfter "../REV" "../parent", faultsAfter "a/b#1" "a/b#2", faultsAfter "use b::f;" "@n@ @+@ @@ %% \\t", faultsAfter "\"name\":\"f\"" "\"name\":\"h\"", faultsAfter "}]}" "},\{\"name\":\"f\",\"closure\":\"f\",\"inputs\":[]}]}", faultsAfter "use b::f;" "../fix", faultsAfter "\"1\"" "\"/fix/a\"", faultsAfter "../REV" "../REV/../x/fix", partFaults sampleId (edited "zz" "zz") noFileBytes, faultsAfter "use b::f;" "../fixtures/a prefix/a", faultsAfter "use b::f;" "include!('../x/fix')", faultsAfter "\"1\"" "\"fix/a\""]) (faultLists [noFaults, noFaults, [noPart], [badJson], [badJson], [badJson], [otherType wholePart], [lacksKey "imports", extraKey "import"], [lacksKey "functions[0].closure", extraKey "functions[0].close"], [otherType "cases"], [otherType "functions[0].inputs"], [otherType "functions[0]"], [noCase], [noRev], [otherId "a/b#2"], [hasMark "@n@" "imports", hasMark "@+@" "imports", hasMark "@@" "imports", hasMark "%%" "imports", hasMark "\t" "imports"], [unknownFn "h"], [twiceFn "f"], [namesFix "imports"], [namesFix "functions[0].inputs[0]"], [namesFix "dep"], [noSchema], noFaults, [namesFix "imports"], [namesFix "functions[0].inputs[0]"]]) := refl
+
+-- 6. A newline is a fault, but not in imports and patch: s3-run.lang puts "@n@" for each newline and puts the newline back only in these two.
+def lawLines : Path (List (List Fault)) (faultLists [faultsAfter "use b::f;" "a\\nb", faultsAfter "\"imports\"" "\"patch\":\"a\\nb\",\"imports\"", faultsAfter "../REV" "../REV\\n", faultsAfter "[\"\"]" "[\"\",\"a\\nb\"]", faultsAfter "\"name\":\"f\"" "\"name\":\"f\\n\"", faultsAfter "f(x)" "f(\\nx)", faultsAfter "\"1\"" "\"1\\n\""]) (faultLists [noFaults, noFaults, [hasMark "\n" "dep"], [hasMark "\n" "cases[1]"], [hasMark "\n" "functions[0].name", unknownFn "f\n"], [hasMark "\n" "functions[0].closure"], [hasMark "\n" "functions[0].inputs[0]"]]) := refl
+-- A list must come back from s3-run.lang as it was written. The first two rows are harmless ends: the tab or the end of the row comes after them.
+def lawCuts : Path (List (List Fault)) (faultLists [faultsAfter "[\"\"]" "[\"\",\"@c\",\"100%\",\"x@\"]", faultsAfter "\"1\"" "\"1%\"", faultsAfter "[\"\"]" "[\"a@\",\"b\"]", faultsAfter "f(x)" "f(x)@", faultsAfter "\"1\"" "\"1\",\"@2\"", faultsAfter "\"1\"" "\"1@+\",\"2\"", faultsAfter "\"1\"" "\"1\",\"\"", faultsAfter "[\"1\"]}]}" "[\"1%\"]},\{\"name\":\"g\",\"closure\":\"g\",\"inputs\":[]}]}", faultsAfter "[\"1\"]}]}" "[\"1\"]},\{\"name\":\"g\",\"closure\":\"g\",\"inputs\":[]}]}", faultsAfter "use b::f;" "@n\\nb", faultsAfter "\"imports\"" "\"patch\":\"@n\\nb\",\"imports\"", faultsAfter "f(x)" "f(x)@@"]) (faultLists [noFaults, noFaults, [cutsWrong "cases"], [cutsWrong "functions[0]"], [cutsWrong "functions[0]"], [cutsWrong "functions[0].inputs"], [cutsWrong "functions[0].inputs"], [cutsWrong "functions"], noFaults, [cutsWrong "imports"], [cutsWrong "patch"], [hasMark "@@" "functions[0].closure"]]) := refl
+-- One file has one JSON value: `jq -s` would take a second value as one more header.
+def lawOneValue : Path (List (List Fault)) (faultLists [partFaults sampleId (some (textToBytes "{sample}\n{sample}\n")) schemaBytes, partFaults sampleId (some (textToBytes "{sample} []")) schemaBytes, partFaults sampleId (some (textToBytes "{sample}\n")) schemaBytes]) (faultLists [[badJson], [badJson], noFaults]) := refl
+
+-- 7. The lines that the entries print. A line break in a name is shown as \n, so each part has one line.
+def wantedCount : PartCount := 19
+def OutLine : Type 0 := Text
+def outLines : List OutLine -> List OutLine := fun (xs : List OutLine) => xs
+def shown : Text -> OutLine := fun (t : Text) => textReplace "\n" "\\n" (textReplace "\t" "\\t" t)
+def threeText : Text -> Text -> Text -> ThreeWay -> Text := fun (a b c : Text) (w : ThreeWay) => either (fun (_ : Unit) => a) (fun (r : Sum Unit Unit) => either (fun (_ : Unit) => b) (fun (_ : Unit) => c) r) w
+def fileText : FileFault -> Text := fun (f : FileFault) => threeText "the file is missing or cannot be read" "not one JSON value, or a key is there two times" "the schema is missing or is not JSON" f
+def valueText : ValueFault -> Text := fun (v : ValueFault) => either (fun (_ : Unit) => "cases is empty") (fun (r : Sum Unit IssueId) => either (fun (_ : Unit) => "dep does not have ../REV") (fun (i : IssueId) => "the id {i} does not fit the file name") r) v
+def wholeText : WholeFault -> Text := fun (w : WholeFault) => either (fun (f : FileFault) => fileText f) (fun (v : ValueFault) => valueText v) w
+def keyText : KeyFault -> Text := fun (k : KeyFault) => threeText "no key" "extra key" "wrong type of" k
+def markText : TextFault -> Text := fun (t : TextFault) => either (fun (m : Mark) => "the mark {m} in") (fun (r : Sum Unit Unit) => either (fun (_ : Unit) => "a fix directory in") (fun (_ : Unit) => "a join that does not split back in") r) t
+def placedText : PlacedFault -> Text := fun (p : PlacedFault) => either (fun (x : Prod KeyFault Place) => "{keyText (first x)} {second x}") (fun (x : Prod TextFault Place) => "{markText (first x)} {second x}") p
+def namedText : NamedFault -> Text := fun (n : NamedFault) => either (fun (_ : Unit) => "the function {second n} is not in the schema") (fun (_ : Unit) => "the function {second n} is there two times") (first n)
+def faultText : Fault -> OutLine := fun (f : Fault) => shown (either (fun (w : WholeFault) => wholeText w) (fun (r : Sum PlacedFault NamedFault) => either (fun (p : PlacedFault) => placedText p) (fun (n : NamedFault) => namedText n) r) f)
+def partLine : IssueId -> List Fault -> OutLine := fun (i : IssueId) (fs : List Fault) => boolIf (intEq (natToInt (listLen fs)) 0) "OK {partFile i}" "FAULT {partFile i}: {textJoin "; " (map faultText fs)}"
+def setText : SetFault -> Text := fun (f : SetFault) => either (fun (n : PartCount) => "the number of wanted ids is {intToText n}, not {intToText wantedCount}") (fun (r : Sum IssueId (Sum IssueId FileName)) => either (fun (i : IssueId) => "the id {i} is wanted two times") (fun (s : Sum IssueId FileName) => either (fun (i : IssueId) => "no part has the id {i}") (fun (n : FileName) => "the file {n} is not wanted") s) r) f
+def setLine : SetFault -> OutLine := fun (f : SetFault) => shown "FAULT in the set: {setText f}"
+def refusalText : Refusal -> OutLine := fun (x : Refusal) => either (fun (p : PathRefusal) => threeText "HEADERS.sha256 exists, so the headers are frozen" "out/s5-test exists, so the test runs began" "the probe of HEADERS.sha256 or of out/s5-test failed" p) (fun (c : ContentRefusal) => either (fun (w : ThreeWay) => threeText "the parts or the set have a fault" "s2-test.json is missing or is not equal to a new merge" "shasum gives a different line for s2-test.json" w) (fun (_ : Unit) => "the merged list does not have each id one time") c) x
+def lawOutput : Path (Prod (List OutLine) (Prod (List OutLine) (List OutLine))) (pair (outLines [partLine "a/b#1" noFaults, partLine "a/b#1" [noPart, badJson, noSchema, noCase, noRev, otherId "c/d#2"], partLine "a/b#1" [lacksKey "dep", extraKey "x", otherType "cases", hasMark "\n" "dep", namesFix "imports", cutsWrong "cases", unknownFn "f\n", twiceFn "f"]]) (pair (map setLine [otherCount 18, twiceWanted "a/b#1", lacksPart "c/d#2", extraFile "e.json"]) (map refusalText [frozenBefore, runsBegan, probeFailed, partsFaulty, otherHeaders, otherHash, otherMerge]))) (pair (outLines ["OK a-b-1.json", "FAULT a-b-1.json: the file is missing or cannot be read; not one JSON value, or a key is there two times; the schema is missing or is not JSON; cases is empty; dep does not have ../REV; the id c/d#2 does not fit the file name", "FAULT a-b-1.json: no key dep; extra key x; wrong type of cases; the mark \\n in dep; a fix directory in imports; a join that does not split back in cases; the function f\\n is not in the schema; the function f is there two times"]) (pair (outLines ["FAULT in the set: the number of wanted ids is 18, not 19", "FAULT in the set: the id a/b#1 is wanted two times", "FAULT in the set: no part has the id c/d#2", "FAULT in the set: the file e.json is not wanted"]) (outLines ["HEADERS.sha256 exists, so the headers are frozen", "out/s5-test exists, so the test runs began", "the probe of HEADERS.sha256 or of out/s5-test failed", "the parts or the set have a fault", "s2-test.json is missing or is not equal to a new merge", "shasum gives a different line for s2-test.json", "the merged list does not have each id one time"]))) := refl
+
+-- 8. The state of a check: the number of faults, the ids in the parts, and the bytes of the parts.
+def noBytes : List Bytes := nil
+def byteList : List Bytes -> List Bytes := fun (xs : List Bytes) => xs
+def CheckState : Type 0 := Prod FaultCount (Prod (List IssueId) (List Bytes))
+def noCheckState : CheckState := pair 0 (pair noTexts noBytes)
+def idsIn : FileBytes -> List IssueId := fun (b : FileBytes) => option noTexts (fun (t : Text) => cons t noTexts) (bind (decoded b) (textAt "id"))
+-- The merged list has each id of the checked parts one time, and no other value.
+def mergedItems : Bytes -> List Json := fun (b : Bytes) => option noItems (fun (xs : List Json) => xs) (bind (decoded (some b)) jsonAsArray)
+def mergedIds : Bytes -> List IssueId := fun (b : Bytes) => bind (mergedItems b) (fun (j : Json) => option noTexts (fun (t : Text) => cons t noTexts) (textAt "id" j))
+def mergedAct : List IssueId -> Bytes -> WriteAct := fun (ids : List IssueId) (b : Bytes) => boolIf (boolAnd (intEq (natToInt (listLen (mergedItems b))) (sizeOf ids)) (intEq (sizeOf (notIn (mergedIds b) ids)) 0)) mayWrite (refusedFor otherMerge)
+def madeList : List IssueId -> Bytes := fun (ids : List IssueId) => textToBytes "[{textJoin "," (map (fun (i : IssueId) => "\{\"id\":\"{i}\"}") ids)}]\n"
+def lawMerged : Path (List WriteAct) (writeActs [mergedAct ["a/b#1", "c/d#2"] (madeList ["a/b#1", "c/d#2"]), mergedAct ["a/b#1", "c/d#2"] (madeList ["a/b#1", "c/d#2", "e/f#3"]), mergedAct ["a/b#1", "c/d#2"] (madeList ["a/b#1", "a/b#1", "c/d#2"]), mergedAct ["a/b#1", "c/d#2"] (madeList ["a/b#1", "a/b#1"]), mergedAct ["a/b#1", "c/d#2"] (madeList ["a/b#1"]), mergedAct ["a/b#1"] (textToBytes "[\{\"id\":\"a/b#1\"},[]]"), mergedAct ["a/b#1"] (textToBytes "\{\"id\":\"a/b#1\"}"), mergedAct ["a/b#1"] b"["]) (writeActs [mayWrite, refusedFor otherMerge, refusedFor otherMerge, refusedFor otherMerge, refusedFor otherMerge, refusedFor otherMerge, refusedFor otherMerge, refusedFor otherMerge]) := refl
+def bytesIn : FileBytes -> List Bytes :=fun (b : FileBytes) => option noBytes (fun (x : Bytes) => cons x noBytes) b
+def tallied : FileBytes -> List Fault -> CheckState -> CheckState := fun (b : FileBytes) (fs : List Fault) (t : CheckState) => pair (intAdd (first t) (natToInt (listLen fs))) (pair (listAppend (first (second t)) (idsIn b)) (listAppend (second (second t)) (bytesIn b)))
+def lawCheckState : Path (Prod CheckState CheckState) (pair (tallied (edited "zz" "zz") [noCase] noCheckState) (tallied noFileBytes [noPart, noSchema] (pair 3 (pair (issueIds ["c/d#2"]) (byteList [b"x"]))))) (pair (pair 1 (pair (issueIds ["a/b#1"]) (byteList [textToBytes sample]))) (pair 5 (pair (issueIds ["c/d#2"]) (byteList [b"x"])))) := refl

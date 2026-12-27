@@ -1,0 +1,19 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tBuilt : Ty := closed (tObj [need "status" (tEnum ["CONTINUE", "DONE"]), need "part" (tEnum ["1", "2", "3", "4"]), need "note" (about "what is done, what was measured, what is left, at most 80 words" tText)])
+
+def tAnswer : Ty := closed (tObj [need "verdict" (tEnum ["PASS", "FAULTS", "INCOMPLETE"]), need "faults" (maxItems 7 (tList tText)), need "looked" (about "the definitions compared, at most 60 words" tText)])
+
+def flow : Flow := agentCap 9 (workflow "s5-repair" "Adds two groups of tests, then repairs the memory use of the compile check for large headers" [title "Build" "one builder at a time, one small part in each round, at most 8 rounds", title "Check" "one reader compares the results of the old and the new definitions"] noArgs [
+  keep "last" (tMaybe tBuilt) noValue,
+  rounds "round" 8 [
+    ask "built" [label (say "repair:build:[[round]]"), phase "Build", crew "wf-builder" "opus" "xhigh", schema tBuilt] (file "repair-part.txt" [own "round", put "last" (json (v "last"))]),
+    ifNull "built" [done (obj [put "error" (say "round [[round]]: the builder gave no reply"), own "last", put "check" noValue])],
+    set "last" (v "built"),
+    log (say "round [[round]]: part [[built.part]]: [[built.status]]: [[built.note]]"),
+    when (same (v "built.status") (lit "DONE")) [stop]],
+  ask "check" [label (say "repair:same-results"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAnswer] (file "repair-check.txt" [put "last" (json (v "last"))]),
+  done (obj [put "error" noValue, own "last", own "check"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-check/s5-repair-flow.lang" flow) onInt

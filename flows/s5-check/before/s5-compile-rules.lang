@@ -1,0 +1,583 @@
+-- issue-laws S5: the pure rules of s5-compile.lang, each group with its laws. No process, no file and no network in this file.
+-- errand-lang has no newtype, so a domain type here is a named Text, Int or Prod, and each choice is a sum type.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (Claim, FnPath, claimNeverPanics, claimSameAs, claimRoundTrip, texts)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, crates, commandsOf)
+import "/Users/oobi/Documents/issue-laws-work/s3-adapter.lang" (RustProgram, Bindings, FnEntry, fnEntry, fnEntries, Header, header, Check, checks, checkNeverPanics, checkSameAs, checkRoundTrip, checksOfClaim, renderCheck, segmentOf, entriesOf, inputsOf, programOf, SignalNo)
+import "/Users/oobi/Documents/issue-laws-work/s3-run.lang" (startsWith, inCargo,harnessOf, functionsText, flat, entriesFrom, programOfRow)
+import "/Users/oobi/Documents/issue-laws-work/s4-rustc-limit.lang" (RustcCommand, isProgram, signalLine)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (IssueName, Root, DirPath, names, Floor, floorKib, linesOf, nth, ToolExit, isZero, Outcome, done, notDone, outcomes, Room, enough, tooLittle)
+import "/Users/oobi/Documents/issue-laws-work/s5-cargo-fetch-rules.lang" (HeaderPath, JqOutput, Place, realPlace, movedTo)
+
+-- 1. One header for each row of jq: name, imports, cases, functions. `functionsText` and `flat` are the texts of s3-run.lang.
+def CompileRow : Type 0 := Text
+def NamedHeader : Type 0 := Prod IssueName Header
+def noNamedHeaders : List NamedHeader := nil
+def namedHeaders : List NamedHeader -> List NamedHeader := fun (xs : List NamedHeader) => xs
+def named : IssueName -> Header -> NamedHeader := fun (n : IssueName) (h : Header) => pair n h
+def compileRows : HeaderPath -> Command := fun (p : HeaderPath) => command ["/usr/bin/jq", "-r", ".[] | [(.id | gsub(\"[/#]\"; \"-\")), .imports, (.cases | join(\"@@\")), {functionsText}] | {flat}", p]
+def noNamedHeader : Option NamedHeader := none
+def headerOfCells : List Text -> Option NamedHeader := fun (xs : List Text) => boolIf (intEq (natToInt (listLen xs)) 4) (some (named (nth xs 0) (header (textReplace "@n@" "\n" (nth xs 1)) (textSplit "@@" (nth xs 2)) (entriesFrom (nth xs 3))))) noNamedHeader
+def namedHeadersOf : JqOutput -> List NamedHeader := fun (t : JqOutput) => fold (fun (row : CompileRow) (rest : List NamedHeader) => option rest (fun (h : NamedHeader) => cons h rest) (headerOfCells (textSplit "\t" row))) noNamedHeaders (linesOf t)
+def sampleCells : CompileRow := "use a::f;@n@use a::g;\tlet s = 1;@n@let t = 2;@@\ta::f@@|n: u8| f(n)@@1@+@2%%g@@|s: &str| g(s)@@\"x\""
+def sampleHeader : Header := header "use a::f;\nuse a::g;" (texts ["let s = 1;@n@let t = 2;", ""]) (fnEntries [fnEntry "a::f" "|n: u8| f(n)" (texts ["1", "2"]), fnEntry "g" "|s: &str| g(s)" (texts ["\"x\""])])
+-- A row with 3 cells or with 5 cells gives no header. A line end is put back only in the imports, as in `programOfRow` of s3-run.lang.
+def lawRows : Path (List NamedHeader) (namedHeadersOf "a-b-1\t{sampleCells}\nthree\tb\tc\n\nfive\tb\tc\td\te\nc-d-2\t{sampleCells}\n") (namedHeaders [named "a-b-1" sampleHeader, named "c-d-2" sampleHeader]) := refl
+-- `programOfRow` has no function of its own for the header, so its text is copied above. This law ties the copy to the source.
+def lawSameHeader : Path (List RustProgram) (map (fun (n : NamedHeader) => programOf (second n) (checksOfClaim (second (second (second n))) (claimNeverPanics 0 "a::f"))) (namedHeadersOf "a-b-1\t{sampleCells}\n")) (texts [programOfRow "a-b-1\th0\theader\ta::f\t\t{sampleCells}\tevaluable"]) := refl
+
+-- 2. The pieces of code: for each entry, each form that needs no text of a model, and each input. The adapter makes the checks.
+-- `returns` and `fails` need the call or the value of a law, so no header gives them, and `pairLines` names them.
+def PairKind : Type 0 := Sum Unit Unit
+def sameAsKind : PairKind := inl unit
+def roundTripKind : PairKind := inr unit
+-- The kind and the second function. The first function is the name in the place of the piece.
+def PairForm : Type 0 := Prod PairKind FnPath
+def Form : Type 0 := Sum Unit (Sum Unit PairForm)
+def neverPanics : Form := inl unit
+-- same_as of one entry with itself: the two types are equal, so an error in it comes from the type of the entry.
+def sameAsItself : Form := inr (inl unit)
+-- A pair of functions. The two types can differ, and that is no fault of the header.
+def sameAs : FnPath -> Form := fun (g : FnPath) => inr (inr (pair sameAsKind g))
+def roundTrip : FnPath -> Form := fun (g : FnPath) => inr (inr (pair roundTripKind g))
+def InputNo : Type 0 := Int
+def EntryPlace : Type 0 := Prod FnPath (Prod InputNo Form)
+def CodePiece : Type 0 := Prod EntryPlace Check
+def noCodePieces : List CodePiece := nil
+def pieces : List CodePiece -> List CodePiece := fun (xs : List CodePiece) => xs
+def piece : FnPath -> InputNo -> Form -> Check -> CodePiece := fun (f : FnPath) (n : InputNo) (k : Form) (c : Check) => pair (pair f (pair n k)) c
+def forms : List Form -> List Form := fun (xs : List Form) => xs
+def pairClaim : FnPath -> PairForm -> Claim := fun (f : FnPath) (q : PairForm) => either (fun (_ : Unit) => claimSameAs 0 f (second q)) (fun (_ : Unit) => claimRoundTrip 0 f (second q)) (first q)
+def claimOf : Form -> FnPath -> Claim := fun (k : Form) (f : FnPath) => either (fun (_ : Unit) => claimNeverPanics 0 f) (fun (s : Sum Unit PairForm) => either (fun (_ : Unit) => claimSameAs 0 f f) (pairClaim f) s) k
+def numbered : FnPath -> Form -> List Check -> List CodePiece := fun (f : FnPath) (k : Form) (cs : List Check) => fold (fun (c : Check) (rest : InputNo -> List CodePiece) (n : InputNo) => cons (piece f n k c) (rest (intAdd n 1))) (fun (_ : InputNo) => noCodePieces) cs 1
+-- All pieces are in one `main`, but the adapter builds each law alone. One type error in a same_as or round_trip piece makes rustc leave out the borrow check of the full program.
+-- So the program is built again without the pieces of the laws that have such an error. `LeftOut` has the first function and the form of these laws.
+def PieceKey : Type 0 := Prod FnPath Form
+def LeftOut : Type 0 := List PieceKey
+def leftOut : List PieceKey -> LeftOut := fun (xs : List PieceKey) => xs
+def nothingLeftOut : LeftOut := nil
+def keyOf : FnPath -> Form -> PieceKey := fun (f : FnPath) (k : Form) => pair f k
+def pairText : FnPath -> PairForm -> Text := fun (f : FnPath) (q : PairForm) => "{either (fun (_ : Unit) => "same_as") (fun (_ : Unit) => "round_trip") (first q)} {f} {second q}"
+def keyText : PieceKey -> Text := fun (y : PieceKey) => either (fun (_ : Unit) => "never_panics {first y}") (fun (s : Sum Unit PairForm) => either (fun (_ : Unit) => "same_as {first y}") (pairText (first y)) s) (second y)
+def isLeftOut : LeftOut -> PieceKey -> Bool := fun (x : LeftOut) (y : PieceKey) => boolNot (isZero (listLen (filter (fun (z : PieceKey) => textEq (keyText z) (keyText y)) x)))
+def distinctTexts : List Text -> List Text := fun (xs : List Text) => fold (fun (x : Text) (rest : List Text) => cons x (filter (fun (y : Text) => boolNot (textEq y x)) rest)) (names []) xs
+-- The adapter selects a function by its last segment. Two entries with the same last segment are one name there, so the pairs have that segment as their name.
+def isOne : List FnEntry -> FnPath -> Bool := fun (es : List FnEntry) (f : FnPath) => intEq (natToInt (listLen (entriesOf es f))) 1
+def claimName : List FnEntry -> FnEntry -> FnPath := fun (es : List FnEntry) (e : FnEntry) => boolIf (isOne es (first e)) (first e) (segmentOf (first e))
+def claimNames : List FnEntry -> List FnPath := fun (es : List FnEntry) => distinctTexts (map (claimName es) es)
+def keptPieces : LeftOut -> List FnEntry -> FnPath -> Form -> List CodePiece := fun (x : LeftOut) (es : List FnEntry) (f : FnPath) (k : Form) => boolIf (isLeftOut x (keyOf f k)) noCodePieces (numbered f k (checksOfClaim es (claimOf k f)))
+def entryCodePieces : LeftOut -> List FnEntry -> FnEntry -> List CodePiece := fun (x : LeftOut) (es : List FnEntry) (e : FnEntry) => bind (boolIf (isOne es (first e)) (forms [neverPanics, sameAsItself]) (forms [neverPanics])) (keptPieces x (fnEntries [e]) (first e))
+def pairForms : List FnEntry -> FnPath -> FnPath -> List Form := fun (es : List FnEntry) (f g : FnPath) => boolIf (boolAnd (textEq f g) (isOne es f)) (forms [roundTrip g]) (forms [sameAs g, roundTrip g])
+def pairPieces : LeftOut -> List FnEntry -> List CodePiece := fun (x : LeftOut) (es : List FnEntry) => bind (claimNames es) (fun (f : FnPath) => bind (claimNames es) (fun (g : FnPath) => bind (pairForms es f g) (keptPieces x es f)))
+def entryPieces : LeftOut -> List FnEntry -> List CodePiece := fun (x : LeftOut) (es : List FnEntry) => listAppend (bind es (entryCodePieces x es)) (pairPieces x es)
+-- A header without an input has no piece, and the adapter then writes no case. The neutral piece builds the cases also there.
+def neutral : CodePiece := piece "no function" 0 neverPanics (checkNeverPanics "()")
+def orNeutral : List CodePiece -> List CodePiece := fun (xs : List CodePiece) => boolIf (isZero (listLen xs)) (pieces [neutral]) xs
+def piecesOf : LeftOut -> Header -> List CodePiece := fun (x : LeftOut) (h : Header) => orNeutral (entryPieces x (second (second h)))
+def lawNeutral : Path (List CodePiece) (piecesOf nothingLeftOut (header"use a::f;" (texts ["let s = 1;"]) (fnEntries [fnEntry "f" "|n: u8| f(n)" (texts [])]))) (pieces [neutral]) := refl
+def lawCodePieces : Path (List CodePiece) (piecesOf nothingLeftOut sampleHeader) (pieces [
+  piece "a::f" 1 neverPanics (checkNeverPanics "(|n: u8| f(n))(1)"),
+  piece "a::f" 2 neverPanics (checkNeverPanics "(|n: u8| f(n))(2)"),
+  piece "a::f" 1 sameAsItself (checkSameAs "(|n: u8| f(n))(1)" "(|n: u8| f(n))(1)"),
+  piece "a::f" 2 sameAsItself (checkSameAs "(|n: u8| f(n))(2)" "(|n: u8| f(n))(2)"),
+  piece "g" 1 neverPanics (checkNeverPanics "(|s: &str| g(s))(\"x\")"),
+  piece "g" 1 sameAsItself (checkSameAs "(|s: &str| g(s))(\"x\")" "(|s: &str| g(s))(\"x\")"),
+  piece "a::f" 1 (roundTrip "a::f") (checkRoundTrip "|n: u8| f(n)" "|n: u8| f(n)" "1"),
+  piece "a::f" 2 (roundTrip "a::f") (checkRoundTrip "|n: u8| f(n)" "|n: u8| f(n)" "2"),
+  piece "a::f" 1 (sameAs "g") (checkSameAs "(|n: u8| f(n))(1)" "(|s: &str| g(s))(1)"),
+  piece "a::f" 2 (sameAs "g") (checkSameAs "(|n: u8| f(n))(2)" "(|s: &str| g(s))(2)"),
+  piece "a::f" 1 (roundTrip "g") (checkRoundTrip "|n: u8| f(n)" "|s: &str| g(s)" "1"),
+  piece "a::f" 2 (roundTrip "g") (checkRoundTrip "|n: u8| f(n)" "|s: &str| g(s)" "2"),
+  piece "g" 1 (sameAs "a::f") (checkSameAs "(|s: &str| g(s))(\"x\")" "(|n: u8| f(n))(\"x\")"),
+  piece "g" 1 (roundTrip "a::f") (checkRoundTrip "|s: &str| g(s)" "|n: u8| f(n)" "\"x\""),
+  piece "g" 1 (roundTrip "g") (checkRoundTrip "|s: &str| g(s)" "|s: &str| g(s)" "\"x\"")]) := refl
+-- Two entries with the last segment f are one name: the adapter compares each with each. The closure of g has no input, and it is built as the second function.
+def lawTwinPieces : Path (List CodePiece) (piecesOf nothingLeftOut (header "" (texts [""]) (fnEntries [fnEntry "a::f" "x" (texts ["1"]), fnEntry "b::f" "y" (texts ["2"]), fnEntry "g" "z" (texts [])]))) (pieces [
+  piece "a::f" 1 neverPanics (checkNeverPanics "(x)(1)"),
+  piece "b::f" 1 neverPanics (checkNeverPanics "(y)(2)"),
+  piece "f" 1 (sameAs "f") (checkSameAs "(x)(1)" "(x)(1)"),
+  piece "f" 2 (sameAs "f") (checkSameAs "(y)(2)" "(x)(2)"),
+  piece "f" 3 (sameAs "f") (checkSameAs "(x)(1)" "(y)(1)"),
+  piece "f" 4 (sameAs "f") (checkSameAs "(y)(2)" "(y)(2)"),
+  piece "f" 1 (roundTrip "f") (checkRoundTrip "x" "x" "1"),
+  piece "f" 2 (roundTrip "f") (checkRoundTrip "y" "x" "2"),
+  piece "f" 3 (roundTrip "f") (checkRoundTrip "x" "y" "1"),
+  piece "f" 4 (roundTrip "f") (checkRoundTrip "y" "y" "2"),
+  piece "f" 1 (sameAs "g") (checkSameAs "(x)(1)" "(z)(1)"),
+  piece "f" 2 (sameAs "g") (checkSameAs "(y)(2)" "(z)(2)"),
+  piece "f" 1 (roundTrip "g") (checkRoundTrip "x" "z" "1"),
+  piece "f" 2 (roundTrip "g") (checkRoundTrip "y" "z" "2")]) := refl
+-- Only the pieces of the named laws are left out. All never_panics pieces stay.
+def lawLeftOut : Path (List CodePiece) (piecesOf (leftOut [keyOf "a::f" sameAsItself, keyOf "a::f" (roundTrip "a::f"), keyOf "a::f" (sameAs "g"), keyOf "a::f" (roundTrip "g"), keyOf "g" (sameAs "a::f"), keyOf "g" (roundTrip "a::f")]) sampleHeader) (pieces [
+  piece "a::f" 1 neverPanics (checkNeverPanics "(|n: u8| f(n))(1)"),
+  piece "a::f" 2 neverPanics (checkNeverPanics "(|n: u8| f(n))(2)"),
+  piece "g" 1 neverPanics (checkNeverPanics "(|s: &str| g(s))(\"x\")"),
+  piece "g" 1 sameAsItself (checkSameAs "(|s: &str| g(s))(\"x\")" "(|s: &str| g(s))(\"x\")"),
+  piece "g" 1 (roundTrip "g") (checkRoundTrip "|s: &str| g(s)" "|s: &str| g(s)" "\"x\"")]) := refl
+
+-- 3. The program, and the place of each of its lines. A line that is not text of the header is `aroundLine`.
+def LineNo : Type 0 := Int
+def BlockNo : Type 0 := Int
+def HeaderPlace : Type 0 := Sum Unit (Sum BlockNo (Sum EntryPlace LineNo))
+def inImports : HeaderPlace := inl unit
+def inCases : BlockNo -> HeaderPlace := fun (n : BlockNo) => inr (inl n)
+def inEntry : EntryPlace -> HeaderPlace := fun (e : EntryPlace) => inr (inr (inl e))
+def aroundLine : LineNo -> HeaderPlace := fun (n : LineNo) => inr (inr (inr n))
+def entryAt : FnPath -> InputNo -> Form -> HeaderPlace := fun (f : FnPath) (n : InputNo) (k : Form) => inEntry (pair f (pair n k))
+def headerPlaces : List HeaderPlace -> List HeaderPlace := fun (xs : List HeaderPlace) => xs
+def programFor : LeftOut -> Header -> RustProgram := fun (x : LeftOut) (h : Header) => programOf h (map (fun (p : CodePiece) => second p) (piecesOf x h))
+-- One LinePlace for each line of the program, in the order of `programOf` and `caseText` of s3-adapter.lang. none: a line of the frame.
+def LinePlace : Type 0 := Option HeaderPlace
+def frameLine : LinePlace := none
+def placedLine : HeaderPlace -> LinePlace := fun (p : HeaderPlace) => some p
+def noLines : List LinePlace := nil
+def frame : List Text -> List LinePlace := fun (xs : List Text) => map (fun (_ : Text) => frameLine) xs
+def covered : HeaderPlace -> Text -> List LinePlace := fun (p : HeaderPlace) (t : Text) => map (fun (_ : Text) => placedLine p) (textSplit "\n" t)
+def caseLines : BlockNo -> Bindings -> CodePiece -> List LinePlace := fun (n : BlockNo) (b : Bindings) (p : CodePiece) => listAppend (frame (texts ["case"])) (listAppend (covered (inCases n) b) (listAppend (frame (texts ["ready"])) (listAppend (covered (inEntry (first p)) (renderCheck (second p))) (frame (texts ["end"])))))
+def blockLines : LeftOut -> Header -> List LinePlace := fun (x : LeftOut) (h : Header) => fold (fun (b : Bindings) (rest : BlockNo -> List LinePlace) (n : BlockNo) => listAppend (bind (piecesOf x h) (caseLines n b)) (rest (intAdd n 1))) (fun (_ : BlockNo) => noLines) (first (second h)) 1
+def linePlaces : LeftOut -> Header -> List LinePlace := fun (x : LeftOut) (h : Header) => listAppend (frame (texts ["comment", "allow"])) (listAppend (covered inImports (first h)) (listAppend (frame (texts ["", "main", "finish"])) (blockLines x h)))
+def placeOfLine : LeftOut -> Header -> LineNo -> HeaderPlace := fun (left : LeftOut) (h : Header) (wanted : LineNo) => fold (fun (p : LinePlace) (rest : LineNo -> HeaderPlace) (n : LineNo) => boolIf (intEq n wanted) (option (aroundLine wanted) (fun (x : HeaderPlace) => x) p) (rest (intAdd n 1))) (fun (_ : LineNo) => aroundLine wanted) (linePlaces left h) 1
+def isAround : HeaderPlace -> Bool := fun (p : HeaderPlace) => either (fun (_ : Unit) => false) (fun (a : Sum BlockNo (Sum EntryPlace LineNo)) => either (fun (_ : BlockNo) => false) (fun (b : Sum EntryPlace LineNo) => either (fun (_ : EntryPlace) => false) (fun (_ : LineNo) => true) b) a) p
+def MarkedLine : Type 0 := Prod Text HeaderPlace
+def noMarks : List MarkedLine := nil
+def marks : List MarkedLine -> List MarkedLine := fun (xs : List MarkedLine) => xs
+def marked : Text -> HeaderPlace -> MarkedLine := fun (t : Text) (p : HeaderPlace) => pair t p
+def markedLines : LeftOut -> Header -> List MarkedLine := fun (x : LeftOut) (h : Header) => filter (fun (m : MarkedLine) => boolNot (isAround (second m))) (fold (fun (l : Text) (rest : LineNo -> List MarkedLine) (n : LineNo) => cons (marked l (placeOfLine x h n)) (rest (intAdd n 1))) (fun (_ : LineNo) => noMarks) (textSplit "\n" (programFor x h)) 1)
+def longHeader : Header := header "use a::f;\nuse a::g;" (texts ["let s = 1;\nlet t = 2;", ""]) (fnEntries [fnEntry "a::f" "|n: u8| f(n)" (texts ["1"])])
+-- Each line of the program with its place. The text of the line shows that the count is right.
+def lawLines : Path (List MarkedLine) (markedLines nothingLeftOut longHeader) (marks [
+  marked "use a::f;" inImports,
+  marked "use a::g;" inImports,
+  marked "            let s = 1;" (inCases 1),
+  marked "let t = 2;" (inCases 1),
+  marked "            \{ let _value = (|n: u8| f(n))(1); ::issue_harness::finished() }" (entryAt "a::f" 1 neverPanics),
+  marked "            let s = 1;" (inCases 1),
+  marked "let t = 2;" (inCases 1),
+  marked "            match (&((|n: u8| f(n))(1)), &((|n: u8| f(n))(1))) \{ (left, right) => ::issue_harness::compared(*left == *right, left, right) }" (entryAt "a::f" 1 sameAsItself),
+  marked "            let s = 1;" (inCases 1),
+  marked "let t = 2;" (inCases 1),
+  marked "            match (&((|n: u8| f(n))((|n: u8| f(n))(1))), &(1)) \{ (left, right) => ::issue_harness::compared(*left == *right, left, right) }" (entryAt "a::f" 1 (roundTrip "a::f")),
+  marked "            " (inCases 2),
+  marked "            \{ let _value = (|n: u8| f(n))(1); ::issue_harness::finished() }" (entryAt "a::f" 1 neverPanics),
+  marked "            " (inCases 2),
+  marked "            match (&((|n: u8| f(n))(1)), &((|n: u8| f(n))(1))) \{ (left, right) => ::issue_harness::compared(*left == *right, left, right) }" (entryAt "a::f" 1 sameAsItself),
+  marked "            " (inCases 2),
+  marked "            match (&((|n: u8| f(n))((|n: u8| f(n))(1))), &(1)) \{ (left, right) => ::issue_harness::compared(*left == *right, left, right) }" (entryAt "a::f" 1 (roundTrip "a::f"))]) := refl
+-- The smaller program has other line numbers, and each line still has its own place.
+def lawFewerLines : Path (List MarkedLine) (markedLines (leftOut [keyOf "a::f" sameAsItself, keyOf "a::f" (roundTrip "a::f")]) longHeader) (marks [
+  marked "use a::f;" inImports,
+  marked "use a::g;" inImports,
+  marked "            let s = 1;" (inCases 1),
+  marked "let t = 2;" (inCases 1),
+  marked "            \{ let _value = (|n: u8| f(n))(1); ::issue_harness::finished() }" (entryAt "a::f" 1 neverPanics),
+  marked "            " (inCases 2),
+  marked "            \{ let _value = (|n: u8| f(n))(1); ::issue_harness::finished() }" (entryAt "a::f" 1 neverPanics)]) := refl
+
+-- 4. The places in the output of cargocho. An error is one line: E PATH:LINE:COLUMN, two spaces, code, two spaces, message.
+def CompilerText : Type 0 := Text
+def SourcePath : Type 0 := Text
+def ErrorSite : Type 0 := Sum LineNo SourcePath
+def inProgram : LineNo -> ErrorSite := fun (n : LineNo) => inl n
+def elsewhere : SourcePath -> ErrorSite := fun (p : SourcePath) => inr p
+def noSites : List ErrorSite := nil
+def errorSites : List ErrorSite -> List ErrorSite := fun (xs : List ErrorSite) => xs
+def programPath : SourcePath := "src/bin/compile.rs"
+def siteAt : SourcePath -> LineNo -> List ErrorSite := fun (p : SourcePath) (n : LineNo) => boolIf (textEq p programPath) (errorSites [inProgram n]) (errorSites [elsewhere p])
+def siteOfCells : List Text -> List ErrorSite := fun (xs : List Text) => option noSites (siteAt (textSlice (nth xs 0) 2 4000)) (textToInt (nth xs 1))
+def sitesOf : CompilerText -> List ErrorSite := fun (t : CompilerText) => bind (linesOf t) (fun (l : Text) => boolIf (startsWith "E " l) (siteOfCells (textSplit ":" l)) noSites)
+def lawSites : Path (List ErrorSite) (sitesOf "E src/bin/compile.rs:4:19  E0308  mismatched types\nW src/bin/compile.rs:5:1  unused  x\nE /x/c/parent/src/lib.rs:3:9  unused_variables  unused variable: `unused`\nE src/lib.rs:7:1  E0425  E src/bin/compile.rs:9:9\nerror: E src/bin/compile.rs:8:1\nFAIL build: 3 errors, 0 warnings\n") (errorSites [inProgram 4, elsewhere "/x/c/parent/src/lib.rs", elsewhere "src/lib.rs"]) := refl
+
+-- 5. How a build ended, and the result of an issue.
+def Ending : Type 0 := Sum ToolExit (Sum SignalNo (Sum Unit (Sum Unit (Sum Unit Unit))))
+def exited : ToolExit -> Ending := fun (n : ToolExit) => inl n
+def signalled : SignalNo -> Ending := fun (n : SignalNo) => inr (inl n)
+def timedOut : Ending := inr (inr (inl unit))
+def cannotStart : Ending := inr (inr (inr (inl unit)))
+def overCap : Ending := inr (inr (inr (inr (inl unit))))
+def notPrepared : Ending := inr (inr (inr (inr (inr unit))))
+def BuildEnd : Type 0 := Prod Ending CompilerText
+def builds : List BuildEnd -> List BuildEnd := fun (xs : List BuildEnd) => xs
+def built : Ending -> CompilerText -> BuildEnd := fun (e : Ending) (t : CompilerText) => pair e t
+-- The last result: an end that fits no other result, or a program that is good without the same_as pieces of these entries.
+def LastResult : Type 0 := Sum Ending (List FnPath)
+def IssueResult : Type 0 :=Sum Unit (Sum (List HeaderPlace) (Sum (List SourcePath) (Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult))))))
+def compiles : IssueResult := inl unit
+def headerFault : List HeaderPlace -> IssueResult := fun (xs : List HeaderPlace) => inr (inl xs)
+def crateFault : List SourcePath -> IssueResult := fun (xs : List SourcePath) => inr (inr (inl xs))
+def notFetched : IssueResult := inr (inr (inr (inl unit)))
+def tooLong : IssueResult := inr (inr (inr (inr (inl unit))))
+def tooMuchMemory : IssueResult := inr (inr (inr (inr (inr (inl unit)))))
+def diskFull : IssueResult := inr (inr (inr (inr (inr (inr (inl unit))))))
+def unknown : Ending -> IssueResult := fun (e : Ending) => inr (inr (inr (inr (inr (inr (inr (inl e)))))))
+def compilesWithout : List FnPath -> IssueResult := fun (x : List FnPath) => inr (inr (inr (inr (inr (inr (inr (inr x)))))))
+def issueResults : List IssueResult -> List IssueResult := fun (xs : List IssueResult) => xs
+def formText : Form -> Text := fun (k : Form) => either (fun (_ : Unit) => "never_panics") (fun (s : Sum Unit PairForm) => either (fun (_ : Unit) => "same_as") (fun (q : PairForm) => either (fun (_ : Unit) => "same_as with {second q}") (fun (_ : Unit) => "round_trip with {second q}") (first q)) s) k
+def shownInt : Int -> Text := fun (n : Int) => intToText n
+def placeText : HeaderPlace -> Text := fun (p : HeaderPlace) => either (fun (_ : Unit) => "imports") (fun (a : Sum BlockNo (Sum EntryPlace LineNo)) => either (fun (n : BlockNo) => "cases block {shownInt n}") (fun (b : Sum EntryPlace LineNo) => either (fun (e : EntryPlace) => "{first e} input {shownInt (first (second e))} ({formText (second (second e))})") (fun (n : LineNo) => "line {shownInt n} of the program, outside the header text: look for a bracket or a quote that is not closed") b) a) p
+def noPlaces : List HeaderPlace := nil
+def distinctPlaces : List HeaderPlace -> List HeaderPlace := fun (xs : List HeaderPlace) => fold (fun (x : HeaderPlace) (rest : List HeaderPlace) => cons x (filter (fun (y : HeaderPlace) => boolNot (textEq (placeText y) (placeText x))) rest)) noPlaces xs
+def ownPlaces : LeftOut -> Header -> CompilerText -> List HeaderPlace := fun (x : LeftOut) (h : Header) (t : CompilerText) => distinctPlaces (bind (sitesOf t) (fun (s : ErrorSite) => either (fun (n : LineNo) => headerPlaces [placeOfLine x h n]) (fun (_ : SourcePath) => noPlaces) s))
+-- Without an error line, cargocho gives the text of cargo. That text names the crate whose build script failed.
+-- `could not compile NAME` has no cause (the source, the linker, the memory or the disk), so it gives no crate, and the result is UNKNOWN.
+def quotedName : Text -> Text := fun (l : Text) => nth (textSplit "`" l) 1
+def crateOfLine : Text -> List SourcePath := fun (l : Text) => boolIf (startsWith "error: failed to run custom build command for `" l) (names ["build script of {quotedName l}"]) (names [])
+def otherPlaces : CompilerText -> List SourcePath := fun (t : CompilerText) => distinctTexts (listAppend (bind (sitesOf t) (fun (s : ErrorSite) => either (fun (_ : LineNo) => names []) (fun (p : SourcePath) => names [p]) s)) (bind (linesOf t) crateOfLine))
+def killText : Text := "(signal: 9, SIGKILL"
+def saysOne : List Text -> CompilerText -> Bool := fun (ws : List Text) (t : CompilerText) => boolNot (isZero (listLen (bind ws (fun (w : Text) => option (names []) (fun (_ : Nat) => names [w]) (textFind w t)))))
+-- Only the line of our own wrapper shows the memory limit. Another process that was stopped with signal 9 (a build script, for example) has a different cause, so it gives UNKNOWN: signal 9.
+def limitKill : CompilerText -> Bool := saysOne (texts [signalLine 9])
+def otherKill : CompilerText -> Bool := saysOne (texts [killText])
+def killedOr : CompilerText -> IssueResult -> IssueResult := fun (t : CompilerText) (r : IssueResult) => boolIf (limitKill t) tooMuchMemory (boolIf (otherKill t) (unknown (signalled 9)) r)
+-- A full disk stops cargo, rustc, the linker or a build script. The words of the system are then the cause, also if there is an error line.
+def diskWords : List Text := texts ["No space left on device", "os error 28"]
+def saysDisk : CompilerText -> Bool := saysOne diskWords
+def failedBuild : LeftOut -> Header -> Ending -> CompilerText -> IssueResult := fun (x : LeftOut) (h : Header) (e : Ending) (t : CompilerText) => killedOr t (boolIf (isZero (listLen (ownPlaces x h t))) (boolIf (isZero (listLen (otherPlaces t))) (unknown e) (crateFault (otherPlaces t))) (headerFault (ownPlaces x h t)))
+def isGoodEnd : Ending -> Bool := fun (e : Ending) => either (fun (n : ToolExit) => isZero n) (fun (_ : Sum SignalNo (Sum Unit (Sum Unit (Sum Unit Unit)))) => false) e
+def resultByEnd : LeftOut -> Header -> BuildEnd -> IssueResult := fun (x : LeftOut) (h : Header) (b : BuildEnd) => either (fun (n : ToolExit) => boolIf (isZero n) compiles (failedBuild x h (exited n) (second b))) (fun (a : Sum SignalNo (Sum Unit (Sum Unit (Sum Unit Unit)))) => either (fun (n : SignalNo) => unknown (signalled n)) (fun (c : Sum Unit (Sum Unit (Sum Unit Unit))) => either (fun (_ : Unit) => tooLong) (fun (d : Sum Unit (Sum Unit Unit)) => unknown (inr (inr (inr d)))) c) a) (first b)
+def resultOf : LeftOut -> Header -> BuildEnd -> IssueResult := fun (x : LeftOut) (h : Header) (b : BuildEnd) => boolIf (boolAnd (boolNot (isGoodEnd (first b))) (saysDisk (second b))) diskFull (resultByEnd x h b)
+-- Lines of the program of smallHeader: 3 imports; 8, 13, 18, 23, 28 and 33 the block; 10 and 15 never_panics; 20 and 25 same_as; 30 and 35 round_trip; 39 is the last line.
+def smallHeader : Header := header "use a::f;" (texts ["let s = 1;"]) (fnEntries [fnEntry "a::f" "|n: u8| f(n)" (texts ["1", "2"])])
+def sampleBuilds : List BuildEnd := builds [
+  built (exited 0) "OK build: 0 errors, 0 warnings\n",
+  built (exited 101) "E src/bin/compile.rs:15:32  E0308  mismatched types\nE src/bin/compile.rs:25:30  E0308  mismatched types\nE src/bin/compile.rs:15:60  E0308  mismatched types\nFAIL build: 3 errors, 0 warnings\n",
+  built (exited 101) "E src/bin/compile.rs:3:8  E0432  unresolved import `a::f`\n",
+  built (exited 101) "E src/bin/compile.rs:8:13  E0425  x\nE src/bin/compile.rs:13:13  E0425  x\n",
+  built (exited 101) "E src/bin/compile.rs:39:3  -  this file contains an unclosed delimiter\n",
+  built (exited 101) "E /x/parent/src/lib.rs:3:9  unused_variables  unused variable: `unused`\nE /x/parent/src/lib.rs:4:9  unused_variables  x\n",
+  built timedOut "E src/bin/compile.rs:3:8  E0432  x\n",
+  built (signalled 9) "",
+  built (signalled 15) "",
+  built (exited 101) "",
+  built (exited 3) "OK build: 0 errors, 0 warnings\n",
+  built cannotStart "",
+  built overCap "",
+  built notPrepared "",
+  built (exited 101) "   Compiling made_up v0.1.0 (/x/parent)\nerror: failed to run custom build command for `made_up v0.1.0 (/x/parent)`\n\nCaused by:\n  process didn't exit successfully: `/x/build-script-build` (exit status: 3)\n",
+  built (exited 101) "error: failed to run custom build command for `made_up v0.1.0 (/x/parent)`\n\nCaused by:\n  process didn't exit successfully: `/x/build-script-build` (signal: 9, SIGKILL: kill)\n",
+  built (exited 101) "error: could not compile `serde` (lib)\nerror: could not compile `serde` (lib)\n",
+  built (exited 101) "error: could not compile `law_tests` (bin \"compile\")\n",
+  built (exited 101) "error: failed to load manifest for dependency `made_up`\n",
+  built (exited 101) "error: failed to run custom build command for `made_up v0.1.0 (/x/parent)`\n\nCaused by:\n  process didn't exit successfully: `/x/build-script-build` (exit status: 1)\n  --- stderr\n  No space left on device\n",
+  built (exited 101) "E src/bin/compile.rs:3:8  -  the file cannot be written (os error 28)\n",
+  built timedOut "error: No space left on device (os error 28)\n",
+  built (exited 0) "W /x/parent/src/lib.rs:3:9  -  os error 28\n"]
+def sampleResults : List IssueResult := issueResults [
+  compiles,
+  headerFault (headerPlaces [entryAt "a::f" 2 neverPanics, entryAt "a::f" 2 sameAsItself]),
+  headerFault (headerPlaces [inImports]),
+  headerFault (headerPlaces [inCases 1]),
+  headerFault (headerPlaces [aroundLine 39]),
+  crateFault (names ["/x/parent/src/lib.rs"]),
+  tooLong,
+  unknown (signalled 9),
+  unknown (signalled 15),
+  unknown (exited 101),
+  unknown (exited 3),
+  unknown cannotStart,
+  unknown overCap,
+  unknown notPrepared,
+  crateFault (names ["build script of made_up v0.1.0 (/x/parent)"]),
+  unknown (signalled 9),
+  unknown (exited 101),
+  unknown (exited 101),
+  unknown (exited 101),
+  diskFull,
+  diskFull,
+  diskFull,
+  compiles]
+def lawResults : Path (List IssueResult) (map (resultOf nothingLeftOut smallHeader) sampleBuilds) sampleResults := refl
+
+-- 6. The texts, the counts and the exit.
+def ResultText : Type 0 := Text
+def Label : Type 0 := Text
+def labelOf : IssueResult -> Label := fun (r : IssueResult) => either (fun (_ : Unit) => "COMPILES") (fun (r2 : Sum (List HeaderPlace) (Sum (List SourcePath) (Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult)))))) => either (fun (_ : List HeaderPlace) => "HEADER FAULT") (fun (r3 : Sum (List SourcePath) (Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult))))) => either (fun (_ : List SourcePath) => "CRATE FAULT") (fun (r4 : Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult)))) => either (fun (_ : Unit) => "NOT FETCHED") (fun (r5 : Sum Unit (Sum Unit (Sum Unit LastResult))) => either (fun (_ : Unit) => "TIME") (fun (r6 : Sum Unit (Sum Unit LastResult)) => either (fun (_ : Unit) => "MEMORY") (fun (r7 : Sum Unit LastResult) => either (fun (_ : Unit) => "DISK") (fun (z : LastResult) => either (fun (_ : Ending) => "UNKNOWN") (fun (_ : List FnPath) => "COMPILES WITHOUT same_as") z) r7) r6) r5) r4) r3) r2) r
+def endingText : Ending -> Text := fun (e : Ending) => either (fun (n : ToolExit) => "exit {shownInt (natToInt n)}") (fun (a : Sum SignalNo (Sum Unit (Sum Unit (Sum Unit Unit)))) => either (fun (n : SignalNo) => "signal {shownInt (natToInt n)}") (fun (b : Sum Unit (Sum Unit (Sum Unit Unit))) => either (fun (_ : Unit) => "time-out") (fun (c : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "cargocho cannot start") (fun (d : Sum Unit Unit) => either (fun (_ : Unit) => "output over the cap") (fun (_ : Unit) => "the files of harness-compile cannot be written") d) c) b) a) e
+-- The part after the label. "" for a result that has no more to say.
+def detailOf : IssueResult -> Text := fun (r : IssueResult) => either (fun (_ : Unit) => "") (fun (r2 : Sum (List HeaderPlace) (Sum (List SourcePath) (Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult)))))) => either (fun (ps : List HeaderPlace) => boolIf (isZero (listLen ps)) ": no line of the program is named, see the errors" ": {textJoin "; " (map placeText ps)}") (fun (r3 : Sum (List SourcePath) (Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult))))) => either (fun (ps : List SourcePath) => ": {textJoin "; " ps}") (fun (r4 : Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult)))) => either (fun (_ : Unit) => "") (fun (r5 : Sum Unit (Sum Unit (Sum Unit LastResult))) => either (fun (_ : Unit) => "") (fun (r6 : Sum Unit (Sum Unit LastResult)) => either (fun (_ : Unit) => "") (fun (r7 : Sum Unit LastResult) => either (fun (_ : Unit) => "") (fun (z : LastResult) => either (fun (e : Ending) => ": {endingText e}") (fun (x : List FnPath) => ": {textJoin " " x}") z) r7) r6) r5) r4) r3) r2) r
+def resultText : IssueResult -> ResultText := fun (r : IssueResult) => "{labelOf r}{detailOf r}"
+def lawResultTexts : Path (List ResultText) (map resultText (listAppend sampleResults (issueResults [notFetched, diskFull, compilesWithout (names ["a::f", "g"]), headerFault noPlaces]))) (texts [
+  "COMPILES",
+  "HEADER FAULT: a::f input 2 (never_panics); a::f input 2 (same_as)",
+  "HEADER FAULT: imports",
+  "HEADER FAULT: cases block 1",
+  "HEADER FAULT: line 39 of the program, outside the header text: look for a bracket or a quote that is not closed",
+  "CRATE FAULT: /x/parent/src/lib.rs",
+  "TIME",
+  "UNKNOWN: signal 9",
+  "UNKNOWN: signal 15",
+  "UNKNOWN: exit 101",
+  "UNKNOWN: exit 3",
+  "UNKNOWN: cargocho cannot start",
+  "UNKNOWN: output over the cap",
+  "UNKNOWN: the files of harness-compile cannot be written",
+  "CRATE FAULT: build script of made_up v0.1.0 (/x/parent)",
+  "UNKNOWN: signal 9",
+  "UNKNOWN: exit 101",
+  "UNKNOWN: exit 101",
+  "UNKNOWN: exit 101",
+  "DISK",
+  "DISK",
+  "DISK",
+  "COMPILES",
+  "NOT FETCHED",
+  "DISK",
+  "COMPILES WITHOUT same_as: a::f g", "HEADER FAULT: no line of the program is named, see the errors"]) := refl
+def countOf : List IssueResult -> Label -> Int := fun (rs : List IssueResult) (l : Label) => natToInt (listLen (filter (fun (r : IssueResult) => textEq (labelOf r) l) rs))
+def tallyText : List IssueResult -> Text := fun (rs : List IssueResult) => textJoin ", " (map (fun (l : Label) => "{l} {shownInt (countOf rs l)}") (texts ["COMPILES", "COMPILES WITHOUT same_as", "HEADER FAULT", "CRATE FAULT", "NOT FETCHED", "TIME", "MEMORY", "DISK", "UNKNOWN"]))
+def lawTally : Path Text (tallyText (listAppend sampleResults (issueResults [notFetched, diskFull, compiles, compilesWithout (names ["g"])]))) "COMPILES 3, COMPILES WITHOUT same_as 1, HEADER FAULT 4, CRATE FAULT 2, NOT FETCHED 1, TIME 1, MEMORY 0, DISK 4, UNKNOWN 11" := refl
+-- After one DISK, no other issue of the run is built.
+def stopped : List IssueResult -> Bool := fun (rs : List IssueResult) => boolNot (intEq (countOf rs "DISK") 0)
+def lawStopped : Path (Prod Bool Bool) (pair (stopped (issueResults [diskFull, compiles])) (stopped (issueResults [compiles, notFetched]))) (pair true false) := refl
+-- The first lines of the compiler error, without empty lines and without the progress lines of cargo.
+def isProgress : Text -> Bool := fun (l : Text) => boolOr (startsWith "Compiling " (textTrim l)) (startsWith "Locking " (textTrim l))
+def firstLines : Int -> CompilerText -> Text := fun (most : Int) (t : CompilerText) => textJoin "\n" (fold (fun (l : Text) (rest : Int -> List Text) (n : Int) => boolIf (intEq n most) (names []) (cons l (rest (intAdd n 1)))) (fun (_ : Int) => names []) (filter (fun (l : Text) => boolNot (isProgress l)) (linesOf t)) 0)
+def lawFirstLines : Path (List Text) (texts [firstLines 2 "a\nb\nc\n", firstLines 2 "a\n", firstLines 2 "     Locking 2 packages\n   Compiling a v1\nerror: x\n\nCaused by:\n  y\n"]) (texts ["a\nb", "a", "error: x\nCaused by:"]) := refl
+-- `all` does each issue in its own child process, so the memory of one issue is free before the next one. The last line of the child names its result. The run needs only the label of a result, so the lists in these results are empty.
+-- Only exit 0 with this last line is a result. All other ends (no memory, a signal, a build that can still go on) give no result, and the run stops.
+def ExitText : Type 0 := Text
+def ChildEnd : Type 0 := Prod ExitText Text
+def childEnds : List ChildEnd -> List ChildEnd := fun (xs : List ChildEnd) => xs
+def resultKinds : List IssueResult := issueResults [compiles, compilesWithout [], headerFault noPlaces, crateFault [], notFetched, tooLong, tooMuchMemory, diskFull, unknown notPrepared]
+def childLine : IssueResult -> Text := fun (r : IssueResult) => "END OF THE ISSUE: {labelOf r}"
+def lastLine : Text -> Text := fun (t : Text) => fold (fun (l : Text) (later : Text) => boolIf (textEq later "") l later) "" (linesOf t)
+def childResult : ChildEnd -> List IssueResult := fun (e : ChildEnd) => boolIf (textEq (first e) "0") (filter (fun (r : IssueResult) => textEq (childLine r) (lastLine (second e))) resultKinds) (issueResults [])
+def lawChildResult : Path (List (List Label)) (map (fun (r : IssueResult) => map labelOf (childResult (pair "0" "error: x\n{childLine compiles}\n{childLine r}\n"))) resultKinds) [texts ["COMPILES"], texts ["COMPILES WITHOUT same_as"], texts ["HEADER FAULT"], texts ["CRATE FAULT"], texts ["NOT FETCHED"], texts ["TIME"], texts ["MEMORY"], texts ["DISK"], texts ["UNKNOWN"]] := refl
+def lawChildStop : Path (List (List Label)) (map (fun (e : ChildEnd) => map labelOf (childResult e)) (childEnds [pair "125" (childLine compiles), pair "1" (childLine compiles), pair "0" "", pair "0" "a-b-1: COMPILES\n", pair "0" "{childLine compiles}\nSTOP\n"])) [texts [], texts [], texts [], texts [], texts []] := refl
+-- The run is done only if each wanted issue has a result and each result is COMPILES. No result is not done.
+def Wanted : Type 0 := Int
+def runEnd : Wanted -> List IssueResult -> Outcome := fun (w : Wanted) (rs : List IssueResult) => boolIf (boolAnd (boolNot (intEq w 0)) (boolAnd (intEq (natToInt (listLen rs)) w) (intEq (countOf rs "COMPILES") w))) done notDone
+def lawRunEnd : Path (List Outcome) (outcomes [runEnd 2 (issueResults [compiles, compiles]), runEnd 2 (issueResults [compiles]), runEnd 2 (issueResults [compiles, notFetched]), runEnd 0 (issueResults []), runEnd 1 (issueResults [unknown (exited 0)]), runEnd 1 (issueResults [compiles, compiles]), runEnd 1 (issueResults [compilesWithout (names ["g"])])]) (outcomes [done, notDone, notDone, notDone, notDone, notDone, notDone]) := refl
+
+-- 7. The paths below a base directory, and the build command. The base of a real run is `work`.
+def Base : Type 0 := Text
+def placeIn : Base -> Floor -> Place := fun (b : Base) (f : Floor) => pair "{b}/headers/s2-test.json" (pair "{b}/crates" f)
+def lawPlace : Path (Prod Place Place) (pair (placeIn work floorKib) (placeIn "/b" 7)) (pair realPlace (pair "/b/headers/s2-test.json" (pair "/b/crates" 7))) := refl
+def compileDir : Root -> IssueName -> DirPath := fun (root : Root) (n : IssueName) => movedTo root (harnessOf n "compile")
+def parentHarness : Root -> IssueName -> DirPath := fun (root : Root) (n : IssueName) => movedTo root (harnessOf n "parent")
+def logPath : Base -> IssueName -> DirPath := fun (b : Base) (n : IssueName) => "{b}/out/s5-compile/{n}.txt"
+def measuredPath : Base -> DirPath := fun (b : Base) => "{b}/out/s5-test"
+def lawPaths : Path (List DirPath) (names [compileDir crates "a-b-1", compileDir "/b/crates" "a-b-1", parentHarness "/b/crates" "a-b-1", logPath work "a-b-1", measuredPath work]) (names ["/Users/oobi/Documents/issue-laws-work/crates/a-b-1/harness-compile", "/b/crates/a-b-1/harness-compile", "/b/crates/a-b-1/harness-parent", "/Users/oobi/Documents/issue-laws-work/out/s5-compile/a-b-1.txt", "/Users/oobi/Documents/issue-laws-work/out/s5-test"]) := refl
+def buildCommand : Root -> IssueName -> Command := fun (root : Root) (n : IssueName) => map (movedTo root) (inCargo (command ["/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "2", "--manifest-path", "{harnessOf n "compile"}/Cargo.toml", "--bin", "compile"]))
+-- The command of `evaluate` in s3-run.lang, with another directory and another program name.
+def lawBuild : Path (List Command) (commandsOf [buildCommand crates "a-b-1", buildCommand "/b/crates" "a-b-1"]) (commandsOf [
+  command ["/usr/bin/env", "CARGO_HOME=/Users/oobi/Documents/issue-laws-work/crates/cargo-home", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "2", "--manifest-path", "/Users/oobi/Documents/issue-laws-work/crates/a-b-1/harness-compile/Cargo.toml", "--bin", "compile"],
+  command ["/usr/bin/env", "CARGO_HOME=/b/crates/cargo-home", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "2", "--manifest-path", "/b/crates/a-b-1/harness-compile/Cargo.toml", "--bin", "compile"]]) := refl
+
+-- 8. The line of `look`. Two entries with the same last segment are one name for the adapter, so they are named.
+def Fetched : Type 0 := Sum Unit Unit
+def fetched : Fetched := inl unit
+def absent : Fetched := inr unit
+def entryNames : List FnEntry -> List FnPath := fun (es : List FnEntry) => map (fun (e : FnEntry) => first e) es
+def twinsOf : List FnEntry -> List FnPath := fun (es : List FnEntry) => entryNames (filter (fun (e : FnEntry) => boolNot (intEq (natToInt (listLen (entriesOf es (first e)))) 1)) es)
+def withoutInput : List FnEntry -> List FnPath := fun (es : List FnEntry) => entryNames (filter (fun (e : FnEntry) => isZero (listLen (inputsOf e))) es)
+def notedNames : Text -> List FnPath -> Text := fun (t : Text) (xs : List FnPath) => boolIf (isZero (listLen xs)) "" ", {t}: {textJoin " " xs}"
+def lenText : List Text -> Text := fun (xs : List Text) => shownInt (natToInt (listLen xs))
+def lookLine : IssueName -> Fetched -> Header -> Text := fun (n : IssueName) (f : Fetched) (h : Header) => "{n}: {either (fun (_ : Unit) => "fetched") (fun (_ : Unit) => "NOT FETCHED") f}, {lenText (entryNames (second (second h)))} entries, {lenText (bind (second (second h)) inputsOf)} inputs, {lenText (first (second h))} case blocks{notedNames "same last segment" (twinsOf (second (second h)))}{notedNames "no input" (withoutInput (second (second h)))}"
+def twinHeader : Header := header "" (texts [""]) (fnEntries [fnEntry "a::f" "x" (texts ["1"]), fnEntry "b::f" "y" (texts ["1", "2"]), fnEntry "g" "z" (texts [])])
+-- The closure of an entry without an input is built only as the second function of a pair. If no entry has an input, there is no pair. The line of the result says it, also for COMPILES.
+def secondOf : Form -> List FnPath := fun (k : Form) => either (fun (_ : Unit) => names []) (fun (s : Sum Unit PairForm) => either (fun (_ : Unit) => names []) (fun (q : PairForm) => names [second q]) s) k
+def secondsOf : LeftOut -> Header -> List FnPath := fun (x : LeftOut) (h : Header) => bind (piecesOf x h) (fun (p : CodePiece) => secondOf (second (second (first p))))
+def unbuiltClosures : LeftOut -> Header -> List FnPath := fun (x : LeftOut) (h : Header) => entryNames (filter (fun (e : FnEntry) => boolAnd (isZero (listLen (inputsOf e))) (isZero (listLen (filter (fun (g : FnPath) => textEq g (claimName (second (second h)) e)) (secondsOf x h))))) (second (second h)))
+def unbuiltNote : Header -> Text := fun (h : Header) => notedNames "no input, so the closure is not built" (unbuiltClosures nothingLeftOut h)
+def lawUnbuilt : Path (List Text) (texts [unbuiltNote sampleHeader, unbuiltNote twinHeader, unbuiltNote (header "" (texts [""]) (fnEntries [fnEntry "g" "z" (texts [])]))]) (texts ["", "", ", no input, so the closure is not built: g"]) := refl
+-- The lines after the line of the result. A pair with an error does not change COMPILES. If each pair of an entry without an input has an error, no build proves its closure.
+def unusablePairs : LeftOut -> List Text := fun (x : LeftOut) => bind x (fun (y : PieceKey) => either (fun (_ : Unit) => names []) (fun (s : Sum Unit PairForm) => either (fun (_ : Unit) => names []) (fun (q : PairForm) => names [pairText (first y) q]) s) (second y))
+def noteLine : IssueName -> Text -> Text -> Text := fun (n : IssueName) (t body : Text) => boolIf (textEq body "") "" "\n{n}: {t}: {body}"
+def pairLines : IssueName -> Header -> LeftOut -> Text := fun (n : IssueName) (h : Header) (x : LeftOut) => "{noteLine n "NOT USABLE AS A PAIR" (textJoin "; " (unusablePairs x))}{noteLine n "NO USABLE PAIR, so no build proves the closure" (boolIf (isZero (listLen x)) "" (textJoin " " (unbuiltClosures x h)))}{noteLine n "NOT BUILT, needs the call or the value of a law" "returns fails"}"
+def lawPairLines : Path (List Text) (texts [pairLines "a-b-1" sampleHeader nothingLeftOut, pairLines "a-b-1" twinHeader (leftOut [keyOf "g" sameAsItself, keyOf "f" (sameAs "g"), keyOf "f" (roundTrip "g")])]) (texts [
+  "\na-b-1: NOT BUILT, needs the call or the value of a law: returns fails",
+  "\na-b-1: NOT USABLE AS A PAIR: same_as f g; round_trip f g\na-b-1: NO USABLE PAIR, so no build proves the closure: g\na-b-1: NOT BUILT, needs the call or the value of a law: returns fails"]) := refl
+def lawLook : Path (List Text) (texts [lookLine "a-b-1" fetched sampleHeader, lookLine "c-d-2" absent twinHeader]) (texts ["a-b-1: fetched, 2 entries, 3 inputs, 2 case blocks", "c-d-2: NOT FETCHED, 3 entries, 3 inputs, 1 case blocks, same last segment: a::f b::f, no input: g"]) := refl
+
+-- 9. An error in a macro of another crate. cargocho prints the place of the macro text, so the line has the path of that crate, although the header is at fault.
+-- A second build with `--full PATH:LINE` gives the full text of rustc. The first arrow after each `error` is then the line that uses the macro.
+def Locator : Type 0 := Text
+def FullText : Type 0 := Text
+def noLocator : Option Locator := none
+def someLocator : Locator -> Option Locator := fun (l : Locator) => some l
+def maybeLocators : List (Option Locator) -> List (Option Locator) := fun (xs : List (Option Locator)) => xs
+def locatorOfCells : List Text -> List Locator := fun (xs : List Text) => bind (siteOfCells xs) (fun (s : ErrorSite) => either (fun (_ : LineNo) => names []) (fun (p : SourcePath) => names ["{p}:{nth xs 1}"]) s)
+def locatorOf : CompilerText -> Option Locator := fun (t : CompilerText) => listGet (bind (linesOf t) (fun (l : Text) => boolIf (startsWith "E " l) (locatorOfCells (textSplit ":" l)) (names []))) 0
+def lawLocators : Path (List (Option Locator)) (maybeLocators [locatorOf "E src/bin/compile.rs:4:19  E0308  x\nE /x/parent/src/lib.rs:3:9  E0308  x\nE /x/parent/src/lib.rs:7:9  E0308  x\n", locatorOf "E src/bin/compile.rs:4:19  E0308  x\n", locatorOf "OK build: 0 errors, 0 warnings\n"]) (maybeLocators [someLocator "/x/parent/src/lib.rs:3", noLocator, noLocator]) := refl
+def fullCommand : Root -> IssueName -> Locator -> Command := fun (root : Root) (n : IssueName) (l : Locator) => bind (buildCommand root n) (fun (w : Text) => boolIf (textEq w "build") (names ["build", "--full", l]) (names [w]))
+def lawFullCommand : Path (List Command) (commandsOf [fullCommand "/b/crates" "a-b-1" "/x/parent/src/lib.rs:3"]) (commandsOf [command ["/usr/bin/env", "CARGO_HOME=/b/crates/cargo-home", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargocho", "build", "--full", "/x/parent/src/lib.rs:3", "--", "--offline", "-j", "2", "--manifest-path", "/b/crates/a-b-1/harness-compile/Cargo.toml", "--bin", "compile"]]) := refl
+def afterFirst : List Text -> List Text := fun (xs : List Text) => fold (fun (x : Text) (rest : Int -> List Text) (n : Int) => boolIf (intEq n 0) (rest 1) (cons x (rest 1))) (fun (_ : Int) => names []) xs 0
+def arrowLine : Text -> List Text := fun (l : Text) => boolIf (startsWith "--> " (textTrim l)) (names ["E {textSlice (textTrim l) 4 4000}"]) (names [])
+def usedAt : FullText -> List ErrorSite := fun (t : FullText) => bind (afterFirst (textSplit "\nerror" "\n{t}")) (fun (part : Text) => option noSites (fun (l : Text) => siteOfCells (textSplit ":" l)) (listGet (bind (linesOf part) arrowLine) 0))
+-- An error in a const block of a generic function has its place in the parent. The note after it names the line of the program that uses the function.
+def instantiatedAt : FullText -> List ErrorSite := fun (t : FullText) => bind (afterFirst (textSplit "\nnote: the above error was encountered while instantiating" "\n{t}")) (fun (part : Text) => option noSites (fun (l : Text) => siteOfCells (textSplit ":" l)) (listGet (bind (linesOf part) arrowLine) 0))
+-- The warning before the first error and the note below an error do not count.
+def sampleFull : FullText := "3 diagnostics match /x/parent/src/lib.rs:3\n\nwarning: unused\n --> src/bin/compile.rs:8:1\n\nerror[E0308]: mismatched types\n  --> src/bin/compile.rs:15:32\n   |\n15 | x\n   |\nnote: function defined here\n  --> src/bin/compile.rs:8:13\n   = note: this error originates in the macro `made_up::broken`\n\nerror: second\n --> /x/parent/src/lib.rs:3:9\n"
+def lawUsedAt : Path (List ErrorSite) (usedAt sampleFull) (errorSites [inProgram 15, elsewhere "/x/parent/src/lib.rs"]) := refl
+def constLook : FullText := "error[E0080]: evaluation failed\n --> /x/parent/src/lib.rs:3:9\n\nnote: the above error was encountered while instantiating `fn made_up::pick::<0>`\n  --> src/bin/compile.rs:10:32\n\nerror: could not compile `law_tests` (bin \"compile\") due to 1 previous error\n"
+def lawInstantiatedAt : Path (List ErrorSite) (listAppend (usedAt constLook) (instantiatedAt constLook)) (errorSites [elsewhere "/x/parent/src/lib.rs", inProgram 10]) := refl
+def isFault : IssueResult -> Bool := fun (r : IssueResult) => boolOr (textEq (labelOf r) "CRATE FAULT") (textEq (labelOf r) "HEADER FAULT")
+-- A second build has two uses. A fault with an error line of another crate: the full text of rustc at that place.
+-- A failed build without a cause: all the text of plain cargo, because cargocho does not give the text of the linker or of a compiler that was stopped.
+def Question : Type 0 := Sum Locator Unit
+def fullTextAt : Locator -> Question := fun (l : Locator) => inl l
+def plainText : Question := inr unit
+def noQuestion : Option Question := none
+def someQuestion : Question -> Option Question := fun (q : Question) => some q
+def maybeQuestions : List (Option Question) -> List (Option Question) := fun (xs : List (Option Question)) => xs
+def plainCommand : Root -> IssueName -> Command := fun (root : Root) (n : IssueName) => bind (buildCommand root n) (fun (w : Text) => boolIf (textEq w "/Users/oobi/.cargo/bin/cargocho") (names ["/Users/oobi/.cargo/bin/cargo"]) (boolIf (textEq w "--") (names []) (names [w])))
+def questionCommand : Root -> IssueName -> Question -> Command := fun (root : Root) (n : IssueName) (q : Question) => either (fun (l : Locator) => fullCommand root n l) (fun (_ : Unit) => plainCommand root n) q
+def lawQuestionCommand : Path (List Command) (commandsOf [questionCommand "/b/crates" "a-b-1" (fullTextAt "/x/parent/src/lib.rs:3"), questionCommand "/b/crates" "a-b-1" plainText]) (commandsOf [
+  fullCommand "/b/crates" "a-b-1" "/x/parent/src/lib.rs:3",
+  command ["/usr/bin/env", "CARGO_HOME=/b/crates/cargo-home", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargo", "build", "--offline", "-j", "2", "--manifest-path", "/b/crates/a-b-1/harness-compile/Cargo.toml", "--bin", "compile"]]) := refl
+def questionText : Question -> Text := fun (q : Question) => either (fun (l : Locator) => "second build at {l}") (fun (_ : Unit) => "second build with plain cargo") q
+-- Plain cargo also prints the warnings of the parent crate. The lines for the screen start at the first error.
+def fromError : FullText -> FullText := fun (t : FullText) => boolIf (isZero (listLen (afterFirst (textSplit "\nerror" "\n{t}")))) t "error{textJoin "\nerror" (afterFirst (textSplit "\nerror" "\n{t}"))}"
+def lawFromError : Path (List FullText) (texts [fromError "warning: a\n --> x\n\nerror: b\n  c\nerror[E1]: d\n", fromError "a\nb\n", fromError "error: x\n"]) (texts ["error: b\n  c\nerror[E1]: d\n", "a\nb\n", "error: x\n"]) := refl
+def noCause : IssueResult -> Bool := fun (r : IssueResult) => boolAnd (textEq (labelOf r) "UNKNOWN") (startsWith ": exit " (detailOf r))
+def askFor : LeftOut -> Header -> BuildEnd -> Option Question := fun (x : LeftOut) (h : Header) (b : BuildEnd) => boolIf (noCause (resultOf x h b)) (someQuestion plainText) (boolIf (isFault (resultOf x h b)) (option noQuestion (fun (l : Locator) => someQuestion (boolIf (textEq (labelOf (resultOf x h b)) "CRATE FAULT") plainText (fullTextAt l))) (locatorOf (second b))) noQuestion)
+def unnamedEnd : BuildEnd := built (exited 101) "error: could not compile `law_tests` (bin \"compile\")\n"
+def macroEnd : BuildEnd := built (exited 101) "E /x/parent/src/lib.rs:3:9  E0308  mismatched types\n"
+def lawAskFor : Path (List (Option Question)) (maybeQuestions (map (askFor nothingLeftOut smallHeader) (builds [macroEnd, built (exited 101) "E src/bin/compile.rs:3:8  E0432  x\n{second macroEnd}", built (exited 101) "E src/bin/compile.rs:3:8  E0432  x\n", built timedOut (second macroEnd), built (exited 101) "{second macroEnd}{killText}: kill)\n", built (exited 0) "", unnamedEnd, built (exited 101) "{second unnamedEnd}No space left on device\n", built (signalled 15) ""]))) (maybeQuestions [someQuestion plainText, someQuestion (fullTextAt "/x/parent/src/lib.rs:3"), noQuestion, noQuestion, noQuestion, noQuestion, someQuestion plainText, noQuestion, noQuestion]) := refl
+def usedPlaces : LeftOut -> Header -> FullText -> List HeaderPlace := fun (x : LeftOut) (h : Header) (t : FullText) => bind (listAppend (usedAt t) (instantiatedAt t)) (fun (s : ErrorSite) => either (fun (n : LineNo) => headerPlaces [placeOfLine x h n]) (fun (_ : SourcePath) => noPlaces) s)
+def resultWith : LeftOut -> Header -> FullText -> BuildEnd -> IssueResult := fun (x : LeftOut) (h : Header) (f : FullText) (b : BuildEnd) => boolIf (saysDisk f) diskFull (boolIf (noCause (resultOf x h b)) (resultOf x h (built (first b) "{second b}{f}")) (boolIf (boolOr (boolNot (isFault (resultOf x h b))) (isZero (listLen (usedPlaces x h f)))) (resultOf x h b) (headerFault (distinctPlaces (listAppend (ownPlaces x h (second b)) (usedPlaces x h f))))))
+def lawResultWith : Path (List IssueResult) (issueResults [
+  resultWith nothingLeftOut smallHeader sampleFull macroEnd,
+  resultWith nothingLeftOut smallHeader "error: unused variable\n --> /x/parent/src/lib.rs:3:9\n" macroEnd,
+  resultWith nothingLeftOut smallHeader "" macroEnd,
+  resultWith nothingLeftOut smallHeader sampleFull (built (exited 101) "E src/bin/compile.rs:3:8  E0432  x\n{second macroEnd}"),
+  resultWith nothingLeftOut smallHeader sampleFull (built timedOut (second macroEnd)),
+  resultWith nothingLeftOut smallHeader sampleFull (built (exited 0) ""),
+  resultWith nothingLeftOut smallHeader "error: linking with `cc` failed: exit status: 1\n" unnamedEnd,
+  resultWith nothingLeftOut smallHeader "Caused by:\n  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\n" unnamedEnd,
+  resultWith nothingLeftOut smallHeader "error: failed to write x: No space left on device (os error 28)\n" unnamedEnd,
+  resultWith nothingLeftOut smallHeader "error: failed to write x: No space left on device (os error 28)\n" macroEnd]) (issueResults [
+  headerFault (headerPlaces [entryAt "a::f" 2 neverPanics]),
+  crateFault (names ["/x/parent/src/lib.rs"]),
+  crateFault (names ["/x/parent/src/lib.rs"]),
+  headerFault (headerPlaces [inImports, entryAt "a::f" 2 neverPanics]),
+  tooLong,
+  compiles,
+  unknown (exited 101),
+  unknown (signalled 9),
+  diskFull,
+  diskFull]) := refl
+
+-- The second look at a CRATE FAULT decides by the name of the crate that fails: the program of the header, or a crate of the parent. A second look without an answer gives UNKNOWN.
+def programFailed : FullText -> Bool := saysOne (texts ["could not compile `law_tests` (bin \"compile\")"])
+def crateNamed : FullText -> Bool := saysOne (texts ["could not compile `", "failed to run custom build command for `"])
+def Look : Type 0 := Option BuildEnd
+def notAsked : Look := none
+def lookedAt : BuildEnd -> Look := fun (e : BuildEnd) => some e
+def lookText : Look -> FullText := fun (l : Look) => option "" (fun (e : BuildEnd) => second e) l
+def crateOrNot : BuildEnd -> IssueResult -> IssueResult := fun (e : BuildEnd) (r : IssueResult) => killedOr (second e) (boolIf (programFailed (second e)) (headerFault noPlaces) (boolIf (crateNamed (second e)) r (unknown (first e))))
+def afterLook : IssueResult -> BuildEnd -> IssueResult := fun (r : IssueResult) (e : BuildEnd) => boolIf (textEq (labelOf r) "CRATE FAULT") (crateOrNot e r) r
+def resultAfter : LeftOut -> Header -> Look -> BuildEnd -> IssueResult := fun (x : LeftOut) (h : Header) (l : Look) (b : BuildEnd) => option (resultOf x h b) (fun (e : BuildEnd) => afterLook (resultWith x h (second e) b) e) l
+def looksOf : List Look -> List Look := fun (xs : List Look) => xs
+def looked : Ending -> FullText -> Look := fun (e : Ending) (t : FullText) => lookedAt (built e t)
+def lawResultAfter : Path (List IssueResult) (map (fun (l : Look) => resultAfter nothingLeftOut smallHeader l macroEnd) (looksOf [notAsked, looked (exited 101) constLook, looked (exited 101) (second unnamedEnd), looked (exited 101) "error: could not compile `made_up` (lib) due to 1 previous error\n", looked timedOut "", looked overCap "", looked cannotStart "", looked (signalled 15) "", looked (exited 101) "", looked (exited 101) "error: failed to run custom build command for `b v0.1.0`\n  (signal: 9, SIGKILL: kill)\n", looked (exited 101) "{signalLine 9}error: could not compile `b` (lib)\n"])) (issueResults [crateFault (names ["/x/parent/src/lib.rs"]), headerFault (headerPlaces [entryAt "a::f" 1 neverPanics]), headerFault noPlaces, crateFault (names ["/x/parent/src/lib.rs"]), unknown timedOut, unknown overCap, unknown cannotStart, unknown (signalled 15), unknown (exited 101), unknown (signalled 9), tooMuchMemory]) := refl
+
+-- 10. The line of an issue and its file in out/s5-compile. Both have the same line, and the file names the header file by its digest.
+def DigestLine : Type 0 := Text
+-- `all` gives the digest line of its header file to each child process. A child that reads a file with another digest is refused, so one run never has results from two header files.
+def RunDigest : Type 0 := DigestLine
+def FileFault : Type 0 := Text
+def fileFaults : List FileFault -> List FileFault := fun (xs : List FileFault) => xs
+def fileFault : RunDigest -> DigestLine -> List FileFault := fun (r : RunDigest) (d : DigestLine) => boolIf (textEq r d) (fileFaults []) (fileFaults ["REFUSED: the header file is not the one of this run. At the start: {r}. Now: {d}"])
+def lawFileFault : Path (List (List FileFault)) [fileFault "1  /f" "1  /f", fileFault "1  /f" "2  /f", fileFault "x" "1  /f"] [fileFaults [], fileFaults ["REFUSED: the header file is not the one of this run. At the start: 1  /f. Now: 2  /f"], fileFaults ["REFUSED: the header file is not the one of this run. At the start: x. Now: 1  /f"]] := refl
+def issueLine : IssueName -> Header -> IssueResult -> Text := fun (n : IssueName) (h : Header) (r : IssueResult) => "{n}: {resultText r}{boolIf (boolOr (textEq (labelOf r) (labelOf notFetched)) (textEq (labelOf r) (labelOf diskFull))) "" (unbuiltNote h)}"
+def loneHeader : Header := header "" (texts [""]) (fnEntries [fnEntry "g" "z" (texts [])])
+def lawIssueLine : Path (List Text) (texts [issueLine "a-b-1" loneHeader compiles, issueLine "a-b-1" loneHeader notFetched, issueLine "a-b-1" loneHeader diskFull, issueLine "a-b-1" sampleHeader compiles, issueLine "a-b-1" twinHeader compiles]) (texts ["a-b-1: COMPILES, no input, so the closure is not built: g", "a-b-1: NOT FETCHED", "a-b-1: DISK", "a-b-1: COMPILES", "a-b-1: COMPILES"]) := refl
+def logText : Text -> DigestLine -> Text -> Text := fun (line : Text) (d : DigestLine) (body : Text) => "{line}\nheader file SHA256 {d}\n{body}"
+def lawLogText : Path Text (logText "a-b-1: DISK" "12ab  /b/headers/s2-test.json" "not built\n") "a-b-1: DISK\nheader file SHA256 12ab  /b/headers/s2-test.json\nnot built\n" := refl
+
+-- procRun stops only the first process of a build. If it had to, cargo and rustc can go on, so the run stops and keeps `target`.
+def strayText : IssueName -> DirPath -> DirPath -> Text := fun (n : IssueName) (d f : DirPath) => "STOPPED: the build of {n} did not end by itself, so cargo and rustc can go on. Wait until they end, delete {d}/target and {f}, then start again."
+def lawStrayText : Path Text (strayText "a-b-1" "/b/x" "/b/RUNNING") "STOPPED: the build of a-b-1 did not end by itself, so cargo and rustc can go on. Wait until they end, delete /b/x/target and /b/RUNNING, then start again." := refl
+-- A run makes the file RUNNING at its start and deletes it at a normal end. If the file is there at a start, the start is refused.
+def runningPath : Base -> DirPath := fun (b : Base) => "{b}/out/s5-compile/RUNNING"
+-- One of these words is in the command line of each process that a run starts and that can go on: cargo, our wrapper, and the child `langc run .../s5-compile.lang issueAt`. Between two builds only the child is there.
+def runWords : List Text := texts ["harness-compile", "rustc-limit-2048", "s5-compile.lang"]
+def runPattern : Text := textJoin "|" runWords
+def runSeen : Text -> Bool := saysOne runWords
+def runningText : DirPath -> Text := fun (f : DirPath) => "REFUSED: {f} exists. A run is going on, or a run was stopped before its end, and its cargo and rustc can go on. Look for them with: pgrep -fl '{runPattern}'. If there is none, delete {f} and each harness-compile/target, then start again."
+def lawRunning : Path (Prod DirPath Text) (pair (runningPath "/b") (runningText "/f")) (pair "/b/out/s5-compile/RUNNING" "REFUSED: /f exists. A run is going on, or a run was stopped before its end, and its cargo and rustc can go on. Look for them with: pgrep -fl 'harness-compile|rustc-limit-2048|s5-compile.lang'. If there is none, delete /f and each harness-compile/target, then start again.") := refl
+
+-- 11. The time of a build. procRun stops only the first process, so cargo, rustc and a build script go on after its limit (seen in a test).
+-- `timeout` of GNU coreutils puts the build in a process group of its own, and at the limit it stops the whole group and gives exit 124.
+def Seconds : Type 0 := Int
+def groupTool : Text := "/opt/homebrew/bin/timeout"
+def inGroup : Seconds -> Command -> Command := fun (n : Seconds) (c : Command) => listAppend (command [groupTool, intToText n]) c
+def lawInGroup : Path (List Command) (commandsOf [inGroup 900 (command ["/usr/bin/env", "A=", "x"])]) (commandsOf [command ["/opt/homebrew/bin/timeout", "900", "/usr/bin/env", "A=", "x"]]) := refl
+def endOf : ToolExit -> Ending := fun (n : ToolExit) => boolIf (intEq (natToInt n) 124) timedOut (exited n)
+def lawEndOf : Path (List IssueResult) (map (resultOf nothingLeftOut smallHeader) (builds [built (endOf 124) "", built (endOf 0) "", built (endOf 101) "", built (endOf 125) ""])) (issueResults [tooLong, compiles, unknown (exited 101), unknown (exited 125)]) := refl
+
+-- 11a. The memory of a build. cargo starts each rustc with RUSTC_WRAPPER: the entry `rustcLimit` of s5-compile.lang, compiled into out/s5-compile. With `-j 2` two rustc run at a time, so each one has 2048 MiB.
+-- `taskpolicy -m` does not reach a child process: the linker, the build scripts, cargo and cargocho have no limit.
+def WrapperPath : Type 0 := Text
+def wrapperPath : Base -> WrapperPath := fun (b : Base) => "{b}/out/s5-compile/rustc-limit-2048"
+def limitedRustc : RustcCommand -> Option RustcCommand := fun (c : RustcCommand) => boolIf (isProgram c) (some (listAppend [b"/usr/sbin/taskpolicy", b"-m", b"2048"] c)) none
+def lawLimitedRustc : Path (List (Option RustcCommand)) [limitedRustc [b"rustc", b"-vV"], limitedRustc nil, limitedRustc [b"-m", b"99999", b"rustc"]] [some [b"/usr/sbin/taskpolicy", b"-m", b"2048", b"rustc", b"-vV"], none, none] := refl
+def limitedBuild : WrapperPath -> Command -> Command := fun (w : WrapperPath) (c : Command) => map (fun (x : Text) => boolIf (textEq x "RUSTC_WRAPPER=") "RUSTC_WRAPPER={w}" x) c
+def lawLimitedBuild : Path (List Command) (commandsOf [limitedBuild (wrapperPath "/b") (buildCommand "/b/crates" "a-b-1"), limitedBuild (wrapperPath "/b") (questionCommand "/b/crates" "a-b-1" plainText)]) (commandsOf [
+  command ["/usr/bin/env", "CARGO_HOME=/b/crates/cargo-home", "RUSTC_WRAPPER=/b/out/s5-compile/rustc-limit-2048", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "2", "--manifest-path", "/b/crates/a-b-1/harness-compile/Cargo.toml", "--bin", "compile"],
+  command ["/usr/bin/env", "CARGO_HOME=/b/crates/cargo-home", "RUSTC_WRAPPER=/b/out/s5-compile/rustc-limit-2048", "CARGO_NET_OFFLINE=true", "/Users/oobi/.cargo/bin/cargo", "build", "--offline", "-j", "2", "--manifest-path", "/b/crates/a-b-1/harness-compile/Cargo.toml", "--bin", "compile"]]) := refl
+-- The wrapper gives exit 137 after a rustc over the limit, so cargo has no signal to report. The line of the wrapper is then the cause.
+def lawLimitKill : Path (List IssueResult) (map (resultOf nothingLeftOut smallHeader) (builds [built (exited 101) "{signalLine 9}error: could not compile `b` (lib)\n", built (exited 101) "{signalLine 6}error: could not compile `b` (lib)\n"])) (issueResults [tooMuchMemory, unknown (exited 101)]) := refl
+
+-- 12. After each build: the result of the issue, or one more build without the same_as pieces that have an error.
+-- After a failed build the disk is read again. Too little room is DISK, because the failure can come from it.
+def withRoom : Room -> IssueResult -> IssueResult := fun (room : Room) (r : IssueResult) => boolIf (textEq (labelOf r) "COMPILES") r (either (fun (_ : Unit) => r) (fun (_ : Unit) => diskFull) room)
+def lawWithRoom : Path (List IssueResult) (issueResults [withRoom enough compiles, withRoom tooLittle compiles, withRoom enough (unknown (exited 101)), withRoom tooLittle (unknown (exited 101)), withRoom tooLittle (headerFault (headerPlaces [inImports])), withRoom tooLittle tooLong]) (issueResults [compiles, compiles, unknown (exited 101), diskFull, diskFull, diskFull]) := refl
+def droppable : EntryPlace -> LeftOut := fun (e : EntryPlace) => either (fun (_ : Unit) => nothingLeftOut) (fun (_ : Sum Unit PairForm) => leftOut [keyOf (first e) (second (second e))]) (second (second e))
+def sameEntry : HeaderPlace -> LeftOut := fun (p : HeaderPlace) => either (fun (_ : Unit) => nothingLeftOut) (fun (a : Sum BlockNo (Sum EntryPlace LineNo)) => either (fun (_ : BlockNo) => nothingLeftOut) (fun (b : Sum EntryPlace LineNo) => either droppable (fun (_ : LineNo) => nothingLeftOut) b) a) p
+def leftOutOf : List HeaderPlace -> LeftOut := fun (ps : List HeaderPlace) => fold (fun (y : PieceKey) (rest : LeftOut) => cons y (filter (fun (z : PieceKey) => boolNot (textEq (keyText z) (keyText y))) rest)) nothingLeftOut (bind ps sameEntry)
+-- Each build after the first one leaves out one of these laws or more, so there are not more builds than these and one.
+def laterBuilds : Header -> LeftOut := fun (h : Header) => leftOutOf (map (fun (p : CodePiece) => inEntry (first p)) (piecesOf nothingLeftOut h))
+def lawLaterBuilds : Path (List Text) (map keyText (laterBuilds sampleHeader)) (texts ["same_as a::f", "same_as g", "round_trip a::f a::f", "same_as a::f g", "round_trip a::f g", "same_as g a::f", "round_trip g a::f", "round_trip g g"]) := refl
+def selfNames : LeftOut -> List FnPath := fun (x : LeftOut) => bind x (fun (y : PieceKey) => either (fun (_ : Unit) => names []) (fun (s : Sum Unit PairForm) => either (fun (_ : Unit) => names [first y]) (fun (_ : PairForm) => names []) s) (second y))
+def sameFaults : List HeaderPlace := headerPlaces [entryAt "a::f" 1 sameAsItself, entryAt "a::f" 2 sameAsItself]
+def lawLeftOutOf : Path LeftOut (leftOutOf (listAppend sameFaults (headerPlaces [inImports, inCases 1, aroundLine 4, entryAt "h" 1 neverPanics, entryAt "g" 1 sameAsItself]))) (leftOut [keyOf "a::f" sameAsItself, keyOf "g" sameAsItself]) := refl
+def faultPlaces : IssueResult -> List HeaderPlace := fun (r : IssueResult) => either (fun (_ : Unit) => noPlaces) (fun (r2 : Sum (List HeaderPlace) (Sum (List SourcePath) (Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult)))))) => either (fun (ps : List HeaderPlace) => ps) (fun (_ : Sum (List SourcePath) (Sum Unit (Sum Unit (Sum Unit (Sum Unit LastResult))))) => noPlaces) r2) r
+def onlySame : List HeaderPlace -> Bool := fun (ps : List HeaderPlace) => boolAnd (boolNot (isZero (listLen ps))) (isZero (listLen (filter (fun (p : HeaderPlace) => isZero (listLen (sameEntry p))) ps)))
+def Next : Type 0 := Sum IssueResult (List HeaderPlace)
+def decided : IssueResult -> Next := fun (r : IssueResult) => inl r
+def again : List HeaderPlace -> Next := fun (ps : List HeaderPlace) => inr ps
+def nexts : List Next -> List Next := fun (xs : List Next) => xs
+-- A pair with an error is no fault of the header, so it is not in the text of HEADER FAULT, and it does not change COMPILES.
+def isPairPlace : HeaderPlace -> Bool := fun (p : HeaderPlace) => boolNot (isZero (listLen (unusablePairs (sameEntry p))))
+def ownFault : IssueResult -> IssueResult := fun (r : IssueResult) => boolIf (textEq (labelOf r) "HEADER FAULT") (headerFault (filter (fun (p : HeaderPlace) => boolNot (isPairPlace p)) (faultPlaces r))) r
+def goodWithout : List FnPath -> IssueResult := fun (xs : List FnPath) => boolIf (isZero (listLen xs)) compiles (compilesWithout xs)
+-- The first argument has the faults of the builds before this one. All of them are in same_as or round_trip pieces.
+def nextOf : List HeaderPlace -> IssueResult -> Next := fun (found : List HeaderPlace) (r : IssueResult) => boolIf (onlySame (faultPlaces r)) (again (listAppend found (faultPlaces r))) (boolIf (isZero (listLen found)) (decided (ownFault r)) (boolIf (textEq (labelOf r) "COMPILES") (decided (goodWithout (selfNames (leftOutOf found)))) (boolIf (textEq (labelOf r) "HEADER FAULT") (decided (ownFault (headerFault (distinctPlaces (listAppend found (faultPlaces r)))))) (decided r))))
+def gSame : List HeaderPlace := headerPlaces [entryAt "g" 1 sameAsItself]
+def gBoth : List HeaderPlace := headerPlaces [entryAt "g" 1 neverPanics, entryAt "g" 1 sameAsItself]
+def pairFaults : List HeaderPlace := headerPlaces [entryAt "a::f" 1 (sameAs "g"), entryAt "a::f" 1 (roundTrip "a::f")]
+def lawNext : Path (List Next) (nexts [
+  nextOf noPlaces compiles,
+  nextOf noPlaces (headerFault sameFaults),
+  nextOf noPlaces (headerFault (listAppend gSame (headerPlaces [inImports]))),
+  nextOf noPlaces (headerFault (headerPlaces [entryAt "g" 1 neverPanics])),
+  nextOf noPlaces (headerFault noPlaces),
+  nextOf noPlaces tooLong,
+  nextOf sameFaults compiles,
+  nextOf sameFaults (headerFault gSame),
+  nextOf sameFaults (headerFault gBoth),
+  nextOf sameFaults diskFull,
+  nextOf sameFaults (crateFault (names ["x"])),
+  nextOf noPlaces (headerFault pairFaults),
+  nextOf pairFaults compiles,
+  nextOf (listAppend pairFaults gSame) compiles,
+  nextOf noPlaces (headerFault (listAppend pairFaults (headerPlaces [inImports]))),
+  nextOf pairFaults (headerFault gBoth)]) (nexts [
+  decided compiles,
+  again sameFaults,
+  decided (headerFault (listAppend gSame (headerPlaces [inImports]))),
+  decided (headerFault (headerPlaces [entryAt "g" 1 neverPanics])),
+  decided (headerFault noPlaces),
+  decided tooLong,
+  decided (compilesWithout (names ["a::f"])),
+  again (listAppend sameFaults gSame),
+  decided (headerFault (listAppend sameFaults gBoth)),
+  decided diskFull,
+  decided (crateFault (names ["x"])),
+  again pairFaults,
+  decided compiles,
+  decided (compilesWithout (names ["g"])),
+  decided (headerFault (headerPlaces [inImports])),
+  decided (headerFault gBoth)]) := refl

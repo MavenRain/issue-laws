@@ -1,0 +1,18 @@
+{
+  "id": "statrs-dev/statrs#463",
+  "dep": "statrs = { path = \"../REV\", default-features = false, features = [\"std\"] }",
+  "imports": "use statrs::distribution::{Discrete, DiscreteCDF, NegativeBinomial};",
+  "cases": [
+    "let (r, p) = (1.0, 1.0); let nb = NegativeBinomial::new(r, p).unwrap();",
+    "let (r, p) = (2.5, 1.0); let nb = NegativeBinomial::new(r, p).unwrap();",
+    "let (r, p) = (1.0, 0.999); let nb = NegativeBinomial::new(r, p).unwrap();"
+  ],
+  "functions": [
+    { "name": "NegativeBinomial::pmf", "closure": "|x: u64| nb.pmf(x)", "inputs": ["0"] },
+    { "name": "p", "closure": "|nb: NegativeBinomial| nb.p()", "inputs": ["nb"] },
+    { "name": "pmf", "closure": "|x: u64| nb.pmf(x)", "inputs": ["0"] },
+    { "name": "cdf", "closure": "|x: u64| nb.cdf(x)", "inputs": ["0"] },
+    { "name": "new", "closure": "|(r, p): (f64, f64)| NegativeBinomial::new(r, p)", "inputs": ["(r, p)"] },
+    { "name": "NegativeBinomial::new", "closure": "|(r, p): (f64, f64)| NegativeBinomial::new(r, p)", "inputs": ["(r, p)"] }
+  ]
+}

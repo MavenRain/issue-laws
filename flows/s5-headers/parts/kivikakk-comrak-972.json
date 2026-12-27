@@ -1,0 +1,16 @@
+{
+  "id": "kivikakk/comrak#972",
+  "dep": "comrak = { path = \"../REV\", default-features = false }",
+  "imports": "use comrak::{markdown_to_html, Options};",
+  "cases": [
+    "let mut options = Options::default(); options.extension.front_matter_delimiter = Some(\"---\".to_owned()); let (what, src) = (\"control, non-empty\", \"---\\ntitle: T\\n---\\n# H\\n\");",
+    "let mut options = Options::default(); options.extension.front_matter_delimiter = Some(\"---\".to_owned()); let (what, src) = (\"empty, LF\", \"---\\n---\\n# H\\n\");",
+    "let mut options = Options::default(); options.extension.front_matter_delimiter = Some(\"---\".to_owned()); let (what, src) = (\"empty, CRLF\", \"---\\r\\n---\\r\\n# H\\r\\n\");",
+    "let mut options = Options::default(); options.extension.front_matter_delimiter = Some(\"---\".to_owned()); let (what, src) = (\"empty, at EOF\", \"---\\n---\");"
+  ],
+  "functions": [
+    { "name": "markdown_to_html", "closure": "|s: &str| markdown_to_html(s, &options)", "inputs": ["src"] },
+    { "name": "Options::default", "closure": "|_: ()| Options::default()", "inputs": ["()"] },
+    { "name": "to_owned", "closure": "|s: &str| s.to_owned()", "inputs": ["\"---\""] }
+  ]
+}

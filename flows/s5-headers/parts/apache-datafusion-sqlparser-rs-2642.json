@@ -1,0 +1,15 @@
+{
+  "id": "apache/datafusion-sqlparser-rs#2642",
+  "dep": "sqlparser = { path = \"../REV\", default-features = false, features = [\"std\"] }",
+  "imports": "use sqlparser::dialect::{Dialect, GenericDialect};\nuse sqlparser::parser::Parser;\nuse sqlparser::tokenizer::Token;",
+  "cases": [
+    "let sql = \"SELECT CAST(NULL AS STRUCT<a STRUCT<b INT>>[])\";",
+    "let sql = \"SELECT CAST(NULL AS ARRAY<ARRAY<INT>>[])\";",
+    "let sql = \"SELECT CAST(NULL AS STRUCT<a STRUCT<b INT> >[])\";"
+  ],
+  "functions": [
+    { "name": "supports_array_typedef_with_brackets", "closure": "|d: GenericDialect| d.supports_array_typedef_with_brackets()", "inputs": ["GenericDialect {}"] },
+    { "name": "Parser::parse_sql", "closure": "|s: &str| Parser::parse_sql(&GenericDialect {}, s)", "inputs": ["sql"] },
+    { "name": "consume_token", "closure": "|t: &Token| Parser::new(&GenericDialect {}).try_with_sql(sql).unwrap().consume_token(t)", "inputs": ["&Token::LBracket"] }
+  ]
+}

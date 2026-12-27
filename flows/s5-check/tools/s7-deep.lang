@@ -1,0 +1,21 @@
+-- Is the depth limit of langc reached by a header of the real size, when each closure has more than one type error? Made-up crates only. Args: ROOT SPEC... with SPEC = functions,inputs,errors in each closure (1 to 3).
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt, utf8)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root, counts, hasCounts, nth)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, small, outText, errText, codeText, Step, fine, tell, after, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (inOrder, putText)
+import "/Users/oobi/Documents/issue-laws-work/s5-compile-test.lang" (JsonText, RustText, IssueNumber, jsonList, goodObject, crateNumbers, crateDir, compileRun, buildRun, headerFile, runningFile)
+import "/Users/oobi/Documents/issue-laws-work/flows/s5-check/tools/s6-big.lang" (BigSize, bigText, bigObject, bigFaults, timed, numberOf)
+
+def Spec : Type 0 := List Text
+
+def wrongArgument : Int -> RustText := fun (errors : Int) => boolIf (intEq errors 1) "\"x\"" (boolIf (intEq errors 2) "\"x\").wrapping_add(\"y\"" "\"x\").wrapping_add(\"y\").wrapping_add(\"z\"")
+
+def sizeOf : Spec -> BigSize := fun (p : Spec) => pair (numberOf (nth p 0)) (numberOf (nth p 1))
+
+def deepHeader : Spec -> JsonText := fun (p : Spec) => jsonList (map (fun (k : IssueNumber) => boolIf (intEq k 15) (bigObject bigText (sizeOf p) (wrongArgument (numberOf (nth p 2))) k) (goodObject k)) crateNumbers)
+
+def wanted : Spec -> Text := fun (p : Spec) => "own-crate-15: HEADER FAULT: {bigFaults (sizeOf p)}\n"
+
+def oneSpec : Root -> Spec -> Step := fun (r : Root) (p : Spec) => after small (command ["/bin/rm", "-rf", runningFile r, "{crateDir r 15}/harness-compile"]) (fun (_ : Output) => putText (headerFile r) (deepHeader p) (after buildRun (timed (compileRun (command ["oneAt", r, "1", "own-crate-15"]))) (fun (o : Output) => tell "== {textJoin "," p}: exit {codeText o}, wanted line {boolIf (hasCounts (outText o) (counts [pair (wanted p) 1])) "YES" "NO"} / {textReplace "\n" " / " (textSlice (errText o) 0 300)}" fine)))
+
+def main : Entry := entryOf 1000000000 0 (withRoot (fun (xs : List Bytes) (r : Root) => inOrder (map (oneSpec r) (filter (fun (p : Spec) => intEq (natToInt (listLen p)) 3) (map (fun (b : Bytes) => textSplit "," (utf8 b)) xs))))) onInt

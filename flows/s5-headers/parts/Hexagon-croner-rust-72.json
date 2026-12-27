@@ -1,0 +1,19 @@
+{
+  "id": "Hexagon/croner-rust#72",
+  "dep": "croner = { path = \"../REV\" }",
+  "patch": "[dependencies.chrono]\nversion = \"0.4.42\"\ndefault-features = false",
+  "imports": "use chrono::{TimeZone, Utc};\nuse croner::parser::CronParser;\nuse croner::Cron;\nuse std::str::FromStr;",
+  "cases": [
+    "let start = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(); let p = \"0 0 * mon *\"; let c = ::std::cell::LazyCell::new(|| Cron::from_str(p).unwrap());",
+    "let start = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(); let p = \"0 0 * * jan\"; let c = ::std::cell::LazyCell::new(|| Cron::from_str(p).unwrap());",
+    "let start = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(); let p = \"mon * * * *\"; let c = ::std::cell::LazyCell::new(|| Cron::from_str(p).unwrap());"
+  ],
+  "functions": [
+    { "name": "CronParser::parse", "closure": "|s: &str| CronParser::new().parse(s).map_err(|e| e.to_string())", "inputs": ["p"] },
+    { "name": "alternative_weekdays", "closure": "|b: bool| CronParser::builder().alternative_weekdays(b)", "inputs": [] },
+    { "name": "with_ymd_and_hms", "closure": "|year: i32| Utc.with_ymd_and_hms(year, 1, 1, 0, 0, 0)", "inputs": ["2026"] },
+    { "name": "Cron::from_str", "closure": "|s: &str| Cron::from_str(s).map_err(|e| e.to_string())", "inputs": ["p"] },
+    { "name": "to_string", "closure": "|c: Result<Cron, String>| c.map(|c| c.pattern.to_string())", "inputs": ["Cron::from_str(p).map_err(|e| e.to_string())"] },
+    { "name": "find_next_occurrence", "closure": "|c: Result<Cron, String>| c.and_then(|c| c.find_next_occurrence(&start, false).map_err(|e| e.to_string()))", "inputs": ["Cron::from_str(p).map_err(|e| e.to_string())"] }
+  ]
+}

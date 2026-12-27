@@ -1,0 +1,19 @@
+Attack a new errand-lang script before the main session uses it to freeze the inputs of a measurement. Read only: change nothing in W. (7 findings max, 56 agents max)
+
+W = /Users/oobi/Documents/issue-laws-work
+Files: W/s5-headers-rules.lang, W/s5-headers.lang, W/s5-headers-test.lang. The builder's notes are claims, not facts: W/flows/s5-headers/HANDOFF-merge.md. Its reply: [[note]]
+The requirement is the section REQUIREMENT of W/flows/s5-headers/merge-build.txt.
+For comparison: W/s3-run.lang lines 30 to 46 (how the header fields are joined and split) and W/s5-run.lang lines 105 to 125 (the paths that the runner reads).
+
+TRY TO BREAK IT
+1. Can `check` exit 0 with a fault of the list, or with 18 or 20 parts, or with a wrong id? Is a stub left that reports no fault?
+2. Is a newline outside imports and patch a fault? Does each separator count?
+3. Can `merge` or `freeze` write when HEADERS.sha256 or out/s5-test exists? Can `freeze` accept a file that differs from the parts?
+4. Does the sums line have the exact form that the runner verifies (64 hex digits, two spaces, absolute path, newline)?
+5. Does an entry or a test write in W where it must not? Is a file changed that is in FROZEN.sha256 or RUNNER.sha256 of W/evidence/s2/test?
+6. Do the laws state the requirement, or only repeat the implementation?
+7. Run mcp__langc__check on the two scripts, then the test entry one time, then `check` on W. Add your own made-up bad part in a new directory below $TMPDIR if a case is not tested. Never start `merge` or `freeze` on W. Parts can be missing on W while another job writes them: that is not a fault of the script.
+
+langc only with mcp__langc__check and mcp__langc__run. Bash may start only `errgrep`, one call, no pipe, chain or prefix, on named files. Do not open W/expected, W/crates, an issue text or a model output.
+
+REPLY: PASS only if you ran the checks and found no fault that must be repaired. Give each fault in at most 40 words with file:line and a concrete failure.
