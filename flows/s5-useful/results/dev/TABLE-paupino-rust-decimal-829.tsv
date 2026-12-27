@@ -1,0 +1,2 @@
+yes	yes	paupino-rust-decimal-829	u5_0	not evaluable	not evaluable	not evaluable	checks 1	line 1 fails:"to_f32_is_correctly_rounded",""
+yes	yes	paupino-rust-decimal-829	u5_1	fail	pass	useful	checks 1	line 7 same_as:"to_f32","parse"

@@ -1,0 +1,51 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tBuilt : Ty := closed (tObj [need "status" (tEnum ["CONTINUE", "DONE", "BLOCKED"]), need "note" (about "at most 100 words" tText)])
+
+def tAttack : Ty := closed (tObj [need "verdict" (tEnum ["PASS", "FAULTS", "INCOMPLETE"]), need "faults" (maxItems 7 (tList tText)), need "looked" (about "what was run and read, at most 80 words" tText)])
+
+def flow : Flow := agentCap 27 (workflow "s5-useful" "Repairs dropWords, and writes and tests the entry that measures useful on 18 test issues, before any model run" [title "Drop" "one builder and one checker, at most 3 rounds", title "Useful" "one builder in each round, at most 7 rounds", title "Check" "two checkers with different lenses, after each round that the builder calls done"] noArgs [
+  par [
+    branch "drop" [
+      keep "last" (tMaybe tBuilt) noValue,
+      keep "faults" (tMaybe tAttack) noValue,
+      rounds "round" 3 [
+        ask "built" [label (say "drop:build:[[round]]"), phase "Drop", crew "wf-builder" "opus" "xhigh", schema tBuilt] (file "drop-build.txt" [own "round", put "last" (json (v "last")), put "faults" (json (v "faults"))]),
+        ifNull "built" [done (obj [put "error" (say "drop round [[round]]: no reply"), own "last", own "faults"])],
+        set "last" (v "built"),
+        set "faults" noValue,
+        log (say "drop round [[round]]: [[built.status]]: [[built.note]]"),
+        when (same (v "built.status") (lit "BLOCKED")) [stop],
+        when (same (v "built.status") (lit "DONE")) [
+          ask "attack" [label (say "drop:check:[[round]]"), phase "Drop", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "drop-check.txt" [put "note" (v "built.note")]),
+          ifNull "attack" [done (obj [put "error" (say "drop round [[round]]: the checker gave no reply"), own "last", own "faults"])],
+          set "faults" (v "attack"),
+          log (say "drop check [[round]]: [[attack.verdict]]"),
+          when (same (v "attack.verdict") (lit "PASS")) [stop]]],
+      done (obj [put "error" noValue, own "last", own "faults"])],
+    branch "useful" [
+      keep "last" (tMaybe tBuilt) noValue,
+      keep "rule" (tMaybe tAttack) noValue,
+      keep "honest" (tMaybe tAttack) noValue,
+      rounds "round" 7 [
+        ask "built" [label (say "useful:build:[[round]]"), phase "Useful", crew "wf-builder" "opus" "xhigh", schema tBuilt] (file "useful-build.txt" [own "round", put "last" (json (v "last")), put "rule" (json (v "rule")), put "honest" (json (v "honest"))]),
+        ifNull "built" [done (obj [put "error" (say "useful round [[round]]: no reply"), own "last", own "rule", own "honest"])],
+        set "last" (v "built"),
+        log (say "useful round [[round]]: [[built.status]]: [[built.note]]"),
+        when (same (v "built.status") (lit "BLOCKED")) [stop],
+        when (same (v "built.status") (lit "DONE")) [
+          set "rule" noValue,
+          set "honest" noValue,
+          ask "first" [label (say "useful:rule:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "useful-check.txt" [put "note" (v "built.note"), put "lens" (lit "THE RULE AND THE SAME MEASURE. Go through R1 to R10 one by one and show for each the line that does it. Is the measure the same as the one that gave W/evidence/s2/arm-a3/useful/ (s4-ab-rate.lang): the same claims for each filter, the same programs, the same meaning of useful, the same denominator? Compare the saved output of the positive control with the arm-a3 tables law by law yourself, and run one development issue again. Does the code for the 18 test issues go through the same functions as the positive control, or through a branch that no test reached? Does the entry take the claims by the same functions as s5-run.lang laws? Can any output before the runs show an expected law or a fix?")]),
+          ifNull "first" [done (obj [put "error" (say "useful round [[round]]: the first checker gave no reply"), own "last", own "rule", own "honest"])],
+          set "rule" (v "first"),
+          ask "second" [label (say "useful:honest:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "useful-check.txt" [put "note" (v "built.note"), put "lens" (lit "HONEST NUMBERS. Try to get a wrong number out of it with made-up sites in your scratch directory. Can a law count as useful when a build failed, did not run, ran out of time, or the source or a file was missing? Can a missing fix source, a run without run.txt, an empty or cut model output, a wrong hash, a doubled issue, a changed id of statrs#463 or a 17th or 19th issue go through in silence? Can a law drop out of the denominator? Can two laws of one issue, or the two filters, write over the result of each other (names of the binaries, tables, harness files)? Is a stop in the middle visible, and can a second start mix old and new results? Are the tests able to fail: change one guard in a scratch copy and see a test go red. Run the real entries dry and the model entry now: they must refuse, with nothing written in W/evidence.")]),
+          ifNull "second" [done (obj [put "error" (say "useful round [[round]]: the second checker gave no reply"), own "last", own "rule", own "honest"])],
+          set "honest" (v "second"),
+          log (say "useful check [[round]]: rule [[first.verdict]], honest [[second.verdict]]"),
+          when (same (v "first.verdict") (lit "PASS")) [when (same (v "second.verdict") (lit "PASS")) [stop]]]],
+      done (obj [put "error" noValue, own "last", own "rule", own "honest"])]],
+  done (obj [own "drop", own "useful"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-useful/s5-useful-flow.lang" flow) onInt

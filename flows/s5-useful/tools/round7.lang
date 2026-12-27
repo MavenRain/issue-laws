@@ -1,0 +1,15 @@
+-- Round 7: saves the results of the new checks in flows/s5-useful/results/.
+-- Entries: cutTables OUT (OUT is a finished positive control), parents (the guard of R8 on the real parent sources of the 18 issues; no source text is printed).
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (command, save, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-rate.lang" (shownNat)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, Folder)
+import "/Users/oobi/Documents/issue-laws-work/s5-run.lang" (Act)
+import "/Users/oobi/Documents/issue-laws-work/s5-useful-rules.lang" (IssueId, nameOf)
+import "/Users/oobi/Documents/issue-laws-work/s5-useful.lang" (testStudyIn, withIssues, eachName, finished, revisionHeld)
+import "/Users/oobi/Documents/issue-laws-work/flows/s5-useful/tools/record.lang" (recorded, tests, withOne)
+def cutTables : Entry := entryOf 1000000000 0 (withOne (fun (o : Folder) => recorded "cut" (command [tests, "cut", "{o}-cut", o]) finished)) onInt
+def heldText : List IssueName -> Text := fun (ns : List IssueName) => "the parent source is held for {shownNat (listLen ns)} issues: {textJoin ", " ns}\n"
+def parentsOf : List IssueName -> Act := fun (ns : List IssueName) => eachName (fun (n : IssueName) (rest : Act) => revisionHeld n "parent" rest) ns (save "{work}/flows/s5-useful/results/parents-now.txt" (heldText ns) (told "parents held: {shownNat (listLen ns)}" finished))
+def parents : Entry := entryOf 1000000000 0 (withIssues (testStudyIn work) (fun (left _ : List IssueId) => parentsOf (map nameOf left))) onInt

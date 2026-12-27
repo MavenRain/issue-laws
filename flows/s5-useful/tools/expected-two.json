@@ -1,0 +1,1 @@
+[{"id":"ron-rs/ron#599","expect":[{"e":"E9","forms":[{"kind":"returns","call":"ron::from_str::<u32>(\"0xAu32\")","value":"Ok(0xAu32)"},{"kind":"returns","call":"ron::from_str::<u32>(\"0xBu32\")","value":"Ok(0xBu32)"}]}]}]

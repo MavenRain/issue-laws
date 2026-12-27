@@ -1,0 +1,26 @@
+-- The steps 1 to 6 of "ROUND 7" in HANDOFF-useful.md, one after the other. It stops at the first step that does not exit 0.
+-- After the checks it starts badRuns (in CHECKS-bad), writer (in CHECKS-writer) and twoControls (in CHECKS-two).
+-- Arguments: DEV (a new directory for the positive control), CHECKS (a new directory), MUTATE (a new path outside W).
+-- It refuses to start when out/s5-test exists, because then the model runs have started.
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def Command : Type 0 := List Text
+def Program : Type 0 := Text
+def EntryWord : Type 0 := Text
+def Argument : Type 0 := Text
+def w : Text := "/Users/oobi/Documents/issue-laws-work"
+def hour : Duration := durationOf 3600000000000
+def tellBytes : Bytes -> Script Unit := fun (b : Bytes) => scriptBind (Result StdioErr Unit) Unit (writeStdout b) (fun (_ : Result StdioErr Unit) => scriptPure Unit unit)
+def tell : Text -> Script Unit := fun (t : Text) => tellBytes (textToBytes "{t}\n")
+-- The last n bytes. The third argument of `bytesSlice` is an end, not a length.
+def tail : Nat -> Bytes -> Bytes := fun (n : Nat) (b : Bytes) => boolIf (intLt (natToInt n) (natToInt (bytesLen b))) (bytesSlice b (option 0 (fun (at : Nat) => at) (intToNat (intSub (natToInt (bytesLen b)) (natToInt n)))) (bytesLen b)) b
+def blobs : List Bytes -> List Bytes := fun (bs : List Bytes) => bs
+def lawTail : Path (List Bytes) (blobs [tail 2 b"abcd", tail 4 b"abcd", tail 9 b"abcd", tail 1 b""]) (blobs [b"cd", b"abcd", b"abcd", b""]) := refl
+def endWith : Text -> Nat -> Script ExitCode := fun (t : Text) (code : Nat) => scriptBind Unit ExitCode (tell t) (fun (_ : Unit) => scriptPure ExitCode (boolIf (intEq (natToInt code) 0) (exitCodeOf 0) (exitCodeOf 1)))
+def start : Program -> EntryWord -> Argument -> Command := fun (p : Program) (e : EntryWord) (a : Argument) => (["/Users/oobi/.local/bin/langc", "run", p, e, a])
+def ended : Command -> Script ExitCode -> ProcResult -> Script ExitCode := fun (c : Command) (next : Script ExitCode) (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => scriptBind Unit ExitCode (tell "\n== {textJoin " " c}: exit {intToText (natToInt code)}") (fun (_ : Unit) => scriptBind Unit ExitCode (tellBytes (tail 2600 out)) (fun (_ : Unit) => scriptBind Unit ExitCode (tellBytes (tail 600 err)) (fun (_ : Unit) => boolIf (intEq (natToInt code) 0) next (endWith "STOP: this step did not exit 0" 1))))) (fun (_ : Nat) (_ _ : Bytes) => endWith "STOP: a signal ended {textJoin " " c}" 1) (fun (_ : FsErr) => endWith "STOP: did not start {textJoin " " c}" 1) (fun (_ _ : Bytes) => endWith "STOP: over 3600 s: {textJoin " " c}" 1) (endWith "STOP: over the output cap: {textJoin " " c}" 1) r
+def step : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => option (endWith "STOP: bad command" 2) (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (ended c next)) (cmdSpec (map textToBytes c) hour 400000 100000)
+def notStarted : Command := ["/bin/test", "!", "-e", "{w}/out/s5-test"]
+def tools : Text := "{w}/flows/s5-useful/tools"
+def argAt : List Bytes -> Nat -> Argument := fun (args : List Bytes) (n : Nat) => option "" (fun (b : Bytes) => option "" (fun (t : Text) => t) (bytesToText b)) (listGet args n)
+def steps : Argument -> Argument -> Argument -> List Command := fun (dev checks mutants : Argument) => ([notStarted, start "{tools}/record.lang" "start" dev, start "{w}/s5-useful-test.lang" "devAll" dev, start "{tools}/record.lang" "same" dev, start "{tools}/round7.lang" "cutTables" dev, start "{tools}/record.lang" "checks" checks, start "{w}/s5-useful-test.lang" "badRuns" "{checks}-bad", start "{w}/s5-useful-test.lang" "writer" "{checks}-writer", start "{w}/s5-useful-test.lang" "twoControls" "{checks}-two", start "{tools}/mutate-useful.lang" "main" mutants])
+def main : Entry := entryOf 4000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => boolIf (intEq (natToInt (listLen args)) 3) (fold step (endWith "ALL STEPS ENDED WITH EXIT 0" 0) (steps (argAt args 0) (argAt args 1) (argAt args 2))) (endWith "usage: main DEV CHECKS MUTATE" 2))) onInt

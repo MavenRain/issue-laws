@@ -1,0 +1,13 @@
+pass: R8: the two sources and the two harnesses are there
+pass: R8: only the fix source is missing
+pass: R8: only the parent source is missing
+pass: R8: only the harness of the fix is missing
+pass: R8: only the harness of the parent is missing
+pass: R8: the fix source is an empty directory
+pass: R8: the parent source is an empty directory
+pass: R8: a second crate of the fix source is missing
+pass: R8: the harness of the fix uses the parent source
+pass: R6: 24 rows, but one issue is there two times
+tests: 10 pass, 0 fail
+
+EXIT 0

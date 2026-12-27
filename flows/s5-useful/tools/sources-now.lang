@@ -1,0 +1,34 @@
+-- The four existence probes open no source files. The separate guard entries check the harness manifests.
+-- Entries: seen (one line for each measured test issue, saved in results/sources-now.txt), guard NAME (the guard `sourceHeld` of s5-useful.lang), guards NAME (saves the guard for NAME and for ron-rs-ron-599).
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, crates)
+import "/Users/oobi/Documents/issue-laws-work/s3-run.lang" (harnessOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-rate.lang" (shownNat)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath)
+import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (ExitNo)
+import "/Users/oobi/Documents/issue-laws-work/s5-run.lang" (Act, absent)
+import "/Users/oobi/Documents/issue-laws-work/s5-useful-rules.lang" (IssueId, nameOf)
+import "/Users/oobi/Documents/issue-laws-work/s5-useful.lang" (testStudyIn, withIssues, probeFiles, sourceHeld, finished)
+import "/Users/oobi/Documents/issue-laws-work/flows/s5-useful/tools/record.lang" (results, recorded, recordedAs, missingRun, withOne)
+
+-- A line: the issue, then the exit codes of the parent source, the fix source, the parent harness and the fix harness, then the state.
+def StateLine : Type 0 := Text
+def Codes : Type 0 := List ExitNo
+def codesAre : Codes -> Codes := fun (es : Codes) => es
+def linesAre : List StateLine -> List StateLine := fun (ls : List StateLine) => ls
+def noLines : List StateLine := nil
+def codesText : Codes -> Text := fun (es : Codes) => textJoin " " (map shownNat es)
+def stateOf : Text -> Text := fun (codes : Text) => boolIf (textEq codes "0 0 0 0") "complete" (boolIf (textEq codes "0 1 0 0") "only the fix source is missing" "more is missing")
+def lineFor : IssueName -> Codes -> StateLine := fun (n : IssueName) (es : Codes) => "{n}\t{codesText es}\t{stateOf (codesText es)}"
+def lawLineFor : Path (List StateLine) (linesAre [lineFor "a" (codesAre [0, 1, 0, 0]), lineFor "b" (codesAre [0, 0, 0, 0]), lineFor "c" (codesAre [1, 1, 1, 1]), lineFor "d" (codesAre [0, 1, 0, 1])]) (linesAre ["a\t0 1 0 0\tonly the fix source is missing", "b\t0 0 0 0\tcomplete", "c\t1 1 1 1\tmore is missing", "d\t0 1 0 1\tmore is missing"]) := refl
+
+def paths : List FilePath -> List FilePath := fun (ps : List FilePath) => ps
+def sourcesOf : IssueName -> List FilePath := fun (n : IssueName) => paths ["{crates}/{n}/parent", "{crates}/{n}/fix", "{harnessOf n "parent"}/Cargo.toml", "{harnessOf n "fix"}/Cargo.toml"]
+def lawSourcesOf : Path (List FilePath) (sourcesOf "a-b-1") ["{crates}/a-b-1/parent", "{crates}/a-b-1/fix", "{crates}/a-b-1/harness-parent/Cargo.toml", "{crates}/a-b-1/harness-fix/Cargo.toml"] := refl
+def linesFor : List IssueName -> (List StateLine -> Act) -> Act := fun (ns : List IssueName) (k : List StateLine -> Act) => fold (fun (n : IssueName) (rest : List StateLine -> Act) (acc : List StateLine) => probeFiles (fun (p : FilePath) => command ["/bin/test", "-e", p]) (sourcesOf n) (fun (es : Codes) => rest (listAppend acc (cons (lineFor n es) noLines)))) k ns noLines
+def notStarted : Act -> Act := fun (next : Act) => absent "{work}/out/s5-test" next
+def seen : Entry := entryOf 1000000000 0 (notStarted (withIssues (testStudyIn work) (fun (left _ : List IssueId) => linesFor (map nameOf left) (fun (ls : List StateLine) => save "{results}/sources-now.txt" "{textJoin "\n" ls}\n" (told (textJoin "\n" ls) finished))))) onInt
+def guard : Entry := entryOf 1000000000 0 (withOne (fun (n : IssueName) => sourceHeld n (told "held: {n}" finished))) onInt
+def self : FilePath := "{work}/flows/s5-useful/tools/sources-now.lang"
+def guards : Entry := entryOf 1000000000 0 (withOne (fun (n : IssueName) => notStarted (recordedAs missingRun "guard-{n}" (command [self, "guard", n]) (recorded "guard-ron-rs-ron-599" (command [self, "guard", "ron-rs-ron-599"]) finished)))) onInt

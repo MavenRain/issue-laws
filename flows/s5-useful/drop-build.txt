@@ -1,0 +1,27 @@
+Repair one function: `dropWords` in W/s5-fetch-rules.lang (line 98). W = /Users/oobi/Documents/issue-laws-work.
+Round [[round]] of 3. The agent before you returned: [[last]]
+The checker found (null = nothing yet): [[faults]]
+
+THE FAULT. `dropWords` calls `rest` in both values of a strict `boolIf`, so the work doubles for each word: 2^k calls for the k words of one line of `tar -tvz`. A line has 9 words and one more for each space in the path. It is used by `nameInLine`, `sidesOf`, `linkVerdict` in the same file, and through `linkVerdict` by `unpack` and `unpackAt` in W/s5-fetch.lang. This was found by reading. It was never measured.
+
+THE REQUIREMENT. `dropWords xs n` gives the words of xs without the first n, in the same order. For n = 0 or less it gives all words. For n equal to the length or larger it gives no word. The work grows with the number of words, not as a power of two.
+
+DO THIS, in this sequence:
+1. Measure the fault in a scratch copy: lines of 15, 20 and 25 words. Write down the numbers.
+2. Law first. Add to s5-fetch-rules.lang, below `dropWords`, a law for a line of 40 words, and a law for the edges (n below 0, n = 0, n in the middle, n = length, n above length, no words). One compound `Path` for each law, with types as precise as the file has them. Check it and keep the refusal text (a stop at the arena limit or at the time limit is the expected refusal for 40 words). A law sits below the definition that it names.
+3. Then the repair. A proposal that nobody checked: `listAppend (boolIf (intLt 0 n) (names []) (names [x])) (rest (intSub n 1))`. Use a better one if you have it. `rest` must be called one time.
+4. Look for the same form (a fold whose result is a function, called in both values of a strict `boolIf`, `option` or `either`) in the rest of s5-fetch-rules.lang, s5-fetch.lang, s5-cargo-fetch-rules.lang and s5-cargo-fetch.lang. Repair what you find, law first. Report it if you find none.
+5. Run the tests: W/s5-fetch-test.lang (read its head first for the entry and its arguments), then `mcp__langc__check` on each file that imports s5-fetch-rules.lang.
+6. `repair-mutate` for `dropWords` with each law that covers it. An Errand file with absolute imports needs the copy method of W/flows/s5-check/tools/s7-mutate-copy.lang: read that file and use the same method. Exit 2 is not a pass. For each survivor: add the missing case to a law, or say why the edit changes nothing.
+7. Write W/flows/s5-useful/HANDOFF-drop.md: the measured numbers before and after, the refusal, the change, the test counts, the result of `repair-mutate`, what is not done.
+
+LIMITS.
+- If W/out/s5-test exists, the model runs have started: change nothing, start no build and no test, and return BLOCKED.
+- No download, no `fetch fix`, no `unpack`. Do not open a `fix` directory or a fix archive, W/expected/, or an output of the model.
+- Do not change a file that W/evidence/s2/test/FROZEN.sha256 or RUNNER.sha256 names. Look before you edit.
+- Do not weaken a law to get a pass. No commit, no push, no `git add`.
+- Another builder works at the same time on new files W/s5-useful*.lang and in W/flows/s5-useful/. Do not touch them.
+- You are stopped after about 12 messages with tool calls or at about 120000 tokens of context. Put calls together in one message, read by windows, and stop at a good point: write the hand-off file, return CONTINUE, and the next agent goes on.
+- (7 findings max, 56 agents max)
+
+Return DONE only when steps 1 to 7 are complete and all tests pass. The note names the test counts.

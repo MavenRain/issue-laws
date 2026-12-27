@@ -1,0 +1,27 @@
+-- repair-mutate for the guards of s5-useful-rules.lang, on a scratch copy. The copy method is that of flows/s5-check/tools/s7-mutate-copy.lang.
+-- Argument: ROOT, a new path outside W. The results are ROOT.mutate-FORM-NAME.txt.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (member)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root, nth, names, dropWords, isZero)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, codeText, Step, fine, bad, after, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (inOrder)
+import "/Users/oobi/Documents/issue-laws-work/flows/s5-check/tools/s7-mutate-copy.lang" (mutateLimit, project, copyAll, report)
+
+def targets : List Text := textSplit " " "selected,lawSelected,s5-useful-rules.lang groupOf,lawGroup,s5-useful-rules.lang groupsHold,lawGroupsHold,s5-useful-rules.lang rateOf,lawRates,s5-useful-rules.lang isKeptBy,lawRates,s5-useful-rules.lang sourcesHeld,lawSources,s5-useful-rules.lang startOf,lawStartOf,s5-useful-rules.lang distinctNames,lawSelected,s5-useful-rules.lang tableHolds,lawTableHolds,s5-useful-rules.lang rowsCovered,lawRowsCovered,s5-useful-rules.lang controlHolds,lawControlTable,s5-useful-rules.lang timesWritten,lawTableHolds,s5-useful-rules.lang sourcePathsIn,lawSourcePaths,s5-useful-rules.lang isOfRev,lawSourcePaths,s5-useful-rules.lang startsWith,lawSourcePaths,s5-useful-rules.lang isShared,lawSourcePaths,s5-useful-rules.lang ownIn,lawSourcePaths,s5-useful-rules.lang runClass,lawRunClass,s5-useful-rules.lang answerClass,lawRunClass,s5-useful-rules.lang failCause,lawRunClass,s5-useful-rules.lang otherEnd,lawRunClass,s5-useful-rules.lang numberAfter,lawRunClass,s5-useful-rules.lang zeroText,lawBadRunsText,s5-useful-rules.lang badRunsText,lawBadRunsText,s5-useful-rules.lang failText,lawFailText,s5-useful-rules.lang sameLines,lawSameLines,s5-useful-test.lang twoHeld,lawTwoHeld,s5-useful-test.lang ownLine,lawTwoHeld,s5-useful-test.lang"
+def mutate : Text -> Text -> Command := fun (root t : Text) => command ["/Users/oobi/.local/bin/repair-mutate", "--errand", "/Users/oobi/.local/bin/langc", "--file", nth (textSplit "," t) 2, "--project", root, "--entry", nth (textSplit "," t) 2, "--def", nth (textSplit "," t) 0, "--law", nth (textSplit "," t) 1]
+def dotTarget : Root -> Text -> Step := fun (r : Root) (t : Text) => after mutateLimit (mutate (project r "dot") t) (fun (o : Output) => report r "dot" t o fine)
+def oneTarget : Root -> Text -> Step := fun (r : Root) (t : Text) => after mutateLimit (mutate (project r "flat") t) (fun (o : Output) => report r "flat" t o (inOrder (map (dotTarget r) (filter (fun (_ : Text) => textEq (codeText o) "2") [t]))))
+def main : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => inOrder [copyAll r "flat", copyAll r "dot", inOrder (map (oneTarget r) targets)])) onInt
+-- `only ROOT NAME...` runs the targets with these names. A run of all targets is longer than 600 s.
+def wordsIn : List Bytes -> List Text := fun (bs : List Bytes) => map (fun (b : Bytes) => option "" (fun (t : Text) => t) (bytesToText b)) bs
+def TargetName : Type 0 := Text
+def TargetSelection : Type 0 := Sum Text (List TargetName)
+def noTargets : TargetSelection := inl "usage: only ROOT NAME..."
+def targetName : Text -> TargetName := fun (t : Text) => nth (textSplit "," t) 0
+def selectNames : List TargetName -> List TargetName -> TargetSelection := fun (wanted unknown : List TargetName) => boolIf (isZero (listLen wanted)) noTargets (boolIf (isZero (listLen unknown)) (inr wanted) (inl "unknown targets: {textJoin " " unknown}"))
+def checkedNames : List TargetName -> TargetSelection := fun (wanted : List TargetName) => selectNames wanted (filter (fun (name : TargetName) => boolNot (member (map targetName targets) name)) wanted)
+def requested : List Text -> TargetSelection := fun (args : List Text) => checkedNames (dropWords args 1)
+def selections : List TargetSelection -> List TargetSelection := fun (xs : List TargetSelection) => xs
+def lawRequested : Path (List TargetSelection) (selections [requested ["tableHolds"], requested ["rateOf", "selected", "tableHolds"], requested ["/tmp/x", "typo"], requested ["/tmp/x", "selected", "wrong", "missing"]]) (selections [noTargets, inr (names ["selected", "tableHolds"]), inl "unknown targets: typo", inl "unknown targets: wrong missing"]) := refl
+def named : List TargetName -> List Text := fun (wanted : List TargetName) => filter (fun (t : Text) => member wanted (targetName t)) targets
+def only : Entry := entryOf 1000000000 0 (withRoot (fun (args : List Bytes) (r : Root) => either bad (fun (wanted : List TargetName) => inOrder [copyAll r "flat", copyAll r "dot", inOrder (map (oneTarget r) (named wanted))]) (requested (wordsIn args)))) onInt

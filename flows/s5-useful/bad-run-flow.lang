@@ -1,0 +1,31 @@
+import "/Users/oobi/Documents/errand-workflow/flow.lang"
+import "/Users/oobi/Documents/errand-workflow/publish.lang" (publish, onInt)
+
+def tBuilt : Ty := closed (tObj [need "status" (tEnum ["CONTINUE", "DONE", "BLOCKED"]), need "note" (about "at most 150 words" tText)])
+
+def tAttack : Ty := closed (tObj [need "verdict" (tEnum ["PASS", "FAULTS", "INCOMPLETE"]), need "faults" (maxItems 7 (tList tText)), need "looked" (about "what was run and read, at most 80 words" tText)])
+
+def flow : Flow := agentCap 9 (workflow "s5-bad-run" "Counts a bad model run as 0 laws in the useful entry, with tests, before the 24 runs of issue-laws S5" [title "Build" "one builder in each round, at most 3 rounds", title "Check" "two checkers with different lenses, after each round that the builder calls done"] noArgs [
+  keep "last" (tMaybe tBuilt) noValue,
+  keep "number" (tMaybe tAttack) noValue,
+  keep "tests" (tMaybe tAttack) noValue,
+  rounds "round" 3 [
+    ask "built" [label (say "build:[[round]]"), phase "Build", crew "wf-builder" "opus" "xhigh", schema tBuilt] (file "bad-run-build.txt" [own "round", put "last" (json (v "last")), put "number" (json (v "number")), put "tests" (json (v "tests"))]),
+    ifNull "built" [done (obj [put "error" (say "round [[round]]: no reply from the builder"), own "last", own "number", own "tests"])],
+    set "last" (v "built"),
+    log (say "round [[round]]: [[built.status]]: [[built.note]]"),
+    when (same (v "built.status") (lit "BLOCKED")) [stop],
+    when (same (v "built.status") (lit "DONE")) [
+      set "number" noValue,
+      set "tests" noValue,
+      ask "first" [label (say "number:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "bad-run-check.txt" [put "note" (v "built.note"), put "lens" (lit "A WRONG NUMBER OR A SILENT LOSS. Go through B1 to B5 one by one. Read in W/s5-run.lang and W/s5-run-rules.lang what the entry `runs` really saves for each way that a run can end (normal, time-out, other exit code, signal, not started, output cap), and make a site with each of these exact texts. Can a good run with laws be put in the class of bad runs, so that its laws are lost in silence? Can a failure that is not in the decision of the USER count as 0 laws? Can a bad run be missing from the text of `sum`, or be named with the wrong reason, or change the rate of the others? Does `sum` still refuse when the table of a bad run was never written, and when a table has lines but the run is bad? Are the 6 issues that are not measured treated by the same rule? Is the result for the six development issues the same as before the change (claims for each filter, the text of the rates)? Do the other refusals of R1 to R9 still come first, as before?")]),
+      ifNull "first" [done (obj [put "error" (say "round [[round]]: the first checker gave no reply"), own "last", own "number", own "tests"])],
+      set "number" (v "first"),
+      ask "second" [label (say "tests:[[round]]"), phase "Check", crew "wf-verifier" "opus" "xhigh", schema tAttack] (file "bad-run-check.txt" [put "note" (v "built.note"), put "lens" (lit "TESTS THAT CAN FAIL, AND NOTHING ELSE CHANGED. Run the new tests yourself. In a scratch copy, break each new rule one at a time (a time-out refuses again, a different failure counts as 0, the name is not in the text of `sum`, the two control laws get the same binary name) and see a test or a law go red each time. Does the law of the new pure function have every case of B1 and B3? Was a law or a comparison made weaker anywhere in the diff? Is the case with two equal makers and one line in `lawTableHolds`, and does repair-mutate now kill the edit of the two lengths? Does the test with two control laws really build two programs and read two results, and what does it leave in W/crates? Is `tail` in finish-round7.lang now right for an output that is shorter than, equal to and longer than the limit? Does `git -C W diff --name-only` have only permitted files, and does s5-run.lang entry `check` give exit 0?")]),
+      ifNull "second" [done (obj [put "error" (say "round [[round]]: the second checker gave no reply"), own "last", own "number", own "tests"])],
+      set "tests" (v "second"),
+      log (say "check [[round]]: number [[first.verdict]], tests [[second.verdict]]"),
+      when (same (v "first.verdict") (lit "PASS")) [when (same (v "second.verdict") (lit "PASS")) [stop]]]],
+  done (obj [put "error" noValue, own "last", own "number", own "tests"])])
+
+def main : Entry := entryOf 8000000 0 (publish "/Users/oobi/Documents/issue-laws-work/flows/s5-useful/bad-run-flow.lang" flow) onInt

@@ -1,0 +1,8 @@
+[
+  {"id": "ron-rs/ron#599", "expect": [{"e": "E1", "forms": [{"kind": "returns", "call": "ron::from_str::<u32>(\"0xAu32\")", "value": "Ok(0xAu32)"}]}]},
+  {"id": "georust/wkt#169", "expect": [{"e": "E1", "forms": [{"kind": "fails", "call": "wkt::Wkt::<f64>::from_str(\"POINT(1 2),POINT(3 4)\")"}]}]},
+  {"id": "georust/geo#1605", "expect": [{"e": "E1", "forms": [{"kind": "returns", "call": "line_string.simplify_vw_idx(0.0)", "value": "vec![0, 1, 2]"}]}]},
+  {"id": "image-rs/image#2693", "expect": [{"e": "E1", "forms": [{"kind": "returns", "call": "ImageFormat::from_mime_type(\"IMAGE/PNG\")", "value": "Some(ImageFormat::Png)"}]}]},
+  {"id": "paupino/rust-decimal#829", "expect": [{"e": "E1", "forms": [{"kind": "returns", "call": "Decimal::from_str(\"16777217.000000001\").unwrap().to_f32()", "value": "Some(16777218.0)"}]}]},
+  {"id": "tafia/quick-xml#1074", "expect": [{"e": "E1", "forms": [{"kind": "never_panics", "call": "Text::from(\"café\").trimmed()"}]}]}
+]

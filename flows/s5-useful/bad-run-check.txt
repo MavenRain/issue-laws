@@ -1,0 +1,15 @@
+Try to show that a change is wrong. W = /Users/oobi/Documents/issue-laws-work. The change is in the entry that measures "useful" for 18 test issues, and it must be right BEFORE the 24 model runs start, because after that nobody can change the rule.
+What the builder says (a claim, not a fact): [[note]]
+
+The change is exactly what `git -C W diff` shows for s5-useful-rules.lang, s5-useful.lang, s5-useful-test.lang and flows/s5-useful/tools/ (the staged text is the state before). The specification is STEP 1 to STEP 4 with B1 to B5 in W/flows/s5-useful/bad-run-build.txt. W/flows/s5-useful/HANDOFF-badrun.md has the calls to run the tests.
+
+YOUR LENS: [[lens]]
+
+LIMITS.
+- Read-only in W. Your own made-up sites, copies and programs go in your scratch directory, never in W. If W/out/s5-test exists, start nothing and return INCOMPLETE.
+- You must not see, print or open: a fix source or fix archive of a test issue, W/expected/s2-expected.json, an output of the model for a test issue.
+- langc only with mcp__langc__check and mcp__langc__run. At most one Bash call in all; put a sequence of commands in one Errand script. No pipes, `;`, `&&` or `||`. No commit, no `git add`.
+- A hook stops you after about 18 messages with tool calls. Put calls together in one message, do the most important check first, and give your answer after about 14 messages.
+- (7 findings max, 56 agents max)
+
+A fault needs a concrete input and the wrong result that comes out, with the file and line. Something that you did not run or read is not a fault: put it in `looked`. PASS = you did the checks of your lens and found no fault. INCOMPLETE = an important check of your lens was not done: say which one.

@@ -1,0 +1,163 @@
+-- issue-laws S5: the pure rules of "useful" for the test issues. No process, no build and no model run in this file.
+-- The rule R1 to R10 was fixed on 2026-12-26, before the first model run on a test issue: flows/s5-useful/HANDOFF-useful.md.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (member, allTrue)
+import "/Users/oobi/Documents/issue-laws-work/s3-adapter.lang" (Outcome, notEvaluable, held, broken, onBoth, meaningOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, Folder)
+import "/Users/oobi/Documents/issue-laws-work/s4-claims.lang" (Meaning, tallyOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (ExitNo, acceptsExit, success, missing)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-d-rules.lang" (RunText, AnswerText, NoAnswer, ScoringAnswer, scoredAnswer)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (climbOf)
+
+-- 1. R2: the issues. A removal is an id that must occur exactly one time. The development issues have no removal.
+def IssueId : Type 0 := Text
+def IssueCount : Type 0 := Int
+def Removal : Type 0 := Option IssueId
+def issueIds : List IssueId -> List IssueId := fun (xs : List IssueId) => xs
+def Selected : Type 0 := Option (List IssueId)
+def selections : List Selected -> List Selected := fun (xs : List Selected) => xs
+def removedId : IssueId := "statrs-dev/statrs#463"
+def noSourceId : IssueId := "mitsuhiko/minijinja#992"
+def testRemoval : Removal := some removedId
+def noRemoval : Removal := none
+def testCount : IssueCount := 18
+def nameOf : IssueId -> IssueName := fun (i : IssueId) => textReplace "#" "-" (textReplace "/" "-" i)
+def timesIn : List IssueId -> IssueId -> IssueCount := fun (xs : List IssueId) (i : IssueId) => natToInt (listLen (filter (textEq i) xs))
+def isOnce : List IssueId -> IssueId -> Bool := fun (xs : List IssueId) (i : IssueId) => intEq (timesIn xs i) 1
+def leftAfter : Removal -> List IssueId -> List IssueId := fun (r : Removal) (xs : List IssueId) => option xs (fun (i : IssueId) => filter (fun (x : IssueId) => boolNot (textEq x i)) xs) r
+def distinctNames : List IssueId -> Bool := fun (xs : List IssueId) => allTrue (map (isOnce (map nameOf xs)) (map nameOf xs))
+def selected : Removal -> IssueCount -> List IssueId -> Selected := fun (r : Removal) (want : IssueCount) (xs : List IssueId) => boolIf (boolAnd (option true (isOnce xs) r) (boolAnd (distinctNames xs) (intEq (natToInt (listLen (leftAfter r xs))) want))) (some (leftAfter r xs)) none
+def lawSelected : Path (List Selected) (selections [selected testRemoval 2 (issueIds ["a/a#1", removedId, "b/b#2"]), selected testRemoval 2 (issueIds ["a/a#1", "b/b#2"]), selected testRemoval 2 (issueIds [removedId, "a/a#1", removedId, "b/b#2"]), selected testRemoval 2 (issueIds [removedId, "a/a#1"]), selected testRemoval 2 (issueIds [removedId, "a/a#1", "b/b#2", "c/c#3"]), selected testRemoval 2 (issueIds [removedId, "a/a#1", "a/a#1"]), selected noRemoval 2 (issueIds ["a/a#1", "b/b#2"]), selected noRemoval 2 (issueIds ["a/a#1"]), selected testRemoval 2 (issueIds [removedId, "a/b#1", "a-b#1"])]) (selections [some (issueIds ["a/a#1", "b/b#2"]), none, none, none, none, none, some (issueIds ["a/a#1", "b/b#2"]), none, none]) := refl
+
+-- 2. R6: each of the 24 test issues is in one group. A law flag that does not agree with the headers file gives no group, and the entry refuses.
+def LawFlag : Type 0 := Bool
+def Group : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def measuredGroup : Group := inl unit
+def wrongParent : Group := inr (inl unit)
+def noSources : Group := inr (inr (inl unit))
+def noLaw : Group := inr (inr (inr unit))
+def groups : List (Option Group) -> List (Option Group) := fun (xs : List (Option Group)) => xs
+def groupOf : List IssueId -> IssueId -> LawFlag -> Option Group := fun (headers : List IssueId) (i : IssueId) (flag : LawFlag) => boolIf (member headers i) (boolIf (boolAnd flag (boolNot (textEq i noSourceId))) (some (boolIf (textEq i removedId) wrongParent measuredGroup)) none) (boolIf flag (boolIf (textEq i noSourceId) (some noSources) none) (some noLaw))
+def sampleHeaders : List IssueId := issueIds ["a/a#1", removedId]
+def lawGroup : Path (List (Option Group)) (groups [groupOf sampleHeaders "a/a#1" true, groupOf sampleHeaders removedId true, groupOf sampleHeaders noSourceId true, groupOf sampleHeaders "c/c#3" false, groupOf sampleHeaders "a/a#1" false, groupOf sampleHeaders "c/c#3" true, groupOf (issueIds [noSourceId]) noSourceId true, groupOf (issueIds nil) removedId true]) (groups [some measuredGroup, some wrongParent, some noSources, some noLaw, none, none, none, none]) := refl
+def GroupCounts : Type 0 := Prod IssueCount (Prod IssueCount (Prod IssueCount IssueCount))
+def testGroups : GroupCounts := pair 18 (pair 1 (pair 1 4))
+def groupsHold : GroupCounts -> IssueCount -> Bool := fun (g : GroupCounts) (total : IssueCount) => allTrue [intEq (first g) testCount, intEq (first (second g)) 1, intEq (first (second (second g))) 1, intEq (second (second (second g))) 4, intEq (intAdd (first g) (intAdd (first (second g)) (intAdd (first (second (second g))) (second (second (second g)))))) total]
+def verdictList : List Bool -> List Bool := fun (xs : List Bool) => xs
+def lawGroupsHold : Path (List Bool) (verdictList [groupsHold testGroups 24, groupsHold testGroups 23, groupsHold (pair 17 (pair 1 (pair 1 5))) 24, groupsHold (pair 18 (pair 0 (pair 2 4))) 24, groupsHold (pair 18 (pair 1 (pair 0 5))) 24, groupsHold (pair 18 (pair 1 (pair 1 5))) 25, groupsHold testGroups 25, groupsHold (pair 17 (pair 1 (pair 1 4))) 23, groupsHold (pair 18 (pair 0 (pair 1 4))) 23, groupsHold (pair 18 (pair 1 (pair 0 4))) 23, groupsHold (pair 18 (pair 1 (pair 1 3))) 23]) (verdictList [true, false, false, false, false, false, false, false, false, false, false]) := refl
+
+-- 3. R3 and R5: one measured law has the filters that keep it and its meaning. Each law is built one time and counted for each filter.
+def Filter : Type 0 := Sum Unit Unit
+def filterA : Filter := inl unit
+def filterA2 : Filter := inr unit
+def KeptByA : Type 0 := Bool
+def KeptByA2 : Type 0 := Bool
+def KeptBy : Type 0 := Prod KeptByA KeptByA2
+def LawResult : Type 0 := Prod KeptBy Meaning
+def lawResults : List LawResult -> List LawResult := fun (xs : List LawResult) => xs
+def LawCount : Type 0 := Nat
+def FourGroups : Type 0 := Prod LawCount (Prod LawCount (Prod LawCount LawCount))
+def Rate : Type 0 := Prod LawCount FourGroups
+def rates : List Rate -> List Rate := fun (xs : List Rate) => xs
+def isKeptBy : Filter -> LawResult -> Bool := fun (f : Filter) (r : LawResult) => either (fun (_ : Unit) => first (first r)) (fun (_ : Unit) => second (first r)) f
+def rateOf : Filter -> List LawResult -> Rate := fun (f : Filter) (rs : List LawResult) => pair (listLen (filter (isKeptBy f) rs)) (tallyOf (map (fun (r : LawResult) => second r) (filter (isKeptBy f) rs)))
+def usefulLaw : Meaning := meaningOf (onBoth broken held)
+def silentLaw : Meaning := meaningOf (onBoth held held)
+def wrongLaw : Meaning := meaningOf (onBoth broken broken)
+def openLaw : Meaning := meaningOf (onBoth notEvaluable held)
+def sampleLaws : List LawResult := lawResults [pair (pair true true) usefulLaw, pair (pair true false) silentLaw, pair (pair false true) wrongLaw, pair (pair false true) openLaw, pair (pair false true) usefulLaw]
+def lawRates : Path (List Rate) (rates [rateOf filterA sampleLaws, rateOf filterA2 sampleLaws, rateOf filterA2 (lawResults nil)]) (rates [pair 2 (pair 1 (pair 1 (pair 0 0))), pair 4 (pair 2 (pair 0 (pair 1 1))), pair 0 (pair 0 (pair 0 (pair 0 0)))]) := refl
+
+-- 4. R7, R8 and R9: what the entry for the model laws may do, from the exit codes of `/bin/test`. An exit code that is not 0 or 1 refuses.
+def SourceExit : Type 0 := ExitNo
+def ControlExit : Type 0 := ExitNo
+def TableExit : Type 0 := ExitNo
+def exits : List SourceExit -> List SourceExit := fun (xs : List SourceExit) => xs
+def sourcesHeld : List SourceExit -> Bool := fun (xs : List SourceExit) => boolAnd (boolNot (intEq (natToInt (listLen xs)) 0)) (allTrue (map (acceptsExit success) xs))
+def lawSources : Path (List Bool) (verdictList [sourcesHeld (exits [0, 0]), sourcesHeld (exits [0, 1]), sourcesHeld (exits [1, 0]), sourcesHeld (exits [0, 2]), sourcesHeld (exits nil)]) (verdictList [true, false, false, false, false]) := refl
+def Start : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def mayStart : Start := inl unit
+def needsControl : Start := inr (inl unit)
+def hasTable : Start := inr (inr (inl unit))
+def badProbe : Start := inr (inr (inr unit))
+def starts : List Start -> List Start := fun (xs : List Start) => xs
+def startOf : ControlExit -> TableExit -> Start := fun (control table : ExitNo) => boolIf (allTrue (map (fun (e : ExitNo) => boolOr (acceptsExit success e) (acceptsExit missing e)) [control, table])) (boolIf (acceptsExit missing control) needsControl (boolIf (acceptsExit success table) hasTable mayStart)) badProbe
+def lawStartOf : Path (List Start) (starts [startOf 0 1, startOf 1 1, startOf 1 0, startOf 0 0, startOf 2 1, startOf 0 2]) (starts [mayStart, needsControl, needsControl, hasTable, badProbe, badProbe]) := refl
+
+-- 5. The places. R9: all tables of the test are below this directory.
+def usefulRoot : Folder -> Folder := fun (site : Folder) => "{site}/evidence/s2/test/useful"
+
+-- 6. R5: a table is complete when it has exactly one line for each law that the filters keep, and each line is one that the measure can write for that law.
+def WrittenLine : Type 0 := Text
+def LineCount : Type 0 := Int
+def LineMaker : Type 0 := Outcome -> Outcome -> WrittenLine
+def makers : List LineMaker -> List LineMaker := fun (ms : List LineMaker) => ms
+def written : List WrittenLine -> List WrittenLine := fun (ls : List WrittenLine) => ls
+def outcomeList : List Outcome -> List Outcome := fun (xs : List Outcome) => xs
+def outcomes : List Outcome := outcomeList [held, broken, notEvaluable]
+def PossibleLines : Type 0 := List WrittenLine
+def canWrite : LineMaker -> PossibleLines := fun (m : LineMaker) => bind outcomes (fun (p : Outcome) => map (m p) outcomes)
+def timesWritten : List WrittenLine -> PossibleLines -> LineCount := fun (ls : List WrittenLine) (possible : PossibleLines) => natToInt (listLen (filter (member possible) ls))
+-- Two makers can match the same row. Check that every row belongs to a maker as well.
+def rowsCovered : List WrittenLine -> List PossibleLines -> Bool := fun (ls : List WrittenLine) (choices : List PossibleLines) => boolAnd (allTrue (map (fun (possible : PossibleLines) => intEq (timesWritten ls possible) 1) choices)) (allTrue (map (member (bind choices (fun (possible : PossibleLines) => possible))) ls))
+def lawRowsCovered : Path (List Bool) (verdictList [rowsCovered (written ["x"]) [written ["x", "y"]], rowsCovered (written ["x"]) [written ["x"], written ["y"]], rowsCovered (written ["x", "y"]) [written ["x"]], rowsCovered (written ["x", "y"]) [written ["x", "y"]]]) (verdictList [true, false, false, false]) := refl
+def tableHolds : List LineMaker -> List WrittenLine -> Bool := fun (ms : List LineMaker) (ls : List WrittenLine) => boolAnd (intEq (natToInt (listLen ls)) (natToInt (listLen ms))) (rowsCovered ls (map canWrite ms))
+def controlHolds : List LineMaker -> List WrittenLine -> Bool := fun (ms : List LineMaker) (ls : List WrittenLine) => boolAnd (intLt 0 (natToInt (listLen ms))) (tableHolds ms ls)
+
+-- 7. R8: the sources that a harness manifest uses. Each relative path must be of the revision of that harness, and there must be one or more.
+def Rev : Type 0 := Text
+def Manifest : Type 0 := Text
+def SourcePath : Type 0 := Text
+def pathList : List SourcePath -> List SourcePath := fun (ps : List SourcePath) => ps
+def pathResults : List (Option (List SourcePath)) -> List (Option (List SourcePath)) := fun (xs : List (Option (List SourcePath))) => xs
+def startsWith : Text -> Text -> Bool := fun (part whole : Text) => option false (fun (i : Nat) => intEq (natToInt i) 0) (textFind part whole)
+def isOfRev : Rev -> SourcePath -> Bool := fun (rev : Rev) (p : SourcePath) => boolAnd (option false (intEq 1) (climbOf p)) (boolOr (textEq p "../{rev}") (startsWith "../{rev}/" p))
+def relativeIn : Manifest -> List SourcePath := fun (m : Manifest) => filter (startsWith "../") (textSplit "\"" m)
+-- A path `../../OTHER/...` is a patch from the directory of another issue (georust-wkt-169 uses the parent of geo in both harnesses). It has no
+-- revision of this issue, but it must exist, so it stays in the result. One path of this issue is always necessary.
+def isShared : SourcePath -> Bool := fun (p : SourcePath) => startsWith "../../" p
+def ownIn : Manifest -> List SourcePath := fun (m : Manifest) => filter (fun (p : SourcePath) => boolNot (isShared p)) (relativeIn m)
+def sourcePathsIn : Rev -> Manifest -> Option (List SourcePath) := fun (rev : Rev) (m : Manifest) => boolIf (boolAnd (boolNot (intEq (natToInt (listLen (ownIn m))) 0)) (allTrue (map (isOfRev rev) (ownIn m)))) (some (relativeIn m)) none
+def lawSourcePaths : Path (List (Option (List SourcePath))) (pathResults [sourcePathsIn "fix" "a = \{ path = \"/w/harness\" }\nb = \{ path = \"../fix/url\" }\n", sourcePathsIn "fix" "b = \{ path = \"../fix\" }\npath = \"../fix/rcdom\"\n", sourcePathsIn "fix" "b = \{ path = \"../parent\" }\n", sourcePathsIn "fix" "b = \{ path = \"../fix\" }\npath = \"../parent/rcdom\"\n", sourcePathsIn "fix" "b = \{ path = \"../fixed\" }\n", sourcePathsIn "fix" "a = \{ path = \"/w/harness\" }\n", sourcePathsIn "fix" "", sourcePathsIn "fix" "b = \{ path = \"../fix\" }\npath = \"../../geo/parent/types\"\n", sourcePathsIn "fix" "path = \"../../geo/fix/types\"\n", sourcePathsIn "fix" "b = \{ path = \"../parent\" }\npath = \"../../geo/fix/types\"\n", sourcePathsIn "fix" "path = \"../fix/../parent\"\n", sourcePathsIn "parent" "path = \"../parent/sub/../../fix\"\n", sourcePathsIn "fix" "path = \"../fix/..\"\n"]) (pathResults [some (pathList ["../fix/url"]), some (pathList ["../fix", "../fix/rcdom"]), none, none, none, none, none, some (pathList ["../fix", "../../geo/parent/types"]), none, none, none, none, none]) := refl
+
+-- 8. The laws of section 6.
+def sampleMaker : Text -> LineMaker := fun (bin : Text) (p f : Outcome) => "{bin}\t{meaningOf (onBoth p f)}"
+def twoLaws : List LineMaker := makers [sampleMaker "u5_0", sampleMaker "u5_1"]
+-- Model tables may be empty. Each control must account for at least one expected form.
+def lawTableHolds : Path (List Bool) (verdictList [tableHolds twoLaws (written ["u5_0\t{usefulLaw}", "u5_1\t{openLaw}"]), tableHolds twoLaws (written ["u5_0\t{usefulLaw}"]), tableHolds twoLaws (written nil), tableHolds twoLaws (written ["u5_0\t{usefulLaw}", "u5_0\t{usefulLaw}"]), tableHolds twoLaws (written ["u5_0\t{usefulLaw}", "u5_1\t"]), tableHolds twoLaws (written ["u5_0\t{usefulLaw}", "u5_1\t{openLaw}", "u5_2\t{openLaw}"]), tableHolds (makers nil) (written nil), tableHolds (makers nil) (written ["u5_0\t{usefulLaw}"]), tableHolds (makers [sampleMaker "u5_0", sampleMaker "u5_0"]) (written ["u5_0\t{usefulLaw}"]), tableHolds (makers [sampleMaker "u5_0", sampleMaker "u5_0"]) (written ["u5_0\t{usefulLaw}", "unrelated"]), tableHolds twoLaws (written ["u5_1\t{openLaw}", "u5_0\t{usefulLaw}"])]) (verdictList [true, false, false, false, false, false, true, false, false, false, true]) := refl
+def lawControlTable : Path (List Bool) (verdictList [controlHolds (makers nil) (written nil), controlHolds twoLaws (written ["u5_0\t{usefulLaw}"]), controlHolds (makers [sampleMaker "u5_0"]) (written ["u5_0\t{usefulLaw}"]), controlHolds twoLaws (written ["u5_0\t{openLaw}", "u5_1\t{wrongLaw}"])]) (verdictList [false, false, true, true]) := refl
+
+-- 9. B1 to B5, the decision of the USER of 2026-12-27: what one run counts. A time-out and an output with no list of claims count as 0 laws.
+-- Each other end refuses. The texts of run.txt are those of `heard` in s4-e-run.lang. A text that no run writes is unknownEnd, and it refuses.
+def SignalNo : Type 0 := Nat
+def ZeroCause : Type 0 := Sum Unit Unit
+def timeOut : ZeroCause := inl unit
+def noClaimList : ZeroCause := inr unit
+def FailCause : Type 0 := Sum ExitNo (Sum SignalNo (Sum Unit (Sum Unit RunText)))
+def otherExit : ExitNo -> FailCause := fun (n : ExitNo) => inl n
+def bySignal : SignalNo -> FailCause := fun (n : SignalNo) => inr (inl n)
+def notStarted : FailCause := inr (inr (inl unit))
+def outputCap : FailCause := inr (inr (inr (inl unit)))
+def unknownEnd : RunText -> FailCause := fun (r : RunText) => inr (inr (inr (inr r)))
+def RunClass : Type 0 := Sum AnswerText (Sum ZeroCause FailCause)
+def answeredRun : AnswerText -> RunClass := fun (t : AnswerText) => inl t
+def zeroRun : ZeroCause -> RunClass := fun (z : ZeroCause) => inr (inl z)
+def failedRun : FailCause -> RunClass := fun (c : FailCause) => inr (inr c)
+def runClasses : List RunClass -> List RunClass := fun (xs : List RunClass) => xs
+def numberAfter : Text -> RunText -> Option Nat := fun (p : Text) (r : RunText) => bind (bind (textToInt (textTrim (textReplace p "" r))) intToNat) (fun (n : Nat) => boolIf (textEq r "{p}{intToText (natToInt n)}\n") (some n) none)
+def otherEnd : RunText -> FailCause := fun (r : RunText) => boolIf (textEq r "cannot start\n") notStarted (boolIf (textEq r "over the output cap\n") outputCap (unknownEnd r))
+def failCause : RunText -> FailCause := fun (r : RunText) => option (option (otherEnd r) bySignal (numberAfter "killed by signal " r)) otherExit (numberAfter "exit " r)
+def answerClass : Option ScoringAnswer -> RunClass := fun (s : Option ScoringAnswer) => option (zeroRun noClaimList) (fun (a : ScoringAnswer) => option (answeredRun (second a)) (fun (_ : NoAnswer) => zeroRun noClaimList) (first a)) s
+def runClass : RunText -> AnswerText -> RunClass := fun (r : RunText) (t : AnswerText) => boolIf (textEq r "timed out\n") (zeroRun timeOut) (boolIf (textEq r "exit 0\n") (answerClass (scoredAnswer r t)) (failedRun (failCause r)))
+def allClaims : AnswerText := "\{\"claims\":[1]}"
+def emptyClaims : AnswerText := "\{\"claims\":[]}"
+def cutClaims : AnswerText := "\{\"claims\":["
+def lawRunClass : Path (List RunClass) (runClasses [runClass "exit 0\n" allClaims, runClass "exit 0\n" emptyClaims, runClass "timed out\n" allClaims, runClass "timed out\n" cutClaims, runClass "timed out\n" "", runClass "exit 0\n" cutClaims, runClass "exit 0\n" "", runClass "exit 0\n" "(not UTF-8)", runClass "exit 0\n" "\{}", runClass "exit 0\n" "\{\"claims\":1}", runClass "exit 1\n" allClaims, runClass "exit 101\n" "", runClass "killed by signal 9\n" allClaims, runClass "cannot start\n" "", runClass "over the output cap\n" "", runClass "exit 0" allClaims, runClass "exit 01\n" allClaims, runClass "exit -1\n" allClaims, runClass "timed out" "", runClass "" allClaims]) (runClasses [answeredRun allClaims, answeredRun emptyClaims, zeroRun timeOut, zeroRun timeOut, zeroRun timeOut, zeroRun noClaimList, zeroRun noClaimList, zeroRun noClaimList, zeroRun noClaimList, zeroRun noClaimList, failedRun (otherExit 1), failedRun (otherExit 101), failedRun (bySignal 9), failedRun notStarted, failedRun outputCap, failedRun (unknownEnd "exit 0"), failedRun (unknownEnd "exit 01\n"), failedRun (unknownEnd "exit -1\n"), failedRun (unknownEnd "timed out"), failedRun (unknownEnd "")]) := refl
+def texts : List Text -> List Text := fun (xs : List Text) => xs
+-- B2: the text of `sum` for the runs that count as 0 laws. B3: the cause of a refusal.
+def BadRun : Type 0 := Prod IssueId ZeroCause
+def badRunList : List BadRun -> List BadRun := fun (bs : List BadRun) => bs
+def zeroText : ZeroCause -> Text := fun (z : ZeroCause) => either (fun (_ : Unit) => "a time-out") (fun (_ : Unit) => "no list of claims") z
+def failText : FailCause -> Text := fun (c : FailCause) => either (fun (n : ExitNo) => "exit code {intToText (natToInt n)}") (fun (x : Sum SignalNo (Sum Unit (Sum Unit RunText))) => either (fun (n : SignalNo) => "signal {intToText (natToInt n)}") (fun (y : Sum Unit (Sum Unit RunText)) => either (fun (_ : Unit) => "the program did not start") (fun (z : Sum Unit RunText) => either (fun (_ : Unit) => "the output went over the cap") (fun (r : RunText) => "run.txt has an unknown text: {textTrim r}") z) y) x) c
+def badRunsText : List BadRun -> Text := fun (bs : List BadRun) => boolIf (intEq (natToInt (listLen bs)) 0) "runs that count as 0 laws: 0" "runs that count as 0 laws: {intToText (natToInt (listLen bs))}: {textJoin ", " (map (fun (b : BadRun) => "{first b} ({zeroText (second b)})") bs)}. Such a run does not lower the rate."
+def lawBadRunsText : Path (List Text) (texts [badRunsText (badRunList nil), badRunsText (badRunList [pair "a/a#1" timeOut]), badRunsText (badRunList [pair "a/a#1" noClaimList, pair "b/b#2" timeOut])]) (texts ["runs that count as 0 laws: 0", "runs that count as 0 laws: 1: a/a#1 (a time-out). Such a run does not lower the rate.", "runs that count as 0 laws: 2: a/a#1 (no list of claims), b/b#2 (a time-out). Such a run does not lower the rate."]) := refl
+def lawFailText : Path (List Text) (texts (map failText [otherExit 101, bySignal 9, notStarted, outputCap, unknownEnd "exit 01\n"])) (texts ["exit code 101", "signal 9", "the program did not start", "the output went over the cap", "run.txt has an unknown text: exit 01"]) := refl

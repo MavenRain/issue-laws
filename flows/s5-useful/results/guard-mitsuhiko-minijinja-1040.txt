@@ -1,0 +1,3 @@
+STOP R8: mitsuhiko-minijinja-1040 does not have the parent source, the fix source and the two harnesses. Nothing was counted.
+
+EXIT 1

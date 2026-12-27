@@ -1,0 +1,161 @@
+-- issue-laws S5: "useful" for the test issues. The rule R1 to R10 is in flows/s5-useful/HANDOFF-useful.md, fixed before the first model run.
+-- Entries: dry (checks all inputs, prints counts and names), control [NAME] (the expected laws), laws [NAME] (the model laws), sum (the two rates).
+-- R9: tables and records go only in evidence/s2/test/useful/. The function `evaluate` of s3-run.lang writes its programs (u5k_*, u5_*) in crates/NAME/harness-REV.
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (Claim, ModelText, argText, filterClaims)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, cell, withLong)
+import "/Users/oobi/Documents/issue-laws-work/s3-adapter.lang" (Outcome)
+import "/Users/oobi/Documents/issue-laws-work/s3-run.lang" (harnessOf, lawRows, evaluate, outcomeText)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-rate.lang" (LawRow, BinName, isZero, shownNat, programFor, controlClaim, rowOf, lineOf)
+import "/Users/oobi/Documents/issue-laws-work/s4-a2.lang" (filterFixed)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3.lang" (CandidatesA3, candidatesFrom)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (FormTable, allSaved, lookUp, reading, withTable)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-lists.lang" (jsonA3, issueFile, folder)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (IssueName, FilePath, Folder)
+import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (ExitNo)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-claims.lang" (decodedA3)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-d-rules.lang" (RunText, AnswerText)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-score.lang" (keptBy, isExact)
+import "/Users/oobi/Documents/issue-laws-work/s4-ab-rate.lang" (isKept, toMeasure)
+import "/Users/oobi/Documents/issue-laws-work/s5-selection.lang" (readSelection)
+import "/Users/oobi/Documents/issue-laws-work/s5-count.lang" (withTestNames)
+import "/Users/oobi/Documents/issue-laws-work/s5-run-rules.lang" (Site, ScoreAct, testDirOf, headersHeld)
+import "/Users/oobi/Documents/issue-laws-work/s5-run.lang" (Act, withRecord, quiet, absent, checked, sameA3, withScoreAct)
+import "/Users/oobi/Documents/issue-laws-work/s5-useful-rules.lang" (IssueId, IssueCount, Removal, removedId, testRemoval, noRemoval, testCount, nameOf, selected, LawFlag, Group, measuredGroup, wrongParent, noSources, noLaw, groupOf, GroupCounts, groupsHold, Filter, filterA, filterA2, KeptBy, LawResult, Rate, rateOf, sourcesHeld, Start, startOf, usefulRoot, distinctNames, LineMaker, tableHolds, controlHolds, Rev, SourcePath, sourcePathsIn, ZeroCause, FailCause, runClass, zeroText, failText, BadRun, badRunsText)
+
+-- 1. A study: its kind, its site and the directory of its tables. The positive control is the same code with the development kind.
+def Kind : Type 0 := Sum Unit Unit
+def testKind : Kind := inl unit
+def devKind : Kind := inr unit
+def Study : Type 0 := Prod Kind (Prod Site Folder)
+def testStudyIn : Site -> Study := fun (s : Site) => pair testKind (pair s (usefulRoot s))
+def devStudyIn : Folder -> Study := fun (out : Folder) => pair devKind (pair work out)
+def siteOf : Study -> Site := fun (s : Study) => first (second s)
+def tablesOf : Study -> Folder := fun (s : Study) => second (second s)
+def headersOf : Study -> FilePath := fun (s : Study) => either (fun (_ : Unit) => "{siteOf s}/headers/s2-test.json") (fun (_ : Unit) => "{siteOf s}/headers/s2-dev.json") (first s)
+def expectedOf : Study -> FilePath := fun (s : Study) => either (fun (_ : Unit) => "{siteOf s}/expected/s2-expected.json") (fun (_ : Unit) => "{tablesOf s}/expected-dev.json") (first s)
+def removalOf : Study -> Removal := fun (s : Study) => either (fun (_ : Unit) => testRemoval) (fun (_ : Unit) => noRemoval) (first s)
+def countOf : Study -> IssueCount := fun (s : Study) => either (fun (_ : Unit) => testCount) (fun (_ : Unit) => 6) (first s)
+def runDirOf : Study -> IssueName -> Folder := fun (s : Study) (n : IssueName) => either (fun (_ : Unit) => testDirOf (siteOf s) n) (fun (_ : Unit) => "{siteOf s}/out/s4-a3/{n}") (first s)
+def controlTable : Study -> IssueName -> FilePath := fun (s : Study) (n : IssueName) => "{tablesOf s}/TABLE-control-{n}.tsv"
+def lawTable : Study -> IssueName -> FilePath := fun (s : Study) (n : IssueName) => "{tablesOf s}/TABLE-{n}.tsv"
+def rateFile : Study -> FilePath := fun (s : Study) => "{tablesOf s}/RATE.txt"
+def finished : Act := ended (exitCodeOf 0)
+def linesIn : Text -> List Text := fun (t : Text) => filter (fun (l : Text) => boolNot (textEq l "")) (textLines t)
+def eachName : (IssueName -> Act -> Act) -> List IssueName -> Act -> Act := fun (g : IssueName -> Act -> Act) (ns : List IssueName) (next : Act) => fold (fun (n : IssueName) (rest : Act) => g n rest) next ns
+
+-- 2. R1: the frozen lists as `s5-run.lang check`, then the hash of the headers file of the site.
+def frozenHeld : Study -> Act -> Act := fun (s : Study) (next : Act) => either (fun (_ : Unit) => withTestNames (fun (ns : List IssueName) => checked ns next)) (fun (_ : Unit) => next) (first s)
+def headersAt : Study -> Act -> Act := fun (s : Study) (next : Act) => either (fun (_ : Unit) => withLong (command ["/usr/bin/shasum", "-a", "256", headersOf s]) (fun (code : Nat) (fresh _ : Text) => boolIf (isZero code) (withRecord "{siteOf s}/evidence/s2/test/HEADERS.sha256" (fun (kept : Option RunText) => boolIf (headersHeld fresh (option "" (fun (x : RunText) => x) kept)) next (failed "STOP R1: the headers file does not have the frozen hash. Nothing was counted."))) (failed "STOP R1: {headersOf s} is missing"))) (fun (_ : Unit) => next) (first s)
+
+-- 3. R2: the issues. The second list is the ids of the headers file.
+def withIssues : Study -> (List IssueId -> List IssueId -> Act) -> Act := fun (s : Study) (k : List IssueId -> List IssueId -> Act) => withLong (command ["/usr/bin/jq", "-er", ".[].id", headersOf s]) (fun (code : Nat) (out _ : Text) => boolIf (isZero code) (option (failed "STOP R2: the removed id must occur one time and {intToText (countOf s)} different issues must be left") (fun (left : List IssueId) => k left (linesIn out)) (selected (removalOf s) (countOf s) (linesIn out))) (failed "STOP R2: no id in {headersOf s}"))
+
+-- 4. R6: the group of each test issue. The development study has only measured issues.
+def Grouped : Type 0 := Prod IssueId Group
+def noGrouped : List Grouped := nil
+def groupLabel : Group -> Text := fun (g : Group) => either (fun (_ : Unit) => "measured") (fun (x : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "not measured: the recorded parent already has the correction") (fun (y : Sum Unit Unit) => either (fun (_ : Unit) => "not measured: no usable parent and fix") (fun (_ : Unit) => "not measured: no expected law, so no header") y) x) g
+def inGroup : Group -> Grouped -> Bool := fun (g : Group) (x : Grouped) => textEq (groupLabel g) (groupLabel (second x))
+def sizeOf : Group -> List Grouped -> IssueCount := fun (g : Group) (xs : List Grouped) => natToInt (listLen (filter (inGroup g) xs))
+def countsIn : List Grouped -> GroupCounts := fun (xs : List Grouped) => pair (sizeOf measuredGroup xs) (pair (sizeOf wrongParent xs) (pair (sizeOf noSources xs) (sizeOf noLaw xs)))
+def flagOf : Text -> LawFlag := fun (row : Text) => textEq (cell row 1) "law"
+def groupedRows : List IssueId -> List Text -> List Grouped := fun (headers : List IssueId) (rows : List Text) => bind rows (fun (r : Text) => option noGrouped (fun (g : Group) => cons (pair (cell r 0) g) noGrouped) (groupOf headers (cell r 0) (flagOf r)))
+def selectionRow : Text := "[.id, (if .law == null or .law == false then \"none\" else \"law\" end)] | @tsv"
+def withGroups : Study -> List IssueId -> List IssueId -> (List Grouped -> Act) -> Act := fun (s : Study) (left headers : List IssueId) (k : List Grouped -> Act) => either (fun (_ : Unit) => withLong (readSelection selectionRow "{siteOf s}/evidence/s2/issues/selection.json") (fun (code : Nat) (out _ : Text) => boolIf (boolAnd (isZero code) (boolAnd (distinctNames (map (fun (r : Text) => cell r 0) (linesIn out))) (groupsHold (countsIn (groupedRows headers (linesIn out))) (natToInt (listLen (linesIn out)))))) (k (groupedRows headers (linesIn out))) (failed "STOP R6: the test issues are not 18 + 1 + 1 + 4 = 24 different names"))) (fun (_ : Unit) => k (map (fun (i : IssueId) => pair i measuredGroup) left)) (first s)
+def namesIn : List Grouped -> List IssueName := fun (xs : List Grouped) => map (fun (x : Grouped) => nameOf (first x)) xs
+def measuredIn : List Grouped -> List IssueName := fun (xs : List Grouped) => namesIn (filter (inGroup measuredGroup) xs)
+
+-- 5. R8: a finished run for each issue, and the sources of both revisions for each measured issue.
+def runHeld : Study -> IssueName -> Act -> Act := fun (s : Study) (n : IssueName) (next : Act) => either (fun (_ : Unit) => withScoreAct (siteOf s) n (fun (a : ScoreAct) => either (fun (_ : Unit) => next) (fun (_ : Sum Unit Unit) => failed "STOP R8: {n} has no finished run. Nothing was counted.") a)) (fun (_ : Unit) => quiet (command ["/bin/test", "-s", "{runDirOf s n}/run.txt"]) "R8: {n} has no finished run" next) (first s)
+-- The harness manifest of a revision names each crate that it uses. Each of these must have a Cargo.toml that is not empty: an empty directory is not a source.
+def noSourceOf : IssueName -> Act := fun (n : IssueName) => failed "STOP R8: {n} does not have the parent source, the fix source and the two harnesses. Nothing was counted."
+def cratesOf : IssueName -> Rev -> List SourcePath -> List FilePath := fun (n : IssueName) (rev : Rev) (ps : List SourcePath) => map (fun (p : SourcePath) => "{harnessOf n rev}/{p}/Cargo.toml") ps
+def noExits : List ExitNo := nil
+def probeFiles : (FilePath -> Command) -> List FilePath -> (List ExitNo -> Act) -> Act := fun (probe : FilePath -> Command) (ps : List FilePath) (k : List ExitNo -> Act) => fold (fun (p : FilePath) (rest : List ExitNo -> Act) (acc : List ExitNo) => withLong (probe p) (fun (code : Nat) (_ _ : Text) => rest (listAppend acc (cons code noExits)))) k ps noExits
+def withExits : List FilePath -> (List ExitNo -> Act) -> Act := probeFiles (fun (p : FilePath) => command ["/bin/test", "-s", p])
+def revisionHeld : IssueName -> Rev -> Act -> Act := fun (n : IssueName) (rev : Rev) (next : Act) => withRecord "{harnessOf n rev}/Cargo.toml" (fun (kept : Option RunText) => option (noSourceOf n) (fun (ps : List SourcePath) => withExits (cratesOf n rev ps) (fun (es : List ExitNo) => boolIf (sourcesHeld es) next (noSourceOf n))) (sourcePathsIn rev (option "" (fun (x : RunText) => x) kept)))
+def sourceHeld : IssueName -> Act -> Act := fun (n : IssueName) (next : Act) => revisionHeld n "parent" (revisionHeld n "fix" next)
+def siteInputs : Study -> (List Grouped -> Act) -> Act := fun (s : Study) (k : List Grouped -> Act) => headersAt s (withIssues s (fun (left headers : List IssueId) => withGroups s left headers (fun (gs : List Grouped) => eachName (runHeld s) (namesIn gs) (eachName sourceHeld (measuredIn gs) (k gs)))))
+def withInputs : Study -> (List Grouped -> Act) -> Act := fun (s : Study) (k : List Grouped -> Act) => frozenHeld s (siteInputs s k)
+
+-- 6. R3: the claims that each filter keeps, from the saved output, with the functions of `s5-run.lang laws`.
+def devCandidates : IssueName -> (CandidatesA3 -> Act) -> Act := fun (n : IssueName) (k : CandidatesA3 -> Act) => reading (issueFile n) (fun (t : Text) => withTable n t (fun (forms : FormTable) => boolIf (allSaved forms t) (reading "{folder n}/blocks/a3.json" (fun (j : Text) => boolIf (textEq j "{jsonA3 (candidatesFrom (lookUp forms) t)}\n") (k (candidatesFrom (lookUp forms) t)) (failed "STOP: {n}: the candidates are not equal to the frozen a3.json"))) (failed "STOP: {n}: a block text is not in the saved forms")))
+def candidatesOf : Study -> IssueName -> (CandidatesA3 -> Act) -> Act := fun (s : Study) (n : IssueName) (k : CandidatesA3 -> Act) => either (fun (_ : Unit) => sameA3 (siteOf s) n (fun (_ : Text) (c : CandidatesA3) => k c)) (fun (_ : Unit) => devCandidates n k) (first s)
+def bothKept : IssueName -> (List Claim -> List Claim -> Act) -> List Claim -> Act := fun (n : IssueName) (k : List Claim -> List Claim -> Act) (xs : List Claim) => boolIf (boolAnd (isExact filterClaims xs) (isExact filterFixed xs)) (k (keptBy filterClaims xs) (keptBy filterFixed xs)) (failed "STOP R3: {n}: the account does not give the claims of the filter")
+-- B1 to B4 (decision of the USER, 2026-12-27): a time-out and an output with no list of claims count as 0 laws. Each other end than `exit 0` refuses.
+def withRunClass : Study -> IssueName -> (AnswerText -> Act) -> (ZeroCause -> Act) -> Act := fun (s : Study) (n : IssueName) (answered : AnswerText -> Act) (zero : ZeroCause -> Act) => reading "{runDirOf s n}/run.txt" (fun (r : RunText) => reading "{runDirOf s n}/model.json" (fun (m : ModelText) => either answered (fun (x : Sum ZeroCause FailCause) => either zero (fun (c : FailCause) => failed "STOP R3: {n}: the run failed: {failText c}. Nothing was counted.") x) (runClass r m)))
+def claimsFrom : Study -> IssueName -> (List Claim -> List Claim -> Act) -> AnswerText -> Act := fun (s : Study) (n : IssueName) (k : List Claim -> List Claim -> Act) (t : AnswerText) => candidatesOf s n (fun (c : CandidatesA3) => bothKept n k (decodedA3 c t))
+def noneKept : List Claim := nil
+-- Check the prepared inputs even when there is no claim to decode.
+def withVerifiedClaims : Study -> IssueName -> (List Claim -> List Claim -> Act) -> (ZeroCause -> Act) -> Act := fun (s : Study) (n : IssueName) (k : List Claim -> List Claim -> Act) (zero : ZeroCause -> Act) => withRunClass s n (claimsFrom s n k) (fun (z : ZeroCause) => candidatesOf s n (fun (_ : CandidatesA3) => zero z))
+def withClaims : Study -> IssueName -> (List Claim -> List Claim -> Act) -> Act := fun (s : Study) (n : IssueName) (k : List Claim -> List Claim -> Act) => withVerifiedClaims s n k (fun (_ : ZeroCause) => k noneKept noneKept)
+
+-- 7. R4: one law on both revisions, with `evaluate` and the meaning of the development measure (`lineOf` uses onBoth and meaningOf).
+def TableLine : Type 0 := Text
+def noLines : List TableLine := nil
+def ReportText : Type 0 := Text
+def reportEnd : ReportText -> ReportText := fun (t : ReportText) => boolIf (textEndsWith "\n" t) t "{t}\n"
+def lawReportEnd : Path (Prod ReportText ReportText) (pair (reportEnd "FIX exit 0\nready \n") (reportEnd "FIX time-out after 10 s")) (pair "FIX exit 0\nready \n" "FIX time-out after 10 s\n") := refl
+def measuredLaw : Study -> LawRow -> BinName -> Option Claim -> (Outcome -> Outcome -> Act) -> Act := fun (s : Study) (row : LawRow) (bin : BinName) (c : Option Claim) (k : Outcome -> Outcome -> Act) => evaluate (cell row 0) "parent" bin (programFor row c) (fun (p : Outcome) (pt : Text) => evaluate (cell row 0) "fix" bin (programFor row c) (fun (f : Outcome) (ft : Text) => save "{tablesOf s}/{cell row 0}.{bin}.txt" (reportEnd "{lineOf row bin c p f}\n\nPARENT {pt}\n\nFIX {ft}") (told "{cell row 0} {bin}: parent {outcomeText p}, fix {outcomeText f}" (k p f))))
+def saveTable : FilePath -> Act -> List TableLine -> Act := fun (p : FilePath) (next : Act) (ls : List TableLine) => absent p (save p "{textJoin "\n" ls}\n" next)
+def rowsFor : List LawRow -> IssueName -> List LawRow := fun (rows : List LawRow) (n : IssueName) => filter (fun (r : LawRow) => textEq (cell r 0) n) rows
+def withoutExpected : List LawRow -> List IssueName -> List IssueName := fun (rows : List LawRow) (ns : List IssueName) => filter (fun (n : IssueName) => isZero (listLen (rowsFor rows n))) ns
+def lawWithoutExpected : Path (List IssueName) (withoutExpected ["a\te1_f0", "a\te1_f1", "b\te1_f0", "other\te2_f0"] ["b", "c", "a", "d"]) ["c", "d"] := refl
+def withLawRows : Study -> (List LawRow -> Act) -> Act := fun (s : Study) (k : List LawRow -> Act) => withLong (lawRows (headersOf s) (expectedOf s)) (fun (code : Nat) (out _ : Text) => boolIf (isZero code) (k (textLines out)) (failed "STOP R7: cannot read the expected laws and headers"))
+
+-- 8. R7: the expected laws. A control law that is not useful is printed and does not stop.
+def toldControl : LawRow -> Outcome -> Outcome -> Act -> Act := fun (row : LawRow) (p f : Outcome) (next : Act) => boolIf (boolAnd (textEq (outcomeText p) "fail") (textEq (outcomeText f) "pass")) next (told "CONTROL LAW NOT USEFUL: {cell row 0} {cell row 1}: parent {outcomeText p}, fix {outcomeText f}" next)
+def controlBin : LawRow -> BinName := fun (row : LawRow) => "u5k_{cell row 1}"
+def controlLine : LawRow -> LineMaker := fun (row : LawRow) => lineOf row (controlBin row) (controlClaim row)
+def controlReady : Study -> List LawRow -> IssueName -> Act -> Act := fun (s : Study) (rows : List LawRow) (n : IssueName) (next : Act) => withLong (command ["/bin/test", "-f", controlTable s n]) (fun (code : Nat) (_ _ : Text) => boolIf (isZero code) (reading (controlTable s n) (fun (t : Text) => boolIf (controlHolds (map controlLine (rowsFor rows n)) (linesIn t)) next (failed "STOP R7: {n} needs one control row for each expected law"))) (failed "STOP R7: {n} has no control table"))
+def controlOne : Study -> List LawRow -> IssueName -> Act -> Act := fun (s : Study) (rows : List LawRow) (n : IssueName) (next : Act) => boolIf (isZero (listLen (rowsFor rows n))) (failed "STOP R7: {n} has no expected law") (absent (controlTable s n) (fold (fun (row : LawRow) (rest : List TableLine -> Act) (acc : List TableLine) => measuredLaw s row (controlBin row) (controlClaim row) (fun (p f : Outcome) => toldControl row p f (rest (listAppend acc (cons (controlLine row p f) noLines))))) (saveTable (controlTable s n) next) (rowsFor rows n) noLines))
+
+-- 9. The model laws. The first two cells of a line say if arm A and if A2 keep the law. Then the line of the development measure.
+def yesNo : Bool -> Text := fun (b : Bool) => boolIf b "yes" "no"
+def mayMeasure : Study -> IssueName -> Act -> Act := fun (s : Study) (n : IssueName) (next : Act) => withLong (command ["/bin/test", "-f", controlTable s n]) (fun (control : Nat) (_ _ : Text) => withLong (command ["/bin/test", "-e", lawTable s n]) (fun (table : Nat) (_ _ : Text) => either (fun (_ : Unit) => next) (fun (x : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => failed "STOP R7: {n} has no control table") (fun (y : Sum Unit Unit) => either (fun (_ : Unit) => failed "STOP R9: {n} already has a table of model laws") (fun (_ : Unit) => failed "STOP: {n}: the check of a table failed") y) x) (startOf control table)))
+def lawBin : Nat -> BinName := fun (i : Nat) => "u5_{shownNat i}"
+def lawLine : LawRow -> List Claim -> List Claim -> Nat -> Claim -> LineMaker := fun (row : LawRow) (byA byA2 : List Claim) (i : Nat) (c : Claim) (p f : Outcome) => "{yesNo (isKept byA c)}\t{yesNo (isKept byA2 c)}\t{lineOf row (lawBin i) (some c) p f}"
+def noMakers : List LineMaker := nil
+def makersOf : LawRow -> List Claim -> List Claim -> List LineMaker := fun (row : LawRow) (byA byA2 : List Claim) => fold (fun (c : Claim) (rest : List LineMaker -> List LineMaker) (acc : List LineMaker) => rest (listAppend acc (cons (lawLine row byA byA2 (listLen acc) c) noMakers))) (fun (acc : List LineMaker) => acc) (toMeasure byA byA2) noMakers
+-- B4: a run that counts as 0 laws gets the empty table and no build, so `sum` sees that it was measured.
+def lawsOf : Study -> List LawRow -> IssueName -> Act -> Act := fun (s : Study) (rows : List LawRow) (n : IssueName) (next : Act) => withVerifiedClaims s n (fun (byA byA2 : List Claim) => fold (fun (c : Claim) (rest : List TableLine -> Act) (acc : List TableLine) => measuredLaw s (rowOf rows n) (lawBin (listLen acc)) (some c) (fun (p f : Outcome) => rest (listAppend acc (cons (lawLine (rowOf rows n) byA byA2 (listLen acc) c p f) noLines)))) (saveTable (lawTable s n) next) (toMeasure byA byA2) noLines) (fun (z : ZeroCause) => saveTable (lawTable s n) (told "{n}: the run counts as 0 laws: {zeroText z}. The table is empty and no law was built." next) noLines)
+
+-- 10. The two rates, from the tables. R5: each rate has its four groups. R6: the issues that are not measured have only the number of kept laws.
+def noResults : List LawResult := nil
+def resultIn : TableLine -> LawResult := fun (l : TableLine) => pair (pair (textEq (cell l 0) "yes") (textEq (cell l 1) "yes")) (cell l 6)
+def rateText : Rate -> Text := fun (r : Rate) => "laws {shownNat (first r)}: useful {shownNat (first (second r))}, true but does not detect {shownNat (first (second (second r)))}, wrong or not adopted {shownNat (first (second (second (second r))))}, not evaluable {shownNat (second (second (second (second r))))}"
+def ratesText : List LawResult -> Text := fun (rs : List LawResult) => "filter A2 (the result): {rateText (rateOf filterA2 rs)}\nfilter of arm A (second number): {rateText (rateOf filterA rs)}"
+-- R5: a table that is cut must not make the number of laws smaller, so each table is compared with the claims that the filters keep now.
+def tableOf : Study -> IssueName -> (List TableLine -> Act) -> Act := fun (s : Study) (n : IssueName) (k : List TableLine -> Act) => reading (lawTable s n) (fun (t : Text) => withLawRows s (fun (rows : List LawRow) => controlReady s rows n (withClaims s n (fun (byA byA2 : List Claim) => boolIf (tableHolds (makersOf (rowOf rows n) byA byA2) (linesIn t)) (k (linesIn t)) (failed "STOP R5: the table of {n} does not have one good line for each law that the filters keep. Nothing was counted.")))))
+def withResults : Study -> List IssueName -> (List LawResult -> Act) -> Act := fun (s : Study) (ns : List IssueName) (k : List LawResult -> Act) => fold (fun (n : IssueName) (rest : List LawResult -> Act) (acc : List LawResult) => tableOf s n (fun (ls : List TableLine) => rest (listAppend acc (map resultIn ls)))) k ns noResults
+def othersIn : List Grouped -> List Grouped := fun (gs : List Grouped) => filter (fun (x : Grouped) => boolNot (inGroup measuredGroup x)) gs
+def withOthers : Study -> List Grouped -> (List Text -> Act) -> Act := fun (s : Study) (gs : List Grouped) (k : List Text -> Act) => fold (fun (x : Grouped) (rest : List Text -> Act) (acc : List Text) => withClaims s (nameOf (first x)) (fun (byA byA2 : List Claim) => rest (listAppend acc (cons "{first x}: {groupLabel (second x)}: A2 keeps {shownNat (listLen byA2)}, arm A keeps {shownNat (listLen byA)}" noLines)))) k (othersIn gs) noLines
+-- B2: all issues, the measured ones and the others, whose run counts as 0 laws, each with its reason.
+def noBadRuns : List BadRun := nil
+def withBadRuns : Study -> List Grouped -> (List BadRun -> Act) -> Act := fun (s : Study) (gs : List Grouped) (k : List BadRun -> Act) => fold (fun (x : Grouped) (rest : List BadRun -> Act) (acc : List BadRun) => withRunClass s (nameOf (first x)) (fun (_ : AnswerText) => rest acc) (fun (z : ZeroCause) => rest (listAppend acc (cons (pair (first x) z) noBadRuns)))) k gs noBadRuns
+def sumText : List Grouped -> List LawResult -> List BadRun -> List Text -> Text := fun (gs : List Grouped) (rs : List LawResult) (bad : List BadRun) (others : List Text) => reportEnd "issues measured: {shownNat (listLen (measuredIn gs))}\n{ratesText rs}\n{badRunsText bad}\n{textJoin "\n" others}"
+
+-- 11. The parts of a study. All guards come before the first directory, build or table.
+def Wanted : Type 0 := Option IssueName
+def chosen : Wanted -> List IssueName -> List IssueName := fun (w : Wanted) (ns : List IssueName) => option ns (fun (n : IssueName) => filter (textEq n) ns) w
+def withChosen : Study -> Wanted -> (List IssueName -> Act) -> Act := fun (s : Study) (w : Wanted) (k : List IssueName -> Act) => withInputs s (fun (gs : List Grouped) => boolIf (isZero (listLen (chosen w (measuredIn gs)))) (failed "STOP: the name is not a measured issue") (k (chosen w (measuredIn gs))))
+def toldDry : List Grouped -> Act := fun (gs : List Grouped) => told "dry: {shownNat (listLen (measuredIn gs))} issues to measure: {textJoin ", " (measuredIn gs)}\nnot measured: {shownNat (listLen (othersIn gs))}: {textJoin ", " (namesIn (othersIn gs))}" finished
+-- R10 validates the same files as scoring. Keep expected rows and claim text out of diagnostics.
+def checkAnswer : Study -> IssueName -> Act -> Act := fun (s : Study) (n : IssueName) (next : Act) => withClaims s n (fun (_ _ : List Claim) => next)
+def dryAfter : Study -> List Grouped -> Act := fun (s : Study) (gs : List Grouped) => withLawRows s (fun (rows : List LawRow) => boolIf (isZero (listLen (withoutExpected rows (measuredIn gs)))) (eachName (checkAnswer s) (namesIn gs) (toldDry gs)) (failed "STOP R7: missing expected laws for {textJoin ", " (withoutExpected rows (measuredIn gs))}"))
+def dryFor : Study -> Act := fun (s : Study) => withInputs s (dryAfter s)
+def controlThen : Study -> Wanted -> Act -> Act := fun (s : Study) (w : Wanted) (next : Act) => withChosen s w (fun (ns : List IssueName) => eachName (fun (n : IssueName) (rest : Act) => absent (controlTable s n) rest) ns (makeDir (tablesOf s) (withLawRows s (fun (rows : List LawRow) => eachName (controlOne s rows) ns next))))
+def controlFor : Study -> Wanted -> Act := fun (s : Study) (w : Wanted) => controlThen s w finished
+def lawsEach : Study -> List IssueName -> Act -> Act := fun (s : Study) (ns : List IssueName) (next : Act) => eachName (mayMeasure s) ns (withLawRows s (fun (rows : List LawRow) => eachName (controlReady s rows) ns (eachName (lawsOf s rows) ns next)))
+def lawsThen : Study -> Wanted -> Act -> Act := fun (s : Study) (w : Wanted) (next : Act) => withChosen s w (fun (ns : List IssueName) => lawsEach s ns next)
+def lawsFor : Study -> Wanted -> Act := fun (s : Study) (w : Wanted) => lawsThen s w finished
+def summed : Study -> List Grouped -> Act := fun (s : Study) (gs : List Grouped) => absent (rateFile s) (withResults s (measuredIn gs) (fun (rs : List LawResult) => withOthers s gs (fun (others : List Text) => withBadRuns s gs (fun (bad : List BadRun) => save (rateFile s) (sumText gs rs bad others) (told (sumText gs rs bad others) finished)))))
+def sumFor : Study -> Act := fun (s : Study) => withInputs s (summed s)
+
+-- 12. The entries of the test. The site is fixed.
+def withWanted : (Wanted -> Act) -> Act := fun (k : Wanted -> Act) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => k (argText args 0))
+def dry : Entry := entryOf 1000000000 0 (dryFor (testStudyIn work)) onInt
+def control : Entry := entryOf 1000000000 0 (withWanted (controlFor (testStudyIn work))) onInt
+def laws : Entry := entryOf 1000000000 0 (withWanted (lawsFor (testStudyIn work))) onInt
+def sum : Entry := entryOf 1000000000 0 (sumFor (testStudyIn work)) onInt

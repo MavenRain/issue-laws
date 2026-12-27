@@ -1,0 +1,5 @@
+verify /Users/oobi/Documents/issue-laws-work/evidence/s2/test/FROZEN.sha256: exit 0: verify: 82 files have the frozen hashes
+verify /Users/oobi/Documents/issue-laws-work/evidence/s2/test/RUNNER.sha256: exit 0: verify: 89 files have the frozen hashes
+check: the frozen files, the runner, the model, the program and 24 texts are as frozen
+
+EXIT 0

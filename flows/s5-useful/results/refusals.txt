@@ -1,0 +1,28 @@
+pass: R8: a complete site stops only at the missing sources
+pass: R1: the headers file was changed
+pass: R1: no hash file
+pass: R1: no headers file
+pass: R2: the removed id is not there
+pass: R2: the removed id is there two times
+pass: R2: 17 issues are left
+pass: R2: 19 issues are left
+pass: R6: 23 rows
+pass: R6: 25 rows
+pass: R6: 24 rows, but 0 without sources and 5 with no law
+pass: R6: an issue of the headers file has no law in the selection
+pass: R8: a run directory is missing
+pass: R8: a run has no run.txt
+pass: R8: run.txt is empty
+pass: R8: the run of an issue that is not measured is missing
+pass: R7: no control table
+pass: R7: a law table but no control table
+pass: R9: a law table exists
+pass: R7: only the control table: the model laws may start
+pass: R7: the entry for the laws without a control table
+pass: R9: the entry for the control with a control table
+pass: R9: the entry for the sum with a rate file
+pass: the entry for the sum without the law tables
+pass: a name that is not measured
+tests: 25 pass, 0 fail
+
+EXIT 0

@@ -1,0 +1,1 @@
+ron-rs-ron-599	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"ron::from_str::<u32>","\"0xAu32\"","Ok(0xAu32)"

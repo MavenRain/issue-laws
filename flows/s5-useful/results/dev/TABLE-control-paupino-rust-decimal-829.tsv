@@ -1,0 +1,1 @@
+paupino-rust-decimal-829	u5k_e1_f0	fail	pass	useful	checks 1	line 0 returns:"Decimal::from_str(\"16777217.000000001\").unwrap().to_f32","","Some(16777218.0)"

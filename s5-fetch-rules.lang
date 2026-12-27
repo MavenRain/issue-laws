@@ -95,12 +95,20 @@ def ListingLine : Type 0 := Text
 def LinkSides : Type 0 := Prod EntryName LinkTarget
 def noSides : Option LinkSides := none
 def wordsOf : Text -> List Text := fun (t : Text) => filter isFull (textSplit " " t)
-def dropWords : List Text -> Int -> List Text := fun (xs : List Text) => fold (fun (x : Text) (rest : Int -> List Text) (n : Int) => boolIf (intLt 0 n) (rest (intSub n 1)) (cons x (rest 0))) (fun (_ : Int) => names []) xs
+def dropWords : List Text -> Int -> List Text := fun (xs : List Text) => fold (fun (x : Text) (rest : Int -> List Text) (n : Int) => listAppend (boolIf (intLt 0 n) (names []) (names [x])) (rest (intSub n 1))) (fun (_ : Int) => names []) xs
+def WordCount : Type 0 := Int
+def wordCounts : List WordCount -> List WordCount := fun (xs : List WordCount) => xs
+def wordLists : List (List Text) -> List (List Text) := fun (xs : List (List Text)) => xs
+-- Three words with n below 0, n = 0, n in the middle, n = length and n above the length. Then no words, with n below 0, n = 0 and n = 1.
+def lawDropWords : Path (Prod (List (List Text)) (List (List Text))) (pair (map (dropWords (names ["a", "b", "c"])) (wordCounts [intSub 0 1, 0, 1, 2, 3, 4])) (map (dropWords (names [])) (wordCounts [intSub 0 1, 0, 1]))) (pair (wordLists [names ["a", "b", "c"], names ["a", "b", "c"], names ["b", "c"], names ["c"], names [], names []]) (wordLists [names [], names [], names []])) := refl
 def nameInLine : Text -> EntryName := fun (t : Text) => textJoin " " (dropWords (wordsOf t) 8)
 def sidesOf : List Text -> Option LinkSides := fun (xs : List Text) => boolIf (intEq (natToInt (listLen xs)) 2) (some (pair (nameInLine (nth xs 0)) (nth xs 1))) noSides
 def bySides : (EntryName -> LinkTarget -> Verdict) -> Option LinkSides -> Verdict := fun (rule : EntryName -> LinkTarget -> Verdict) (s : Option LinkSides) => option (refused unclearLink) (fun (x : LinkSides) => rule (first x) (second x)) s
 def linkVerdict : ListingLine -> Verdict := fun (l : ListingLine) => boolIf (textEq (textSlice l 0 1) "l") (bySides symlinkVerdict (sidesOf (textSplit " -> " l))) (boolIf (boolOr (textEq (textSlice l 0 1) "h") (option false (fun (_ : Nat) => true) (textFind " link to " l))) (bySides (fun (_ : EntryName) (t : LinkTarget) => hardLinkVerdict t) (sidesOf (textSplit " link to " l))) accepted)
 def row : Text -> ListingLine := fun (t : Text) => "{textSlice t 0 1}rwxr-xr-x  0 501    20          0 Dec 25 15:00 {textSlice t 1 200}"
+-- A line of 40 words: 8 fields, then a name with 31 spaces. `boolIf` is strict, so a `dropWords` that calls `rest` in both values needs 2^40 calls here.
+def longName : EntryName := "t/a b c d e f g h i j k l m n o p q r s t u v w x y z 1 2 3 4 5 6.rs"
+def lawLongLine : Path (Prod WordCount EntryName) (pair (natToInt (listLen (wordsOf (row "-{longName}")))) (nameInLine (row "-{longName}"))) (pair 40 longName) := refl
 -- `-t/a -> ../../b` is a plain file with an arrow in its name, so it is not a link. A line with ` link to ` is read as a hard link for each type letter.
 def lawLinks : Path (List Verdict) (map linkVerdict (map row (names ["lt/sub/l -> ../Cargo.toml", "lt/l -> sub/x", "lt/l -> ../x", "lt/sub/l -> ../../x", "lt/sub/l -> /etc", "lt/l -> sub/../../x", "lt//l -> ../x", "lt/l -> a -> b", "ht/h link to t/Cargo.toml", "ht/h link to ../x", "ht/h link to /etc/x", "-t/a -> ../../b", "-t/h link to ../x", "-t/h link to t/a", "-t/a link to b link to c", "ht/h"]))) (verdicts [accepted, accepted, refused outsideLink, refused outsideLink, refused outsideLink, refused outsideLink, refused outsideLink, refused unclearLink, accepted, refused outsideLink, refused outsideLink, accepted, refused outsideLink, accepted, refused unclearLink, refused unclearLink]) := refl
 

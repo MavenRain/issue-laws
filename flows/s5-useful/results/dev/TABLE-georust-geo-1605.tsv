@@ -1,0 +1,1 @@
+no	yes	georust-geo-1605	u5_0	fail	pass	useful	checks 1	line 18 returns:"line_string.simplify_vw_idx","0.0","[0, 1, 2]"

@@ -1,0 +1,44 @@
+-- The last checks of the entry "useful". The results go to flows/s5-useful/results/.
+-- Entries: again DEV (keeps the first dev-same.txt, then compares the positive control in DEV again), hand ROOT (mutants of rateOf by hand; ROOT is a new directory), survivors PREFIX (the results PREFIX.mutate-*.txt of mutate-useful.lang).
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (FilePath, Folder)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang" (Root, lastOf, partsOf, names, isZero)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch.lang" (Output, small, outText, errText, codeText, isOk, Step, fine, tell, bad, after, must, mustOut, exists, withRoot)
+import "/Users/oobi/Documents/issue-laws-work/s5-fetch-test.lang" (inOrder, putText)
+import "/Users/oobi/Documents/issue-laws-work/flows/s5-check/tools/s7-mutate-copy.lang" (mutateLimit)
+
+def MutantName : Type 0 := Text
+def Fragment : Type 0 := Text
+def Body : Type 0 := Text
+def Mutant : Type 0 := Prod MutantName (Prod Fragment Fragment)
+def mutantOf : MutantName -> Fragment -> Fragment -> Mutant := fun (n : MutantName) (old new : Fragment) => pair n (pair old new)
+def mutants : List Mutant -> List Mutant := fun (xs : List Mutant) => xs
+def bodies : List (Option Body) -> List (Option Body) := fun (xs : List (Option Body)) => xs
+def piecesOf : Fragment -> Body -> Int := fun (part : Fragment) (b : Body) => natToInt (listLen (textSplit part b))
+def sample : Mutant := mutantOf "sample" "a" "b"
+def mutated : Mutant -> Body -> Option Body := fun (m : Mutant) (b : Body) => boolIf (intEq (piecesOf (first (second m)) b) 2) (some (textReplace (first (second m)) (second (second m)) b)) none
+def lawMutated : Path (List (Option Body)) (bodies [mutated sample "x a y", mutated sample "x y", mutated sample "a a"]) (bodies [some "x b y", none, none]) := refl
+
+def results : Folder := "{work}/flows/s5-useful/results"
+def rulesFile : FilePath := "{work}/s5-useful-rules.lang"
+def rateMutants : List Mutant := mutants [mutantOf "count-of-all" "=> pair (listLen (filter (isKeptBy f) rs))" "=> pair (listLen rs)", mutantOf "groups-of-all" "=> second r) (filter (isKeptBy f) rs)" "=> second r) rs", mutantOf "filters-changed" "(fun (_ : Unit) => first (first r)) (fun (_ : Unit) => second (first r))" "(fun (_ : Unit) => second (first r)) (fun (_ : Unit) => first (first r))"]
+def notStarted : Step -> Step := fun (next : Step) => exists "{work}/out/s5-test" (bad "STOP: out/s5-test exists, the model runs started") next
+def isKilled : Output -> Bool := fun (o : Output) => boolAnd (boolNot (isOk o)) (intLt 1 (piecesOf "PATH_END" "{outText o}{errText o}"))
+def shown : Output -> Text := fun (o : Output) => "exit {codeText o} {textSlice "{outText o}{errText o}" 0 420}"
+def checkedAs : Root -> MutantName -> Body -> (Output -> Step) -> Step := fun (r : Root) (n : MutantName) (b : Body) (k : Output -> Step) => putText "{r}/{n}.lang" b (after mutateLimit (command [langc, "check", "{r}/{n}.lang"]) (fun (o : Output) => putText "{results}/hand-{n}.txt" "{outText o}\n{errText o}\nEXIT {codeText o}\n" (k o)))
+def handOne : Root -> Body -> Mutant -> Step := fun (r : Root) (b : Body) (m : Mutant) => option (bad "FAIL {first m}: the fragment does not occur one time") (fun (t : Body) => checkedAs r (first m) t (fun (o : Output) => boolIf (isKilled o) (tell "killed {first m}: {shown o}" fine) (bad "NOT KILLED {first m}: {shown o}"))) (mutated m b)
+def handAll : Root -> Step := fun (r : Root) => must small (command ["/bin/mkdir", "-p", r]) (mustOut small (command ["/bin/cat", rulesFile]) (fun (b : Output) => checkedAs r "no-change" (outText b) (fun (o : Output) => boolIf (isOk o) (tell "no change: accepted" (inOrder (map (handOne r (outText b)) rateMutants))) (bad "FAIL: the file without a change is refused: {shown o}"))))
+def hand : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (r : Root) => notStarted (handAll r))) onInt
+
+def keptFirst : Step -> Step := fun (next : Step) => exists "{results}/dev-same-first.txt" next (must small (command ["/bin/cp", "{results}/dev-same.txt", "{results}/dev-same-first.txt"]) next)
+def compared : Root -> Step := fun (dev : Root) => mustOut mutateLimit (command [langc, "run", "{work}/flows/s5-useful/tools/record.lang", "same", dev]) (fun (_ : Output) => mustOut small (command ["/bin/cat", "{results}/dev-same.txt"]) (fun (o : Output) => tell (outText o) fine))
+def again : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (dev : Root) => notStarted (keptFirst (compared dev)))) onInt
+
+def reportNames : Root -> List FilePath -> List FilePath := fun (prefix : Root) (files : List FilePath) => filter (fun (p : FilePath) => boolAnd (textStartsWith "{lastOf (partsOf prefix)}.mutate-" p) (textEndsWith ".txt" p)) files
+def lawReportNames : Path (Prod (List FilePath) (List FilePath)) (pair (reportNames "/tmp/new/a[1]" ["a[1].mutate-flat-x.txt", "a1.mutate-flat-x.txt", "a[1].mutate-dot-y.txt", "a[1].mutate-dot-y.txt.bak", "a[1]-old.mutate-flat-x.txt"]) (reportNames "other" ["a.mutate-flat-x.txt"])) (pair (names ["a[1].mutate-flat-x.txt", "a[1].mutate-dot-y.txt"]) (names nil)) := refl
+def leftFilter : Text := "fromjson? // empty | [.file, (.claims | tostring), .status, (.counts | tostring), ([.mutants[]? | select(.verdict != \"killed\") | .edits] | tostring)] | @tsv"
+def toldLeft : FilePath -> Step := fun (p : FilePath) => must small (command ["/bin/cp", p, results]) (mustOut small (command ["/usr/bin/jq", "-R", "-r", leftFilter, p]) (fun (o : Output) => boolIf (textEq (outText o) "") (mustOut small (command ["/bin/cat", p]) (fun (raw : Output) => tell "{p}: no mutation summary: {textSlice (textTrim (outText raw)) 0 300}" fine)) (tell "{p}: {outText o}" fine)))
+def reportFiles : Root -> Folder -> List FilePath -> Step := fun (prefix : Root) (dir : Folder) (files : List FilePath) => boolIf (isZero (listLen files)) (bad "no reports for {prefix}.mutate-*.txt") (inOrder (map (fun (name : FilePath) => toldLeft "{dir}/{name}") files))
+def reportsIn : Root -> Folder -> Step := fun (prefix : Root) (dir : Folder) => mustOut small (command ["/Users/oobi/.cargo/bin/fd", "--type", "file", "--max-depth", "1", "--hidden", "--no-ignore", "--extension", "txt", "--format", "\{/}", "--", ".", dir]) (fun (o : Output) => reportFiles prefix dir (reportNames prefix (textSplit "\n" (outText o))))
+def survivors : Entry := entryOf 1000000000 0 (withRoot (fun (_ : List Bytes) (prefix : Root) => mustOut small (command ["/usr/bin/dirname", "--", prefix]) (fun (o : Output) => reportsIn prefix (textTrim (outText o))))) onInt

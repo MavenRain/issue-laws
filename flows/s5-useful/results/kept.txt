@@ -1,0 +1,10 @@
+ron-rs-ron-599: not measured: the recorded parent already has the correction: A2 keeps 1, arm A keeps 1
+georust-wkt-169: not measured: the recorded parent already has the correction: A2 keeps 3, arm A keeps 3
+georust-geo-1605: not measured: the recorded parent already has the correction: A2 keeps 1, arm A keeps 0
+image-rs-image-2693: not measured: the recorded parent already has the correction: A2 keeps 2, arm A keeps 1
+paupino-rust-decimal-829: not measured: the recorded parent already has the correction: A2 keeps 2, arm A keeps 2
+tafia-quick-xml-1074: not measured: the recorded parent already has the correction: A2 keeps 4, arm A keeps 4
+pass: R3: A2 keeps 13 laws and arm A keeps 11
+tests: 1 pass, 0 fail
+
+EXIT 0

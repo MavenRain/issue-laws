@@ -1,0 +1,8 @@
+Attack a new measuring script before it is used one time on results that nobody has seen. W = /Users/oobi/Documents/issue-laws-work. Files: W/s5-useful-rules.lang, W/s5-useful.lang, W/s5-useful-test.lang. The builder says: [[note]]
+Its record is W/flows/s5-useful/HANDOFF-useful.md. Do not trust it. The requirement is the part "THE RULE" (R1 to R10) of W/flows/s5-useful/useful-build.txt: read that part first.
+
+YOUR LENS: [[lens]]
+
+LIMITS. Read-only in W: write only in your scratch directory. If W/out/s5-test exists, the model runs have started: start nothing and return INCOMPLETE. For the test issues do not open or print a fix source or fix archive, W/expected/s2-expected.json, or an output of the model. The 6 development issues are open to you. No download, no change of a file in W, no commit. You are stopped after about 12 messages with tool calls or at about 120000 tokens of context: put calls together, read by windows, start with the most dangerous point. (7 findings max, 56 agents max)
+
+PASS = you went through the lens and found no fault. FAULTS = at least one fault that you showed with a run or with the exact text; give file, line, input, and the wrong result. INCOMPLETE = you did not get through the lens; name in `faults` what is left. Do not report style, and do not propose a different rule.

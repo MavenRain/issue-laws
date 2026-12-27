@@ -1,0 +1,40 @@
+FAIL: the control table of ron-rs-ron-599 is equal to the saved one
+ron-rs-ron-599	kab3_e1_f0	fail	pass	useful	checks 1	line 0 returns:"ron::from_str::<u32>","\"0xAu32\"","Ok(0xAu32)"
+-- saved:
+ron-rs-ron-599	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+pass: the outcome of each law of ron-rs-ron-599 is equal to the saved one
+FAIL: the control table of georust-wkt-169 is equal to the saved one
+georust-wkt-169	kab3_e1_f0	fail	pass	useful	checks 1	line 0 fails:"wkt::Wkt::<f64>::from_str","\"POINT(1 2),POINT(3 4)\""
+-- saved:
+georust-wkt-169	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+pass: the outcome of each law of georust-wkt-169 is equal to the saved one
+FAIL: the control table of georust-geo-1605 is equal to the saved one
+georust-geo-1605	kab3_e1_f0	fail	pass	useful	checks 1	line 0 returns:"line_string.simplify_vw_idx","0.0","vec![0, 1, 2]"
+-- saved:
+georust-geo-1605	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+pass: the outcome of each law of georust-geo-1605 is equal to the saved one
+FAIL: the control table of image-rs-image-2693 is equal to the saved one
+image-rs-image-2693	kab3_e1_f0	fail	pass	useful	checks 1	line 0 returns:"ImageFormat::from_mime_type","\"IMAGE/PNG\"","Some(ImageFormat::Png)"
+-- saved:
+image-rs-image-2693	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+pass: the outcome of each law of image-rs-image-2693 is equal to the saved one
+FAIL: the control table of paupino-rust-decimal-829 is equal to the saved one
+paupino-rust-decimal-829	kab3_e1_f0	fail	pass	useful	checks 1	line 0 returns:"Decimal::from_str(\"16777217.000000001\").unwrap().to_f32","","Some(16777218.0)"
+-- saved:
+paupino-rust-decimal-829	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+pass: the outcome of each law of paupino-rust-decimal-829 is equal to the saved one
+FAIL: the control table of tafia-quick-xml-1074 is equal to the saved one
+tafia-quick-xml-1074	kab3_e1_f0	fail	pass	useful	checks 1	line 0 never_panics:"trimmed"
+-- saved:
+tafia-quick-xml-1074	kab3_e1_f0	fail	pass	useful	checks 1	positive control
+
+pass: the outcome of each law of tafia-quick-xml-1074 is equal to the saved one
+pass: the two rates are 6 of 13 (A2) and 4 of 11 (arm A), with the same four groups
+tests: 7 pass, 6 fail
+
+EXIT 1

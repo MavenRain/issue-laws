@@ -1,0 +1,7 @@
+pass: R5: complete tables give the saved rates
+pass: R5: a table lost its last line
+pass: R5: a table is cut inside its last line
+pass: R5: a table is empty
+tests: 4 pass, 0 fail
+
+EXIT 0

@@ -1,0 +1,4 @@
+issues measured: 6
+filter A2 (the result): laws 13: useful 6, true but does not detect 1, wrong or not adopted 0, not evaluable 6
+filter of arm A (second number): laws 11: useful 4, true but does not detect 1, wrong or not adopted 0, not evaluable 6
+runs that count as 0 laws: 0

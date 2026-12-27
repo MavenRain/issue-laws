@@ -1,0 +1,31 @@
+-- Saves the text and the exit code of a check of the entry "useful" in flows/s5-useful/results/. Each run writes its files again.
+-- Entries: start OUT (puts expected-dev.json in OUT), refusing (the four real entries must refuse now), checks T (the tests and s5-run.lang check; T is a new directory).
+import "/Users/oobi/Documents/issue-laws-work/issue-laws.lang" (argText, has)
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc, withLong)
+import "/Users/oobi/Documents/issue-laws-work/s4-laws.lang" (told)
+import "/Users/oobi/Documents/issue-laws-work/s4-rate.lang" (shownNat)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (FilePath, Folder)
+import "/Users/oobi/Documents/issue-laws-work/s5-run.lang" (Act, quiet, absent)
+import "/Users/oobi/Documents/issue-laws-work/s4-run-guards.lang" (ExitNo)
+import "/Users/oobi/Documents/issue-laws-work/s5-run-rules.lang" (testRoot)
+
+def results : Folder := "{work}/flows/s5-useful/results"
+def CheckExpectation : Type 0 := Sum Unit Text
+def success : CheckExpectation := inl unit
+def refusal : Text -> CheckExpectation := fun (reason : Text) => inr reason
+def asExpected : CheckExpectation -> ExitNo -> Text -> Bool := fun (want : CheckExpectation) (code : ExitNo) (log : Text) => either (fun (_ : Unit) => intEq (natToInt code) 0) (fun (reason : Text) => boolAnd (intEq (natToInt code) 1) (has log reason)) want
+def missingRun : CheckExpectation := refusal "STOP R8:"
+def lawRecorded : Path (Prod (List Bool) (List Bool)) (pair [asExpected success 0 "", asExpected success 1 "STOP R8:", asExpected success 2 ""] [asExpected missingRun 1 "STOP R8: missing run", asExpected missingRun 0 "STOP R8:", asExpected missingRun 1 "cannot start", asExpected missingRun 2 "STOP R8:"]) (pair [true, false, false] [true, false, false, false]) := refl
+def recordedAs : CheckExpectation -> Text -> List Text -> Act -> Act := fun (want : CheckExpectation) (name : Text) (args : List Text) (next : Act) => withLong (listAppend (command [langc, "run"]) args) (fun (code : Nat) (out err : Text) => save "{results}/{name}.txt" "{out}{err}\nEXIT {shownNat code}\n" (told "== {name}: exit {shownNat code}\n{textSlice "{out}{err}" 0 500}" (boolIf (asExpected want code "{out}{err}") next (failed "STOP: unexpected result for {name}, see {results}/{name}.txt"))))
+def recorded : Text -> List Text -> Act -> Act := recordedAs success
+def useful : FilePath := "{work}/s5-useful.lang"
+def tests : FilePath := "{work}/s5-useful-test.lang"
+def withOne : (Folder -> Act) -> Act := fun (k : Folder -> Act) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: ENTRY DIRECTORY") k (argText args 0))
+def finished : Act := ended (exitCodeOf 0)
+def start : Entry := entryOf 1000000000 0 (withOne (fun (o : Folder) => makeDir o (quiet (command ["/bin/cp", "{work}/flows/s5-useful/expected-dev.json", "{o}/expected-dev.json"]) "no copy" finished))) onInt
+def same : Entry := entryOf 1000000000 0 (withOne (fun (o : Folder) => makeDir results (recorded "dev-same" (command [tests, "devSame", o]) (makeDir "{results}/dev" (quiet (command ["/bin/cp", "-R", "{o}/.", "{results}/dev"]) "no copy" finished))))) onInt
+-- A refusal probe must never start the real study after the first run.
+def mustRefuse : Text -> Act -> Act := fun (entry : Text) (next : Act) => absent (testRoot work) (recordedAs missingRun "real-{entry}" (command [useful, entry]) next)
+def refusing : Entry := entryOf 1000000000 0 (absent (testRoot work) (makeDir results (fold mustRefuse finished (command ["dry", "control", "laws", "sum"])))) onInt
+def checks : Entry := entryOf 1000000000 0 (withOne (fun (t : Folder) => makeDir results (recorded "missing" (command [tests, "missing", "{t}-src"]) (recorded "kept" (command [tests, "kept"]) (recorded "s5-run-check" (command ["{work}/s5-run.lang", "check"]) (recorded "refusals" (command [tests, "refusals", t]) finished)))))) onInt

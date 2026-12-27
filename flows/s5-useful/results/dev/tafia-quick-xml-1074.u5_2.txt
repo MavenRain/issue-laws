@@ -1,0 +1,6 @@
+tafia-quick-xml-1074	u5_2	not evaluable	not evaluable	not evaluable	checks 0	line 18 same_as:"Text::new","Text::from"
+
+PARENT exit 2
+
+
+FIX exit 2

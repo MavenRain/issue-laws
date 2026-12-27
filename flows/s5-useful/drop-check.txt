@@ -1,0 +1,16 @@
+Try to refute this claim: "`dropWords` in /Users/oobi/Documents/issue-laws-work/s5-fetch-rules.lang is repaired and gives the same results as before on each line that it could finish before."
+W = /Users/oobi/Documents/issue-laws-work. The builder says: [[note]]
+Its record is W/flows/s5-useful/HANDOFF-drop.md. Do not trust it: test it.
+
+THE REQUIREMENT. `dropWords xs n` gives the words of xs without the first n, in the same order. For n = 0 or less it gives all words. For n equal to the length or larger it gives no word. The work grows with the number of words, not as a power of two.
+
+Look at these points:
+1. Compare the text with `git -C W show HEAD:s5-fetch-rules.lang` (from an Errand script). Did a law disappear or become weaker? Did anything change that has no reason?
+2. Run your own cases in a scratch file of your own that imports W/s5-fetch-rules.lang: 40, 200 and 1000 words, the edges of n, and lines of `tar -tvz` with spaces in the path for a file, a symbolic link and a hard link. Compare old and new on short lines (copy the old definition under another name).
+3. `linkVerdict` guards the unpack step. Can a line now be accepted that was refused before, or the reverse?
+4. Are the test counts in the record true? Run W/s5-fetch-test.lang one time.
+5. Is the same doubling form left in s5-fetch-rules.lang, s5-fetch.lang, s5-cargo-fetch-rules.lang or s5-cargo-fetch.lang?
+
+LIMITS. Read-only in W: write only in your scratch directory. If W/out/s5-test exists, the model runs have started: start nothing and return INCOMPLETE. Do not open a `fix` directory, a fix archive, W/expected/ or an output of the model. No download. You are stopped after about 12 messages with tool calls: put calls together, and read by windows. (7 findings max, 56 agents max)
+
+PASS = you tried points 1 to 5 and found no fault. FAULTS = at least one fault that you showed with a run or with the exact text; give file, line, input, and wrong result. INCOMPLETE = you did not get through the points; name in `faults` the points that are left. Do not report style.

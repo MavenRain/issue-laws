@@ -1,0 +1,1 @@
+georust-wkt-169	u5k_e1_f0	fail	pass	useful	checks 1	line 0 fails:"wkt::Wkt::<f64>::from_str","\"POINT(1 2),POINT(3 4)\""

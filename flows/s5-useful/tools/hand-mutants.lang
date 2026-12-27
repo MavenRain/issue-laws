@@ -1,0 +1,17 @@
+-- Hand-written mutants of the functions of s5-useful-rules.lang section 9 for which repair-mutate says "no supported mutation in the selected scope".
+-- Argument: T, a new directory outside W. Each mutant is a copy of the file with one edit. `langc check` must refuse it and name the law. W is only read.
+import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (command, save, makeDir, onInt)
+import "/Users/oobi/Documents/issue-laws-work/s3-fetch.lang" (work, langc, withLong)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-blocks.lang" (reading)
+import "/Users/oobi/Documents/issue-laws-work/s4-a3-rules.lang" (FilePath, Folder)
+import "/Users/oobi/Documents/issue-laws-work/s5-run.lang" (Act, absent)
+import "/Users/oobi/Documents/issue-laws-work/s5-useful-test.lang" (Verdict, Step, hasPart, verdict, inOrder, withArg)
+
+def rules : FilePath := "{work}/s5-useful-rules.lang"
+def LawName : Type 0 := Text
+def MutantName : Type 0 := Text
+def Part : Type 0 := Text
+def edited : Part -> Part -> Text -> Text := fun (old new : Part) (source : Text) => textReplace old new source
+def mutant : Folder -> MutantName -> LawName -> Part -> Part -> Step := fun (t : Folder) (name : MutantName) (claim : LawName) (old new : Part) (k : List Verdict -> Act) (acc : List Verdict) => reading rules (fun (source : Text) => save "{t}/{name}.lang" (edited old new source) (withLong (command [langc, "check", "{t}/{name}.lang"]) (fun (code : Nat) (out err : Text) => verdict "{name} is refused by {claim}" (boolAnd (boolNot (textEq source (edited old new source))) (boolAnd (intEq (natToInt code) 1) (hasPart claim "{out}{err}"))) "exit {intToText (natToInt code)}" k acc)))
+def mutants : Folder -> List Step := fun (t : Folder) => ([mutant t "runClass-time-out-reason" "lawRunClass" "(zeroRun timeOut) (boolIf" "(zeroRun noClaimList) (boolIf", mutant t "runClass-failure-as-zero" "lawRunClass" "(answerClass (scoredAnswer r t)) (failedRun (failCause r))" "(answerClass (scoredAnswer r t)) (zeroRun noClaimList)", mutant t "answerClass-no-scoring" "lawRunClass" "option (zeroRun noClaimList) (fun (a : ScoringAnswer)" "option (zeroRun timeOut) (fun (a : ScoringAnswer)", mutant t "answerClass-no-answer" "lawRunClass" "(fun (_ : NoAnswer) => zeroRun noClaimList)" "(fun (_ : NoAnswer) => zeroRun timeOut)", mutant t "failCause-exit" "lawRunClass" "otherExit (numberAfter \"exit \" r)" "otherExit none", mutant t "failCause-signal" "lawRunClass" "bySignal (numberAfter \"killed by signal \" r)" "bySignal none", mutant t "otherEnd-start" "lawRunClass" "notStarted (boolIf (textEq r" "outputCap (boolIf (textEq r", mutant t "otherEnd-cap" "lawRunClass" "outputCap (unknownEnd r)" "notStarted (unknownEnd r)", mutant t "numberAfter-not-exact" "lawRunClass" "(some n) none)" "(some n) (some n))", mutant t "zeroText-reason" "lawBadRunsText" "=> \"a time-out\"" "=> \"no list of claims\"", mutant t "failText-start" "lawFailText" "=> \"the program did not start\"" "=> \"the output went over the cap\""])
+def main : Entry := entryOf 1000000000 0 (withArg "hand-mutants T" (fun (t : Folder) => absent t (makeDir t (inOrder (mutants t))))) onInt
