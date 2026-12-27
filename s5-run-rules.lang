@@ -15,7 +15,7 @@ def testDirOf : Site -> IssueName -> Folder := fun (s : Site) (n : IssueName) =>
 
 -- 2. The start of one issue: the exit codes of `/bin/test -e DIR` and `/bin/test -s DIR/run.txt`, then the load.
 -- A directory with no run.txt is an interrupted run or a run of another `runs` at this moment: stop. A load that cannot be read is not below the limit.
-def testLoadLimit : CentiLoad := 1000
+def testLoadLimit : CentiLoad := 6000
 def DirExit : Type 0 := ExitNo
 def RecordExit : Type 0 := ExitNo
 def StartAct : Type 0 := Sum Unit (Sum Unit (Sum Unit (Sum Unit Unit)))
@@ -28,7 +28,7 @@ def startActs : List StartAct -> List StartAct := fun (xs : List StartAct) => xs
 def uptimeWith : Text -> UptimeText := fun (l : Text) => "15:38  1 user, load averages: {l} 1.00 1.00\n"
 def usedAct : RecordExit -> StartAct := fun (runCode : RecordExit) => boolIf (acceptsExit success runCode) skipsRun (boolIf (acceptsExit missing runCode) stopsOpen stopsProbe)
 def startAct : DirExit -> RecordExit -> Option Load -> StartAct := fun (dirCode : DirExit) (runCode : RecordExit) (l : Option Load) => boolIf (acceptsExit success dirCode) (usedAct runCode) (boolIf (acceptsExit missing dirCode) (boolIf (isBelow testLoadLimit l) startsRun stopsBusy) stopsProbe)
-def lawStart : Path (List StartAct) (startActs [startAct 0 0 (loadOf (uptimeWith "9.99")), startAct 0 0 (loadOf (uptimeWith "41.64")), startAct 1 1 (loadOf (uptimeWith "9.99")), startAct 1 1 (loadOf (uptimeWith "10.00")), startAct 1 1 noLoad, startAct 2 1 (loadOf (uptimeWith "9.99")), startAct 0 1 (loadOf (uptimeWith "9.99")), startAct 0 1 (loadOf (uptimeWith "41.64")), startAct 0 2 (loadOf (uptimeWith "9.99")), startAct 0 0 noLoad, startAct 0 1 noLoad, startAct 0 2 noLoad, startAct 2 1 noLoad]) (startActs [skipsRun, skipsRun, startsRun, stopsBusy, stopsBusy, stopsProbe, stopsOpen, stopsOpen, stopsProbe, skipsRun, stopsOpen, stopsProbe, stopsProbe]) := refl
+def lawStart : Path (List StartAct) (startActs [startAct 0 0 (loadOf (uptimeWith "59.99")), startAct 0 0 (loadOf (uptimeWith "241.64")), startAct 1 1 (loadOf (uptimeWith "59.99")), startAct 1 1 (loadOf (uptimeWith "60.00")), startAct 1 1 noLoad, startAct 2 1 (loadOf (uptimeWith "59.99")), startAct 0 1 (loadOf (uptimeWith "59.99")), startAct 0 1 (loadOf (uptimeWith "241.64")), startAct 0 2 (loadOf (uptimeWith "59.99")), startAct 0 0 noLoad, startAct 0 1 noLoad, startAct 0 2 noLoad, startAct 2 1 noLoad]) (startActs [skipsRun, skipsRun, startsRun, stopsBusy, stopsBusy, stopsProbe, stopsOpen, stopsOpen, stopsProbe, skipsRun, stopsOpen, stopsProbe, stopsProbe]) := refl
 
 -- 3. After a run: only exit 0 goes on.
 def AfterAct : Type 0 := Sum Unit Unit

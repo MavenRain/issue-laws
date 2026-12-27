@@ -1,0 +1,72 @@
+-- issue-laws S5: start `s5-run.lang runs` again while it ends with exit 3 (the load is not below the limit). This file is not a part of the runner.
+-- Entries: wait (the real runs), trial (stand-in programs, never the model). Do not start two at the same time.
+def Act : Type 0 := Script ExitCode
+def ProgramExit : Type 0 := Nat
+def NextStep : Type 0 := Sum Unit ProgramExit
+def again : NextStep := inl unit
+def ends : ProgramExit -> NextStep := fun (code : ProgramExit) => inr code
+def nextSteps : List NextStep -> List NextStep := fun (xs : List NextStep) => xs
+
+-- 1. Only exit 3 waits. Each other exit ends the loop.
+def nextOf : ProgramExit -> NextStep := fun (code : ProgramExit) => boolIf (intEq (natToInt code) 3) again (ends code)
+def lawNext : Path (List NextStep) (nextSteps [nextOf 0, nextOf 1, nextOf 2, nextOf 3, nextOf 4, nextOf 125]) (nextSteps [ends 0, ends 1, ends 2, again, ends 4, ends 125]) := refl
+
+-- The schedule has one fewer pause than attempts. Only a successful pause may continue.
+def AttemptLimit : Type 0 := Nat
+def Step : Type 0 := Sum Unit Unit
+def runOnce : Step := inl unit
+def pauseOnce : Step := inr unit
+def Schedule : Type 0 := List Step
+def schedules : List Schedule -> List Schedule := fun (xs : List Schedule) => xs
+def plan : AttemptLimit -> Schedule := fun (n : AttemptLimit) => fold (fun (rest : Schedule) => cons runOnce (option nil (fun (_ : Step) => cons pauseOnce rest) (listGet rest 0))) nil n
+def lawPlan : Path (List Schedule) (schedules [plan 0, plan 1, plan 2, plan 3]) (schedules [nil, [runOnce], [runOnce, pauseOnce, runOnce], [runOnce, pauseOnce, runOnce, pauseOnce, runOnce]]) := refl
+
+def PauseExit : Type 0 := Nat
+def afterPause : PauseExit -> NextStep := fun (code : PauseExit) => boolIf (intEq (natToInt code) 0) again (ends 1)
+def lawPause : Path (List NextStep) (nextSteps [afterPause 0, afterPause 1, afterPause 3, afterPause 125]) (nextSteps [again, ends 1, ends 1, ends 1]) := refl
+
+def ExitMessage : Type 0 := Text
+def summary : ProgramExit -> ExitMessage := fun (code : ProgramExit) => "wait: the program ended with exit {intToText (natToInt code)}\n"
+def messages : List ExitMessage -> List ExitMessage := fun (xs : List ExitMessage) => xs
+def lawSummary : Path (List ExitMessage) (messages [summary 0, summary 1, summary 2, summary 3, summary 4, summary 125]) (messages ["wait: the program ended with exit 0\n", "wait: the program ended with exit 1\n", "wait: the program ended with exit 2\n", "wait: the program ended with exit 3\n", "wait: the program ended with exit 4\n", "wait: the program ended with exit 125\n"]) := refl
+
+def pauseFailure : PauseExit -> ExitMessage := fun (code : PauseExit) => "{summary 3}STOP: sleep failed with exit {intToText (natToInt code)}\n"
+def lawPauseFailure : Path ExitMessage (pauseFailure 2) "wait: the program ended with exit 3\nSTOP: sleep failed with exit 2\n" := refl
+
+-- 2. The loop. A child that is stopped from outside, or that cannot start, ends the loop with exit 1.
+def onInt : Interrupt -> Act := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def told : Bytes -> Act -> Act := fun (b : Bytes) (next : Act) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout b) (fun (r : Result StdioErr Unit) => resultCase StdioErr Unit Act (fun (_ : StdioErr) => scriptPure ExitCode (exitCodeOf 1)) (fun (_ : Unit) => next) r)
+-- The exit code of this script is 0, 3 or 1. The text gives the exact exit code of the program.
+def ended : ProgramExit -> Act := fun (code : ProgramExit) => scriptPure ExitCode (boolIf (intEq (natToInt code) 0) (exitCodeOf 0) (boolIf (intEq (natToInt code) 3) (exitCodeOf 3) (exitCodeOf 1)))
+def broken : Bytes -> Act := fun (b : Bytes) => told b (ended 1)
+def program : List Text -> List Text := fun (c : List Text) => c
+def child : List Text -> Duration -> (ProgramExit -> Bytes -> Act) -> Act := fun (c : List Text) (limit : Duration) (k : ProgramExit -> Bytes -> Act) => option (broken b"STOP: bad command\n") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => k code (bytesConcat out err)) (fun (_ : Nat) (_ _ : Bytes) => broken b"STOP: a child was ended by a signal\n") (fun (_ : FsErr) => broken b"STOP: a child did not start\n") (fun (_ _ : Bytes) => broken b"STOP: a child reached its time limit\n") (broken b"STOP: the output of a child is over the cap\n") r)) (cmdSpec (map textToBytes c) limit 400000 100000)
+-- A step runs only when its predecessor continued. Keep the visited steps in reverse order.
+def History : Type 0 := List Step
+def exhaustion : History -> ExitMessage := fun (seen : History) => option "wait: no attempts requested\n" (fun (_ : Step) => summary 3) (listGet seen 0)
+def lawExhaustion : Path (Prod ExitMessage ExitMessage) (pair (exhaustion nil) (exhaustion [runOnce])) (pair "wait: no attempts requested\n" (summary 3)) := refl
+def Child : Type 0 := (ProgramExit -> Bytes -> Act) -> Act
+def Run : Type 0 := History -> Child
+def Finish : Type 0 := History -> ProgramExit -> Act
+def Loop : Type 0 := History -> Act
+def completed : Finish -> Finish := fun (finish : Finish) (seen : History) (code : ProgramExit) => told (textToBytes (summary code)) (finish seen code)
+def runStep : Run -> Finish -> Loop -> Loop := fun (run : Run) (finish : Finish) (next : Loop) (seen : History) => run seen (fun (code : ProgramExit) (out : Bytes) => told out (either (fun (_ : Unit) => next (cons runOnce seen)) (completed finish (cons runOnce seen)) (nextOf code)))
+def pauseStep : Child -> Finish -> Loop -> Loop := fun (pause : Child) (finish : Finish) (next : Loop) (seen : History) => pause (fun (code : PauseExit) (out : Bytes) => either (fun (_ : Unit) => next (cons pauseOnce seen)) (fun (stop : ProgramExit) => told out (told (textToBytes (pauseFailure code)) (finish (cons pauseOnce seen) stop))) (afterPause code))
+def step : Run -> Child -> Finish -> Step -> Loop -> Loop := fun (run : Run) (pause : Child) (finish : Finish) (s : Step) => either (fun (_ : Unit) => runStep run finish) (fun (_ : Unit) => pauseStep pause finish) s
+def attempts : Run -> Child -> AttemptLimit -> Finish -> Act := fun (run : Run) (pause : Child) (n : AttemptLimit) (finish : Finish) => fold (step run pause finish) (fun (seen : History) => told (textToBytes (exhaustion seen)) (finish seen 3)) (plan n) nil
+def command : List Text -> Run := fun (c : List Text) (_ : History) => child c (durationOf 43000000000000)
+def sleepFor : Text -> Child := fun (pause : Text) => child (program ["/bin/sleep", pause]) (durationOf 600000000000)
+def report : Finish := fun (_ : History) (code : ProgramExit) => ended code
+def wait : Entry := entryOf 100000000 0 (attempts (command (program ["/Users/oobi/Documents/errand-lang/build/langc", "run", "/Users/oobi/Documents/issue-laws-work/s5-run.lang", "runs"])) (sleepFor "120") 120 report) onInt
+
+-- 3. trial uses stand-ins only. Check the exit and the actual order of calls.
+def mark : Step -> Text := fun (s : Step) => either (fun (_ : Unit) => "R") (fun (_ : Unit) => "P") s
+def traceOf : History -> Text := fun (seen : History) => fold (fun (s : Step) (rest : Text) => "{rest}{mark s}") "" seen
+def expect : Text -> ProgramExit -> Act -> Finish := fun (trace : Text) (want : ProgramExit) (next : Act) (seen : History) (code : ProgramExit) => scriptBind ExitCode ExitCode (report seen code) (fun (result : ExitCode) => boolIf (boolAnd (textEq (traceOf seen) trace) (intEq (natToInt (exitCodeNat result)) (natToInt want))) (told (textToBytes "ok {trace} exit {intToText (natToInt (exitCodeNat result))}\n") next) (broken (textToBytes "FAIL: expected {trace} exit {intToText (natToInt want)}, got {traceOf seen} exit {intToText (natToInt (exitCodeNat result))}\n")))
+def busy : Run := fun (_ : History) (k : ProgramExit -> Bytes -> Act) => k 3 b""
+def succeeds : Run := command (program ["/bin/echo", "one line only"])
+def fails : Run := command (program ["/usr/bin/false"])
+def recovers : Run := fun (seen : History) => option (busy seen) (fun (_ : Step) => succeeds seen) (listGet seen 0)
+def trialLimits : Act := attempts busy (fails nil) 1 (expect "R" 3 (attempts busy (fails nil) 0 (expect "" 3 (told b"trial: 7 of 7 cases\n" (ended 0)))))
+def trialRetries : Act := attempts busy (sleepFor "0") 3 (expect "RPRPR" 3 (attempts recovers (sleepFor "0") 3 (expect "RPR" 0 (attempts busy (fails nil) 3 (expect "RP" 1 trialLimits)))))
+def trial : Entry := entryOf 100000000 0 (attempts succeeds (sleepFor "0") 3 (expect "R" 0 (attempts fails (sleepFor "0") 3 (expect "R" 1 trialRetries)))) onInt

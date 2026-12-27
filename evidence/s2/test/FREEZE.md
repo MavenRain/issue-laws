@@ -3,7 +3,7 @@
 Date: 2026-12-25, before any model run on a test issue.
 
 - Hashes: `FROZEN.sha256`, 82 files. SHA256 of that file: e26a652c5a4a18fc9f2a97c66cfc0503fa0d07bc02b1386f5b64db399cd2fec5
-- Hashes of the runner: `RUNNER.sha256`, 89 files. SHA256 of that file: de0b2e22ddd525058d0711d36f52e7724835a6db2582b9a3f6ceb2f8282ca1e2
+- Hashes of the runner: `RUNNER.sha256`, 89 files. SHA256 of that file: 71a6babeb4a77e0250e0bf3539c594bbbad03505474f4a56612fc62566ef5c8e (written again on 2026-12-27, before the first run, for the new load limit)
 - Check before each session with test runs: `s5-run.lang check`. It verifies the two lists and must give exit 0. The entries `runs` and `laws` start with the same check.
 
 ## Decisions of the USER, 2026-12-25
@@ -11,9 +11,20 @@ Date: 2026-12-25, before any model run on a test issue.
 - Arm A3 with the filter A2 is frozen for the test.
 - The filter of arm A is reported as a second number. It uses the same saved output, with no extra model run.
 - All 24 test issues run one time each: 20 with a law and 4 with no law (role "test" in `evidence/s2/issues/selection.json`).
-- The load is below 10.00 at the start of each run. Builds of other sessions are permitted.
+- The load is below 60.00 at the start of each run (it was 10.00 until 2026-12-27, see "The load limit"). Builds of other sessions are permitted.
 - Freeze import headers before the first run for the 19 test issues with a law and a usable parent. The exception for `mitsuhiko/minijinja#992` below applies to headers and the usefulness measure only. All 24 issues count for precision and recall.
 - There is no control run for arm D.
+
+## The load limit
+
+Decision of the USER on 2026-12-27, before the first run on a test issue: the limit is 60.00 and not 10.00. No output of a test issue existed.
+
+- Reason: the load of this machine was above 10.00 for most of the time, so the runs did not start.
+- What the limit protects: a run that reaches its time limit counts as 0 laws. Three runs of arm A reached the old limit of 240 s. The load was 229 a short time after them. The limit for each test issue is 900 s.
+- Measured on the development issues: 13 to 39 s for each run of A3 and B at a load of 2 to 9, and 46 to 71 s for each run of D with a load of 16 to 33 at its end. No run was measured between 57 and 229.
+- Preflight on 2026-12-27 with the test command, `startedRun` of the runner and the background tool that starts the test runs: ron-rs-ron-599 (load 12.85 at the start, 56.20 at the end, 57 s) and paupino-rust-decimal-829 (56.20 at the start, 43.46 at the end, 71 s). Both outputs are equal to the saved A3 output byte by byte. So on these 2 issues the load changed the time and not the answer.
+- Changed: `testLoadLimit` and `lawStart` in `s5-run-rules.lang`, one message and the load values of `trial` in `s5-run.lang`, and `RUNNER.sha256`. The prompts, the schemas, the model, the command, the filters and `FROZEN.sha256` are the same.
+- For the report: the run times of the test issues are not comparable with the run times of A3 and B.
 
 ## The command
 
@@ -49,7 +60,7 @@ What the program does, from the machine code of `libllama-common.1.dylib` (`objd
 
 Decision: the test command has `--no-escape`, because the model must see the issue text without a change.
 No development text has a backslash, so A3 did not run with a changed issue text.
-`--no-escape` was not tried in a model run.
+`--no-escape` was tried in a model run for the first time on 2026-12-27, on 2 development issues (see "The load limit"). Their texts have no backslash, so the effect on a text with a backslash was not tested.
 
 ## The files today are the A3 files
 
