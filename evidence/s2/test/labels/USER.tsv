@@ -1,0 +1,11 @@
+id	issue	label
+L01	Hexagon-croner-rust-72	implied
+L02	BurntSushi-jiff-797	not_implied
+L03	mitsuhiko-minijinja-1040	implied
+L04	servo-html5ever-763	implied
+L05	petgraph-petgraph-974	implied
+L06	kivikakk-comrak-972	not_implied
+L07	uuid-rs-uuid-881	not_implied
+L20	sharksforarms-deku-603	not_implied
+L23	BurntSushi-jiff-526	implied
+L26	mitsuhiko-minijinja-992	not_implied

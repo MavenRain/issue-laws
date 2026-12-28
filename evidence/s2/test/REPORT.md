@@ -30,6 +30,23 @@ On the 6 development issues the matching rule gave 6 of 13 (precision) and 6 of 
 - L20 and L34 from deku-603 compare a call with its own `unwrap()`. Reclassifying those two as well gives 8 of 34 (12.4 to 40.0) and 6 of 28 (10.2 to 39.5). Both sensitivity checks leave the saved labels intact.
 - Blind labels and the matching rule differ on four laws. For L03 the agents read `1` as printed output, while the strict match distinguishes the integer from the Rust string `"1"`. L20 and L34 lack the expected value. L26 matches by point 2 of the rule because `None` counts as failure, but the agents read the issue as requiring an Err.
 
+## Check by the USER
+
+On 2026-12-27 the USER judged the 10 laws of [the sample](USER-SAMPLE.md) before the final labels were shown. The answers are in [labels/USER.tsv](labels/USER.tsv).
+
+**7 of the 10 blind answers are the same as in `labels/FINAL.tsv`**: L01, L02, L03, L05, L06, L23 and L26. The three differences:
+
+| Id | Issue | USER, blind | Final label | Reason that the USER gave after the comparison |
+|---|---|---|---|---|
+| L04 | html5ever-763 | implied | not_implied | A slip. The corrected answer is not_implied. |
+| L07 | uuid-881 | not_implied | implied | A slip. The corrected answer is implied. |
+| L20 | deku-603 | not_implied | implied | The law compares the call with itself. It does not say what the issue expects, that the decoded value is equal to `reference`. |
+
+- With the two corrections, 9 of 10 are the same. The USER made them after seeing the final label and its reason, so they are not independent. The blind result is 7 of 10.
+- L20 is the one difference that stays. L34 has the same form, but the USER did not judge it. If both change to not_implied, the precision is 13 of 34 (23.9 to 55.0) with filter A2 and 11 of 28 (23.6 to 57.6) with the filter of arm A.
+- `labels/FINAL.tsv` and the numbers in "Result" are not changed.
+- Limits: the USER answered in a question dialog of the session. Claude selected the lines of each issue for it, and had read this report before. The dialog repeated the rule about omitted unwraps for L07 and L20. The USER gave no deciding lines. Four of the 10 laws were selected and not drawn at random, so 7 of 10 is not an estimate for all 34 labels.
+
 ## Recall
 
 | Issue | Expected | Found, A2 | Found, arm A | Laws, A2 | Laws, arm A |
@@ -102,7 +119,7 @@ No crate was missing for the offline build. The rule and the tests of "useful" w
 ## Deviations and limits
 
 - Blinding. The memory index of the USER is loaded into each agent, and one line of it had "34 laws A2, 28 arm A". So the labelers could see the two totals, but not which filter kept a law. `LABEL-RULES.md` says that they do not see such a count. The transcripts show no file outside the packet, no search and no command.
-- The same model family (Claude) wrote the extractor, the expected laws and the labels. The independent [10-law sample](USER-SAMPLE.md) is ready for human review. No human judgments are included here.
+- The same model family (Claude) wrote the extractor, the expected laws and the labels. The only human judgments are those of the USER on the [10-law sample](USER-SAMPLE.md), see "Check by the USER". The other 24 labels have no human check.
 - The author of the extractor saw quotes from bytesize-212 before the design.
 - The model can give only one of the first 40 lines with text as the line of a law. palette-482 (8 lines), uuid-881 (9) and image-2918 (10) have lines after that limit. image-2918 also has a candidate list with exactly 40 entries, and it gave no law.
 - "Useful" is not measured for minijinja-992 (the selection has the commits of a different repository) and statrs-463 (the recorded parent is already the correction). Both count for precision and recall.

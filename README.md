@@ -18,7 +18,7 @@ A3 ran once on each of 24 issues held out from development. A2 was the primary f
 | Useful laws across 18 issues | 7 of 29 (12.2 to 42.1%) | 6 of 24 (12.0 to 44.9%) |
 | Correct abstentions on issues without a checkable law | 3 of 4 | 3 of 4 |
 
-A2 kept all 28 laws from the original filter and added six. One additional law detected a fix. The usefulness denominators include 19 unevaluable laws for A2 and 15 for the original filter. Two agents of the same model provided the labels. The [report](evidence/s2/test/REPORT.md) explains the limits of blinding, how the laws cluster by issue, and how alternative readings affect precision.
+A2 kept all 28 laws from the original filter and added six. One additional law detected a fix. The usefulness denominators include 19 unevaluable laws for A2 and 15 for the original filter. Two agents of the same model provided the labels. A blind human check of 10 labels agreed on 7. The [report](evidence/s2/test/REPORT.md) explains the limits of blinding, how the laws cluster by issue, and how alternative readings affect precision.
 
 ## Arm E diagnostics
 
