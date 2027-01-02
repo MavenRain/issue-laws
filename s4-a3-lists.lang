@@ -1,0 +1,73 @@
+-- issue-laws S4, extractor A3: the candidate lists of the 6 development issues, old extractor against A3. No model run.
+-- Five child processes per issue. Comparison uses the four capped and uncapped sets.
+-- A child reads its issue text from a file at run time: the checker evaluates a closed constant, and that gives OOM.
+import "issue-laws.lang" (IssueText, CallSite, Candidates, texts, callText, quoted, member, sanitize, dedup, dedupSites, linesOf, callsOf, valuesOf, functionsOf, candidatesOf, candCalls, candValues, candFns, candLines, clearOutputs)
+import "s2-select.lang" (Command, command, save, makeDir, say, ended, failed, onInt, utf8)
+import "s3-fetch.lang" (work, withLong, langc, requiredText)
+import "s4-a3.lang" (CandidatesA3, Lists, noForms, candidatesFrom, lCalls, lValues, lFns, flat, foundIn, startsDot, noEnding, keptSites, droppedCalls, keptValues, isFunctionName)
+import "s4-a3-forms.lang" (formsOf)
+import "s4-a3-join.lang" (candidatesA3)
+
+def IssueId : Type 0 := Text
+def SetName : Type 0 := Text
+def JsonText : Type 0 := Text
+def StatusText : Type 0 := Text
+def acceptedStatus : StatusText -> Bool := textStartsWith "exit 0\n"
+def lawAcceptedStatus : Path (List Bool) (map acceptedStatus (texts ["exit 0\nreal 2.0", "exit 0\n", "exit 0", "exit 10\n", "exit 01\n", "exit 1\nexit 0\n", ""])) [true, true, false, false, false, false, false] := refl
+def development : List IssueId := texts ["ron-rs-ron-599", "paupino-rust-decimal-829", "tafia-quick-xml-1074", "georust-geo-1605", "image-rs-image-2693", "georust-wkt-169"]
+-- `a3Plain` is A3 without the additional forms of unit 2. It shows if a size limit is in unit 1 or in unit 2.
+def setNames : List SetName := texts ["old", "a3", "oldAll", "a3All", "a3Plain"]
+
+-- The same lists without the cap of 40. `compare` tests that the first 40 items are the capped list.
+def fullWith : IssueText -> Lists -> List CallSite -> CandidatesA3 := fun (s : IssueText) (l : Lists) (all : List CallSite) => pair (filter noEnding (keptSites all)) (pair (keptSites all) (pair (keptValues (droppedCalls all) (lValues l)) (pair (dedup (filter isFunctionName (lFns l))) (linesOf s))))
+def fullLists : IssueText -> Lists -> CandidatesA3 := fun (s : IssueText) (l : Lists) => fullWith s l (dedupSites (filter (fun (c : CallSite) => boolNot (startsDot (first c))) (lCalls l)))
+def fullClean : IssueText -> CandidatesA3 := fun (s : IssueText) => fullLists s (flat (foundIn formsOf s))
+def fullA3 : IssueText -> CandidatesA3 := fun (s : IssueText) => fullClean (sanitize s)
+def fullOldClean : IssueText -> Candidates := fun (s : IssueText) => pair (callsOf s) (pair (valuesOf s) (pair (functionsOf s) (linesOf s)))
+def fullOld : IssueText -> Candidates := fun (s : IssueText) => fullOldClean (sanitize s)
+
+-- The old extractor has one call list for all kinds, so its `fails` list is its call list.
+def jsonList : List Text -> JsonText := fun (xs : List Text) => "[{textJoin ",\n" (map quoted xs)}]"
+def jsonLists : List CallSite -> Candidates -> JsonText := fun (f : List CallSite) (c : Candidates) => "\{\"fails\": {jsonList (map callText f)},\n\"calls\": {jsonList (map callText (candCalls c))},\n\"values\": {jsonList (candValues c)},\n\"functions\": {jsonList (candFns c)},\n\"lines\": {intToText (natToInt (listLen (candLines c)))}}"
+def jsonOld : Candidates -> JsonText := fun (c : Candidates) => jsonLists (candCalls c) c
+def jsonA3 : CandidatesA3 -> JsonText := fun (c : CandidatesA3) => jsonLists (first c) (second c)
+
+-- One child: the first argument is the issue. Only a development issue is read.
+def told : Text -> Script ExitCode -> Script ExitCode := fun (t : Text) (next : Script ExitCode) => scriptBind Unit ExitCode (say t) (fun (_ : Unit) => next)
+def issueFile : IssueId -> Text := fun (n : IssueId) => "{work}/evidence/s2/issues/{n}.txt"
+def onIssue : (IssueText -> JsonText) -> IssueId -> Script ExitCode := fun (f : IssueText -> JsonText) (n : IssueId) => boolIf (member development n) (requiredText (command ["/bin/cat", issueFile n]) (fun (out : IssueText) => told (f out) (ended (exitCodeOf 0)))) (failed "not a development issue: {n}")
+def oneSet : (IssueText -> JsonText) -> Script ExitCode := fun (f : IssueText -> JsonText) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: SET ISSUE") (fun (b : Bytes) => onIssue f (utf8 b)) (listGet args 0))
+def old : Entry := entryOf 64000000 0 (oneSet (fun (t : IssueText) => jsonOld (candidatesOf t))) onInt
+def a3 : Entry := entryOf 64000000 0 (oneSet (fun (t : IssueText) => jsonA3 (candidatesA3 t))) onInt
+def oldAll : Entry := entryOf 64000000 0 (oneSet (fun (t : IssueText) => jsonOld (fullOld t))) onInt
+def a3All : Entry := entryOf 64000000 0 (oneSet (fun (t : IssueText) => jsonA3 (fullA3 t))) onInt
+def a3Plain : Entry := entryOf 64000000 0 (oneSet (fun (t : IssueText) => jsonA3 (candidatesFrom noForms t))) onInt
+
+-- The parent. A set that fails keeps its status file and has no JSON file from this run.
+def here : Text := "{work}/s4-a3-lists.lang"
+def folder : IssueId -> Text := fun (n : IssueId) => "{work}/evidence/s2/arm-a3/lists/{n}"
+def saved : IssueId -> SetName -> Nat -> Text -> Text -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (s : SetName) (code : Nat) (out err : Text) (next : Script ExitCode) => told "{n} {s} exit {intToText (natToInt code)} {textReplace "\n" " " (textSlice err 0 300)}" (save "{folder n}/{s}.status.txt" "exit {intToText (natToInt code)}\n{textSlice err 0 600}" (boolIf (intEq (natToInt code) 0) (save "{folder n}/{s}.json" out next) next))
+def child : IssueId -> SetName -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (s : SetName) (next : Script ExitCode) =>
+  withLong (command ["/usr/bin/time", "-p", langc, "run", here, s, n]) (fun (code : Nat) (out err : Text) => saved n s code out err next)
+def clearSet : IssueId -> SetName -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (s : SetName) =>
+  clearOutputs (folder n) ["{s}.status.txt", "{s}.json"]
+def children : IssueId -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (next : Script ExitCode) =>
+  makeDir (folder n) (clearOutputs (folder n) ["compare.json"] (fold (clearSet n) (fold (child n) next setNames) setNames))
+def lists : Entry := entryOf 64000000 0 (makeDir "{work}/evidence/s2/arm-a3/lists" (fold children (ended (exitCodeOf 0)) development)) onInt
+
+-- For each list: sizes, items cut by the cap, old items that A3 does not have, and items that only A3 has.
+-- `sameOld` tests that the old call list is an enum of the schema that arm C used.
+def compareFilter : Text := "[[\"calls\", \"fails\", \"values\", \"functions\"][] as $k | $o[0][$k] as $a | $n[0][$k] as $b | $p[0][$k] as $c | $q[0][$k] as $d | \{list: $k, old: ($a | length), oldAll: ($c | length), a3: ($b | length), a3All: ($d | length), capOk: ($c[:40] == $a and $d[:40] == $b), cutOld: ($c - $a), cutA3: ($d - $b), lost: ($a - $b), new: ($b - $a)}] | \{issue: $id, sameOld: any($s[0] | .. | objects | select(.enum) | .enum; . == $o[0].calls), lists: .}"
+def slurped : IssueId -> Command := fun (n : IssueId) => command ["--slurpfile", "o", "{folder n}/old.json", "--slurpfile", "n", "{folder n}/a3.json", "--slurpfile", "p", "{folder n}/oldAll.json", "--slurpfile", "q", "{folder n}/a3All.json", "--slurpfile", "s", "{work}/out/s4-c/{n}/schema.json"]
+def verifiedStatus : Text -> Script ExitCode -> Script ExitCode := fun (stem : Text) (next : Script ExitCode) =>
+  requiredText (command ["/bin/cat", "{stem}.status.txt"]) (fun (t : StatusText) => boolIf (acceptedStatus t) next (failed "failed child at {stem}"))
+def requireSet : IssueId -> SetName -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (s : SetName) => verifiedStatus "{folder n}/{s}"
+def compareCommandFor : IssueId -> Command -> Command := fun (n : IssueId) (inputs : Command) =>
+  listAppend (command ["/usr/bin/jq", "-ne", "--arg", "id", n]) (listAppend inputs (command [
+    "if ($s | length == 1) and all([$o,$n,$p,$q][]; length == 1 and (.[0] | [.calls,.fails,.values,.functions] | all(.[]; type == \"array\"))) then ({compareFilter}) else error(\"incomplete comparison inputs\") end"]))
+def compareCommand : IssueId -> Command := fun (n : IssueId) => compareCommandFor n (slurped n)
+def compared : IssueId -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (next : Script ExitCode) =>
+  clearOutputs (folder n) ["compare.json"] (fold (requireSet n)
+    (requiredText (compareCommand n) (fun (out : JsonText) => save "{folder n}/compare.json" out next))
+    (texts ["old", "a3", "oldAll", "a3All"]))
+def compare : Entry := entryOf 64000000 0 (fold compared (ended (exitCodeOf 0)) development) onInt

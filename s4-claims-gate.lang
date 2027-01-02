@@ -1,0 +1,28 @@
+-- issue-laws S2 step 4, part 2: RED and GREEN of s4-claims.lang. It does not import s4-claims.lang, so it starts with refused laws.
+-- Entries: red (one time, before the implementation), green (the laws pass, and each stub is refused at its own law).
+-- One compiler for all checks: the old build, by its path. The errand-lang install does not move this copy.
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (work, withLong)
+import "s3-run.lang" (Control, controlsOf, verifyStubs, stubHead)
+import "law-check.lang" (passing, recordCheck, recordFirstRed, checkedResult)
+import "s4-laws.lang" (told, mustPass)
+
+def oldLangc : Text := "/Users/oobi/Documents/errand-lang-work/dedekind/install/safe/langc"
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def stubName : Text -> Text := fun (s : Text) => textTrim (textReplace "def " "" (textReplace " : " "" (stubHead s)))
+def checked : Text -> Text -> (Bool -> Script ExitCode) -> Script ExitCode := fun (source record : Text) (k : Bool -> Script ExitCode) =>
+  withLong (command [oldLangc, "check", "--json", source]) (fun (code : Nat) (out err : Text) =>
+    option (failed "check failed before a law verdict for {source}: {textSlice out 0 700}{err}")
+      (fun (passed : Bool) => save record out (told "{record}: exit {shownNat code}\n{textSlice out 0 700}{err}" (k passed))) (checkedResult code out))
+def compilerOk : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "-c", "{work}/evidence/s2/arm-a/RUN2-COMPILER-SHA256.txt"]) next
+
+def claimStubs : List Control := controlsOf [
+  pair "lawSite" "def siteOfText : CallText -> Option CallSite := fun (_ : CallText) => noSiteYet",
+  pair "lawForm" "def claimOfForm : Form -> Option Claim := fun (_ : Form) => noClaimYet",
+  pair "lawRun" "def claimsOfRun : IssueText -> ModelText -> Filtered := fun (_ : IssueText) (_ : ModelText) => noFiltered",
+  pair "lawTally" "def tallyOf : List Meaning -> OutcomeCounts := fun (_ : List Meaning) => outcomeCounts 0 0 0 0",
+  pair "lawControlForm" "def controlForm : CrateName -> ExpectId -> Form -> Form := fun (_ : CrateName) (_ : ExpectId) (_ : Form) => form \"\" \"\" \"\""]
+def redDir : Text := "{work}/evidence/s2/red-claims"
+def red : Entry := entryOf 16000000 0 (compilerOk (recordFirstRed oldLangc "{work}/s4-claims.lang" "{work}/evidence/s2/red-claims.json" "lawSite")) onInt
+def green : Entry := entryOf 32000000 0 (compilerOk (recordCheck oldLangc "{work}/s4-claims.lang" "{work}/evidence/s2/green-claims.json" passing (verifyStubs oldLangc redDir "" "{work}/s4-claims.lang" claimStubs (ended (exitCodeOf 0))))) onInt

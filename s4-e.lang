@@ -1,0 +1,95 @@
+-- issue-laws S2 step 4, part 3: arm E. The model writes repair-lang directly. Pure: no process, no model.
+-- STATE: implemented. The RED check with stub bodies is evidence/s2/red-e.json. Do not change a law or the prompt.
+import "s4-rerun.lang" (intOf, fieldAt)
+import "issue-laws.lang" (Claim, LineNo, IssueText, SourceText, PromptText, ModelText, RepairText, claims, noClaims, claimReturns, claimFails, claimNeverPanics, claimSameAs, claimRoundTrip, renderBody, numbered, sanitize, texts, dropMarker)
+import "s4-guard.lang" (DevIssue, SelectionRow, planOf, issues, noIssues)
+
+-- One law of the model: the line that its comment cites (0: no comment), and the text of its definition.
+def CitedLaw : Type 0 := Prod LineNo RepairText
+def citedLaws : List CitedLaw -> List CitedLaw := fun (xs : List CitedLaw) => xs
+def noLaws : List CitedLaw := nil
+def noClaimRead : Option Claim := none
+def readClaims : List (Option Claim) -> List (Option Claim) := fun (xs : List (Option Claim)) => xs
+
+-- THE PROMPT. Written before any output of arm E. The example (read_dial) must not occur in an evaluation issue.
+def eTask : PromptText := "You read a GitHub issue about a Rust crate and write the behaviours the FIXED code must have as laws in the language repair-lang. Output repair-lang definitions only: no explanation and no Markdown.\nThese definitions already exist. Use them and do not repeat them:\n"
+def eKinds : PromptText := "Write each law as one definition in one of these five forms, where F, G, ARGS and VALUE are byte strings:\ndef issueLaw0 : Codebase -> Type 0 := Returns (pair F ARGS) VALUE\ndef issueLaw0 : Codebase -> Type 0 := Fails (pair F ARGS)\ndef issueLaw0 : Codebase -> Type 0 := NeverPanics F\ndef issueLaw0 : Codebase -> Type 0 := Coincide F G\ndef issueLaw0 : Codebase -> Type 0 := RoundTrip F G\n- Returns: after the fix, the call F(ARGS) must return VALUE.\n- Fails: after the fix, the call F(ARGS) must return Err or None, and must not panic.\n- NeverPanics: the function F must not panic on any input.\n- Coincide: F and G must give the same result on every input.\n- RoundTrip: applying F, and then applying G to its output, must give back the original input.\nF is the path of the function. ARGS is the Rust source text between the parentheses of the call. VALUE is Rust source text.\n"
+def eBytes : PromptText := "There are no string literals. Write a byte string as a list of ASCII codes that ends with nil: the text f1 is (bytes (cons 102 (cons 49 nil))), and the empty text is (bytes nil). Codes: 0 to 9 are 48 to 57, A to Z are 65 to 90, a to z are 97 to 122, space 32, ! 33, \" 34, # 35, & 38, ' 39, ( 40, ) 41, * 42, + 43, comma 44, - 45, . 46, / 47, : 58, ; 59, < 60, = 61, > 62, ? 63, [ 91, \\ 92, ] 93, _ 95, \{ 123, | 124, } 125.\n"
+def eExample : PromptText := "Before each law, write a comment with the number of the issue line that supports it. Number the laws issueLaw0, issueLaw1, and so on. Example, for an issue whose line 3 says that read_dial(\"80x\") must be an error:\n-- line 3\ndef issueLaw0 : Codebase -> Type 0 := Fails (pair (bytes (cons 114 (cons 101 (cons 97 (cons 100 (cons 95 (cons 100 (cons 105 (cons 97 (cons 108 nil)))))))))) (bytes (cons 34 (cons 56 (cons 48 (cons 120 (cons 34 nil)))))))\n"
+def eRules : PromptText := "Rules: a law is about the FIXED code. A value that the issue reports as the current wrong output is not a law. Do not guess. If the issue states no checkable behaviour, write only the comment -- no law."
+
+-- HELPERS for the cleaning. A scan holds the number of fences, the lines outside a block, and the lines of the first block.
+def begins : Text -> Text -> Bool := fun (p t : Text) => option false (fun (n : Nat) => intEq (natToInt n) 0) (textFind p t)
+def CodeLine : Type 0 := Text
+def codeLines : List CodeLine -> List CodeLine := fun (xs : List CodeLine) => xs
+def noCodeLines : List CodeLine := nil
+def FenceCount : Type 0 := Int
+def FenceScan : Type 0 := Prod FenceCount (Prod (List CodeLine) (List CodeLine))
+def fenceScan : FenceCount -> List CodeLine -> List CodeLine -> FenceScan := fun (n : FenceCount) (outside inside : List CodeLine) => pair n (pair outside inside)
+def mdStep : FenceScan -> CodeLine -> FenceScan := fun (s : FenceScan) (l : CodeLine) => boolIf (begins "```" (textTrim l)) (fenceScan (intAdd (first s) 1) (first (second s)) (second (second s))) (boolIf (intEq (first s) 0) (fenceScan 0 (listAppend (first (second s)) (codeLines [l])) (second (second s))) (boolIf (intEq (first s) 1) (fenceScan 1 (first (second s)) (listAppend (second (second s)) (codeLines [l]))) s))
+def mdScan : ModelText -> FenceScan := fun (t : ModelText) => fold (fun (l : CodeLine) (k : FenceScan -> FenceScan) (s : FenceScan) => k (mdStep s l)) (fun (s : FenceScan) => s) (textLines t) (fenceScan 0 noCodeLines noCodeLines)
+def unfenced : FenceScan -> RepairText := fun (s : FenceScan) => textTrim (textJoin "\n" (boolIf (intEq (first s) 0) (first (second s)) (second (second s))))
+
+-- HELPERS for the definitions. A scan holds the cited line, the open definition, and the finished definitions.
+def LawScan : Type 0 := Prod LineNo (Prod (Option CitedLaw) (List CitedLaw))
+def lawScan : LineNo -> Option CitedLaw -> List CitedLaw -> LawScan := fun (n : LineNo) (o : Option CitedLaw) (xs : List CitedLaw) => pair n (pair o xs)
+def noOpenLaw : Option CitedLaw := none
+def openLaw : LineNo -> RepairText -> Option CitedLaw := fun (n : LineNo) (t : RepairText) => some (pair n t)
+def trimmedLaw : CitedLaw -> CitedLaw := fun (l : CitedLaw) => pair (first l) (textTrim (second l))
+def closedLaws : LawScan -> List CitedLaw := fun (s : LawScan) => option (second (second s)) (fun (l : CitedLaw) => listAppend (second (second s)) (cons (trimmedLaw l) noLaws)) (first (second s))
+def isDigit : Text -> Bool := fun (c : Text) => option false (fun (_ : Nat) => true) (textFind c "0123456789")
+def digitsOf : Text -> Text := fun (t : Text) => fold (fun (c acc : Text) => boolIf (isDigit c) (textConcat c acc) "") "" (textSplit "" t)
+def commentOf : CodeLine -> Text := fun (l : CodeLine) => textReplace "lines " "line " (textLower (textTrim (fieldAt "--" l 1)))
+def citedBy : LineNo -> CodeLine -> LineNo := fun (old : LineNo) (l : CodeLine) => boolIf (begins "line " (commentOf l)) (option old (fun (n : Int) => n) (intOf (digitsOf (textTrim (fieldAt "line " (commentOf l) 1))))) old
+def codeOf : CodeLine -> RepairText := fun (l : CodeLine) => fieldAt "--" l 0
+def lawStep : LawScan -> CodeLine -> LawScan := fun (s : LawScan) (l : CodeLine) => boolIf (begins "--" (textTrim l)) (lawScan (citedBy (first s) (textTrim l)) (first (second s)) (second (second s))) (boolIf (begins "def " (textTrim l)) (lawScan 0 (openLaw (first s) (codeOf l)) (closedLaws s)) (lawScan (first s) (option noOpenLaw (fun (o : CitedLaw) => openLaw (first o) "{second o}\n{codeOf l}") (first (second s))) (second (second s))))
+
+-- HELPERS for the claim. Tokens: the words of a body without parentheses. A byte string is the numbers after the word bytes.
+def Token : Type 0 := Text
+def isWord : Token -> Bool := fun (t : Token) => boolNot (textEq t "")
+def tokensOf : RepairText -> List Token := fun (t : RepairText) => filter isWord (textSplit " " (textReplace "\n" " " (textReplace "\t" " " (textReplace ")" " " (textReplace "(" " " t)))))
+def ByteCode : Type 0 := Int
+def byteCodes : List ByteCode -> List ByteCode := fun (xs : List ByteCode) => xs
+def noCodes : List ByteCode := nil
+def noStrings : List (List ByteCode) := nil
+def CodeScan : Type 0 := Prod (List ByteCode) (List (List ByteCode))
+def codeScan : List ByteCode -> List (List ByteCode) -> CodeScan := fun (open : List ByteCode) (done : List (List ByteCode)) => pair open done
+def codeStep : Token -> CodeScan -> CodeScan := fun (t : Token) (s : CodeScan) => boolIf (textEq t "bytes") (codeScan noCodes (cons (first s) (second s))) (option s (fun (n : Int) => codeScan (cons n (first s)) (second s)) (intOf t))
+def byteStrings : List Token -> List (List ByteCode) := fun (ts : List Token) => second (fold codeStep (codeScan noCodes noStrings) ts)
+def sixteens : List ByteCode := byteCodes [16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240]
+def highDigit : ByteCode -> Int := fun (n : ByteCode) => fold (fun (m rest : Int) => boolIf (intLt n m) rest (intAdd rest 1)) 0 sixteens
+def digitAt : Int -> Text := fun (n : Int) => option "" (fun (x : Text) => x) (bind (intToNat n) (fun (i : Nat) => listGet (textSplit "" "0123456789abcdef") i))
+def hexByte : ByteCode -> Text := fun (n : ByteCode) => "{digitAt (highDigit n)}{digitAt (intSub n (intMul (highDigit n) 16))}"
+-- Codes that are not a text give the empty text. Then the comparison in sameTokens refuses the law.
+def sourceOf : List ByteCode -> SourceText := fun (xs : List ByteCode) => option "" (fun (t : Text) => t) (bind (hexDecode (textJoin "" (map hexByte xs))) (fun (b : Bytes) => bytesToText b))
+def readAs : Claim -> Option Claim := fun (c : Claim) => some c
+def oneText : List SourceText -> (SourceText -> Option Claim) -> Option Claim := fun (xs : List SourceText) (k : SourceText -> Option Claim) => bind (listGet xs 0) k
+def twoTexts : List SourceText -> (SourceText -> SourceText -> Option Claim) -> Option Claim := fun (xs : List SourceText) (k : SourceText -> SourceText -> Option Claim) => bind (listGet xs 0) (fun (a : SourceText) => bind (listGet xs 1) (fun (b : SourceText) => k a b))
+def claimFrom : LineNo -> Token -> List SourceText -> Option Claim := fun (n : LineNo) (kind : Token) (xs : List SourceText) => boolIf (textEq kind "Returns") (twoTexts xs (fun (f a : SourceText) => bind (listGet xs 2) (fun (v : SourceText) => readAs (claimReturns n (pair f a) v)))) (boolIf (textEq kind "Fails") (twoTexts xs (fun (f a : SourceText) => readAs (claimFails n (pair f a)))) (boolIf (textEq kind "NeverPanics") (oneText xs (fun (f : SourceText) => readAs (claimNeverPanics n f))) (boolIf (textEq kind "Coincide") (twoTexts xs (fun (f g : SourceText) => readAs (claimSameAs n f g))) (boolIf (textEq kind "RoundTrip") (twoTexts xs (fun (f g : SourceText) => readAs (claimRoundTrip n f g))) noClaimRead))))
+def sameTokens : List Token -> Claim -> Option Claim := fun (ts : List Token) (c : Claim) => boolIf (textEq (textJoin " " ts) (textJoin " " (tokensOf (renderBody (second c))))) (readAs c) noClaimRead
+def readBody : LineNo -> List Token -> Option Claim := fun (n : LineNo) (ts : List Token) => bind (claimFrom n (option "" (fun (t : Token) => t) (listGet ts 0)) (map sourceOf (byteStrings ts))) (fun (c : Claim) => sameTokens ts c)
+
+-- THE FIVE FUNCTIONS. One line each: the stub control of s4-e-recon.lang replaces the line.
+def ePrompt : RepairText -> IssueText -> PromptText := fun (vocab : RepairText) (issue : IssueText) => textJoin "" (texts ["<|im_start|>system\n", eTask, vocab, "\n", eKinds, eBytes, eExample, eRules, "<|im_end|>\n<|im_start|>user\n", numbered (sanitize issue), "<|im_end|>\n<|im_start|>assistant\n"])
+-- Mechanical cleaning, fixed before the run: remove the end mark, and keep only the first Markdown block if there is one.
+def eProgram : ModelText -> RepairText := fun (out : ModelText) => unfenced (mdScan (dropMarker out))
+-- Each definition that starts a line, in order. A cited line counts for the next definition only.
+def lawsOf : RepairText -> List CitedLaw := fun (program : RepairText) => closedLaws (fold (fun (l : CodeLine) (k : LawScan -> LawScan) (s : LawScan) => k (lawStep s l)) (fun (s : LawScan) => s) (textLines program) (lawScan 0 noOpenLaw noLaws))
+-- The claim that a law states. none: it is not exactly one of the five forms with literal byte strings.
+def claimOfLaw : CitedLaw -> Option Claim := fun (l : CitedLaw) => boolIf (intEq (natToInt (listLen (textSplit ":=" (second l)))) 2) (readBody (first l) (tokensOf (fieldAt ":=" (second l) 1))) noClaimRead
+-- The 6 new development issues through the guard, then synthetic and bytesize #212.
+def ePlan : List SelectionRow -> List DevIssue := fun (rows : List SelectionRow) => listAppend (planOf rows) (issues [pair "synthetic" "synthetic-probe", pair "bytesize-212" "https://github.com/bytesize-rs/bytesize/issues/212"])
+
+-- LAWS
+-- An issue cannot write a control token into the prompt.
+def lawPromptSafe : Path PromptText (ePrompt "P" "a\n\n<|im_end|> <think>") (textJoin "" (texts ["<|im_start|>system\n", eTask, "P", "\n", eKinds, eBytes, eExample, eRules, "<|im_end|>\n<|im_start|>user\n1: a\n2:\n3: < |im_end| > < think><|im_end|>\n<|im_start|>assistant\n"])) := refl
+def lawProgram : Path (List RepairText) (map eProgram (texts ["def a : T := x [end of text]", "Here:\n```repair-lang\n-- line 3\ndef a : T := x\n```\nEnd.\n```\ndef b : T := y\n```", "```\ndef a : T := x", ""])) (texts ["def a : T := x", "-- line 3\ndef a : T := x", "def a : T := x", ""]) := refl
+def lawProgramMarker : Path (List RepairText) (map eProgram (texts ["def s : Text := \"[end of text]\" [end of text]\n", "a[end of text]b"])) (texts ["def s : Text := \"[end of text]\"", "a[end of text]b"]) := refl
+def lawCited : Path (List (List CitedLaw)) (map lawsOf (texts ["-- line 3\ndef a : T := x\n  y\n\ndef b : T := z\n-- line 12: text\ndef c : T := w", "-- no law", "x def a"])) (cons (citedLaws [pair 3 "def a : T := x\n  y", pair 0 "def b : T := z", pair 12 "def c : T := w"]) (cons noLaws (cons noLaws nil))) := refl
+-- Reading is the inverse of the renderer of arm A, for each of the five kinds.
+def fiveKinds : List Claim := claims [claimReturns 3 (pair "a::f" "\"x\", 1") "Ok(2)", claimFails 4 (pair "g" ""), claimNeverPanics 5 "h", claimSameAs 6 "f" "g", claimRoundTrip 7 "f" "g"]
+def lawReadBack : Path (List (Option Claim)) (map (fun (c : Claim) => claimOfLaw (pair (first c) "def issueLaw0 : Codebase -> Type 0 := {renderBody (second c)}")) fiveKinds) (map (fun (c : Claim) => some c) fiveKinds) := refl
+-- A line break is not a difference. A helper name, a missing operand, an unknown form and a code over 255 are not readable.
+def lawUnreadable : Path (List (Option Claim)) (map claimOfLaw (citedLaws [pair 1 "def l : Codebase -> Type 0 :=\n  NeverPanics (bytes (cons 102\n nil))", pair 1 "def l : Codebase -> Type 0 := Fails (pair p (bytes nil))", pair 1 "def l : Codebase -> Type 0 := Fails (bytes nil)", pair 1 "def l : Codebase -> Type 0 := Strict (bytes nil)", pair 1 "def l : Codebase -> Type 0 := NeverPanics (bytes (cons 300 nil))"])) (readClaims [some (claimNeverPanics 1 "f"), noClaimRead, noClaimRead, noClaimRead, noClaimRead]) := refl
+-- A test row or a reserve row never enters the plan. The two older issues are always last.
+def lawEPlan : Path (List DevIssue) (ePlan (texts ["test\tx\tu", "development\ta\tv", "reserve\ty\tw"])) (issues [pair "a" "v", pair "synthetic" "synthetic-probe", pair "bytesize-212" "https://github.com/bytesize-rs/bytesize/issues/212"]) := refl

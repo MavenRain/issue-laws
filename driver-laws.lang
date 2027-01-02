@@ -1,0 +1,33 @@
+-- Regression examples for the offline extractors. Keep the larger reductions out of the child processes.
+import "issue-laws.lang" (SourceText, texts, Claim, claimReturns, claimFails, claimNeverPanics, claimSameAs, claimRoundTrip)
+import "s4-a3-forms.lang" (formsOf, Depth, walkAll, statementsOf, encode, scopes, depthOf)
+import "s4-ab-claims.lang" (showClaims, readClaims, areSame)
+
+def FormList : Type 0 := List SourceText
+def openScopes : SourceText -> List Depth := fun (t : SourceText) => map depthOf (scopes (walkAll (statementsOf (encode t))))
+def lawOpenScopes : Path (List (List Depth))
+  (map openScopes (texts ["\{\n\{\n\{", "\{\n\{\n\{\n}", "\{\n\{\n\{\n}}", "\{\n\{\n\{\n}\n}\n}", "\{\n\{\n}\n\{", "\{\nf();", "\{\{", "\{\{\n}", "\{\{\n}} else \{"]))
+  [[2, 1, 0], [1, 0], [0], nil, [1, 0], [0], [1, 0], [0], [0]] := refl
+def lawReceiverScope : Path FormList (formsOf "let v = make();\n\{\nlet v = alt();\nv.show();\n}\nv.show();") (texts ["alt().show()", "make().show()"]) := refl
+def scopedBlocks : List SourceText := texts [
+  "for x in [1] \{\nfor x in [2] \{\nuse_x(x);\n}\nafter(x);\n}",
+  "for x in [1] \{\nlet x = new_x(x);\nuse_x(x);\n}",
+  "for (x, y) in [(1, 3)] \{\nfor x in [2] \{\nf(x, y);\n}\ng(x, y);\n}",
+  "for x in [1] \{\n\{\nlet x = 2;\nf(x);\n}\ng(x);\n}",
+  "for x in [1] \{\nfor x in [2] \{ f(x); }\ng(x);\n}",
+  "for x in [1] \{\n\{\nlet x = 2;\n\{\nf(x);\n}}\ng(x);\n}",
+  "for x in [1] \{\n\{\{\nlet x = 2;\n\{\nf(x);\n}}\ng(x);\n}\nh(x);\n}",
+  "for x in [1] \{\nif p \{\nlet x = 2;\nf(x);\n} else \{\ng(x);\n}\nh(x);\n}",
+  "for x in [1] \{\n\{\nlet x = 2;\n\{\{\nf(x);\n}}\ng(x);\n}\nh(x);\n}"]
+def lawScopedForms : Path (List FormList) (map formsOf scopedBlocks)
+  [texts ["1", "after(1)"], texts ["1", "new_x(1)"], texts ["1", "3", "f(x, 3)", "g(1, 3)"], texts ["1", "g(1)"], texts ["1", "g(1)"], texts ["1", "g(1)"], texts ["1", "g(1)", "h(1)"], texts ["1", "g(1)", "h(1)"], texts ["1", "h(1)"]] := refl
+
+def markedClaims : List Claim := [
+  claimReturns 1 (pair "f" "\"␟␞\"") "\"a␞%1E%25\"",
+  claimFails 2 (pair "q" "\"␟%1F\""),
+  claimNeverPanics 3 "handler",
+  claimSameAs 4 "a(\"␟\")" "b(\"␞\")",
+  claimRoundTrip 5 "a(\"%1F␞\")" "b()"]
+def lawMarkedClaims : Path (List Claim) (readClaims (showClaims markedClaims)) markedClaims := refl
+def lawDistinctClaims : Path Bool (areSame [claimNeverPanics 1 "a␞2␟never_panics␟b"] [claimNeverPanics 1 "a", claimNeverPanics 2 "b"]) false := refl
+def lawPlainRow : Path Text (showClaims [claimFails 2 (pair "f" "%1E")]) "2␟fails␟f␟%1E␞" := refl

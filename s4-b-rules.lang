@@ -1,0 +1,57 @@
+-- issue-laws S4, arm B: the rules of the runner. No entry. The laws are in s4-b-run-laws.lang.
+-- This file is small, because the child of `prepare` (s4-b-one.lang) must load it and the full runner is too large for the arena of the longest issue.
+import "issue-laws.lang" (texts, has, member, allTrue)
+import "s3-fetch.lang" (work)
+import "s4-a3-rules.lang" (IssueName, FilePath, Folder, RequestPart, partName)
+import "s4-b-embed.lang" (Candidate)
+import "s4-b-rank.lang" (TextLists, failsOf, callsOf, valuesOf, functionsOf, sizeOf, shownLists)
+
+-- 1. The places of arm B.
+def armB : Folder := "{work}/evidence/s2/arm-b"
+def rankRoot : Folder := "{armB}/rank"
+def requestsB : Folder := "{armB}/requests"
+def compareB : Folder := "{armB}/compare"
+def runRootB : Folder := "{work}/out/s4-b"
+def frozenB : FilePath := "{armB}/FROZEN.txt"
+def ruleFile : FilePath := "{rankRoot}/FROZEN-RULE.txt"
+def ruleFiles : List FilePath := texts ["{work}/s4-b-rank.lang", "{work}/s4-b-rank-laws.lang"]
+def rankedFile : Folder -> IssueName -> FilePath := fun (root : Folder) (n : IssueName) => "{root}/{n}/k3.json"
+-- 2. The choice of the ranked lists: the four lists, or the first list with a fault and the reason.
+def SumsText : Type 0 := Text
+def FrozenText : Type 0 := Text
+def ListsText : Type 0 := Text
+def keepLine : Text := "k = 3"
+def filledLines : Text -> List Text := fun (t : Text) => filter (fun (l : Text) => boolNot (textEq (textTrim l) "")) (textLines t)
+def WhichList : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def failsList : WhichList := inl unit
+def callsList : WhichList := inr (inl unit)
+def valuesList : WhichList := inr (inr (inl unit))
+def functionsList : WhichList := inr (inr (inr unit))
+def ChoiceReason : Type 0 := Sum Unit Unit
+def newItem : ChoiceReason := inl unit
+def otherOrder : ChoiceReason := inr unit
+def ChoiceFault : Type 0 := Prod WhichList ChoiceReason
+def ListChoice : Type 0 := Sum ChoiceFault TextLists
+def chosenLists : TextLists -> ListChoice := fun (t : TextLists) => inr t
+def refusedLists : ChoiceFault -> ListChoice := fun (f : ChoiceFault) => inl f
+def requestIn : Folder -> IssueName -> RequestPart -> FilePath := fun (requests : Folder) (n : IssueName) (p : RequestPart) => "{requests}/{n}/{partName p}"
+def frozenFilesB : List IssueName -> List FilePath := fun (ns : List IssueName) => listAppend ruleFiles (listAppend (texts ["{armB}/K-RULE.md", "{rankRoot}/k-table.txt", "{work}/s4-b-k.lang"]) (map (rankedFile rankRoot) ns))
+def ruleHolds : FrozenText -> SumsText -> Bool := fun (rule : FrozenText) (s : SumsText) => boolAnd (intEq (sizeOf (filledLines s)) 2) (allTrue (map (member (filledLines rule)) (filledLines s)))
+def frozenTextOf : SumsText -> FrozenText := fun (s : SumsText) => "{s}{keepLine}\n"
+def isFrozenB : FrozenText -> Bool := fun (t : FrozenText) => member (textLines t) keepLine
+-- The A3 list is read one time from its start. The count goes up when the item is the next item of the ranked list. All ranked items must be counted.
+def MatchCount : Type 0 := Int
+def matchedAfter : List Candidate -> Candidate -> MatchCount -> MatchCount := fun (ranked : List Candidate) (x : Candidate) (i : MatchCount) => option i (fun (w : Candidate) => boolIf (textEq w x) (intAdd i 1) i) (bind (intToNat i) (fun (n : Nat) => listGet ranked n))
+def matchedIn : List Candidate -> List Candidate -> MatchCount := fun (ranked a3 : List Candidate) => fold (fun (x : Candidate) (rest : MatchCount -> MatchCount) (i : MatchCount) => rest (matchedAfter ranked x i)) (fun (i : MatchCount) => i) a3 0
+def isSubsequence : List Candidate -> List Candidate -> Bool := fun (ranked a3 : List Candidate) => intEq (matchedIn ranked a3) (sizeOf ranked)
+def reasonOf : List Candidate -> List Candidate -> ChoiceReason := fun (ranked a3 : List Candidate) => boolIf (allTrue (map (member a3) ranked)) otherOrder newItem
+def noFault : Option ChoiceFault := none
+def someFault : ChoiceFault -> Option ChoiceFault := fun (f : ChoiceFault) => some f
+def faultIn : WhichList -> List Candidate -> List Candidate -> Option ChoiceFault := fun (w : WhichList) (a3 ranked : List Candidate) => boolIf (isSubsequence ranked a3) noFault (someFault (pair w (reasonOf ranked a3)))
+def listFaults : List (Option ChoiceFault) -> List (Option ChoiceFault) := fun (xs : List (Option ChoiceFault)) => xs
+def firstFault : List (Option ChoiceFault) -> Option ChoiceFault := fun (xs : List (Option ChoiceFault)) => fold (fun (x : Option ChoiceFault) (rest : Option ChoiceFault) => option rest someFault x) noFault xs
+def choiceOf : TextLists -> TextLists -> ListChoice := fun (a3 ranked : TextLists) => option (chosenLists ranked) refusedLists (firstFault (listFaults [faultIn failsList (failsOf a3) (failsOf ranked), faultIn callsList (callsOf a3) (callsOf ranked), faultIn valuesList (valuesOf a3) (valuesOf ranked), faultIn functionsList (functionsOf a3) (functionsOf ranked)]))
+def isSameLists : TextLists -> TextLists -> Bool := fun (a b : TextLists) => textEq (shownLists a 0) (shownLists b 0)
+-- `listFilter` names the arms A and A3. Here the first file is A3 and the second file is B.
+def relabelled : ListsText -> ListsText := fun (t : ListsText) => textReplace "A " "A3 " (textReplace "A3" "B" t)
+def noNewItem : ListsText -> Bool := fun (t : ListsText) => boolAnd (intLt 0 (sizeOf (filledLines t))) (allTrue (map (fun (l : Text) => has l "only in B 0") (filledLines t)))

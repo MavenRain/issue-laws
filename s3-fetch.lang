@@ -1,0 +1,77 @@
+-- Fetch the development revisions with tarballs or tarballsRest, then run unpack. Run facts to inspect the parents.
+-- `facts` reads the PARENT checkout only. The fix checkout is not read before the control has run.
+import "s2-select.lang" (Command, command, save, makeDir, say, ended, failed, onInt, utf8, statusOk, thenOk, requireOutput)
+import "s5-fetch-rules.lang" (isSha, linesOf, shaA, shaB, row, refusalsOf)
+
+def work : Text := "/Users/oobi/Documents/issue-laws-work"
+def crates : Text := "{work}/crates"
+def langc : Text := "/Users/oobi/Documents/errand-lang/build/langc"
+def commandsOf : List Command -> List Command := fun (xs : List Command) => xs
+
+def longBytes : Nat -> Command -> (Nat -> Bytes -> Bytes -> Script ExitCode) -> Script ExitCode := fun (cap : Nat) (c : Command) (k : Nat -> Bytes -> Bytes -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold k (fun (_ : Nat) (_ _ : Bytes) => failed "killed by a signal: {textJoin " " c}") (fun (_ : FsErr) => failed "cannot start: {textJoin " " c}") (fun (_ _ : Bytes) => failed "timed out: {textJoin " " c}") (failed "over the output cap: {textJoin " " c}") r)) (cmdSpec (map textToBytes c) (durationOf 220000000000) cap 100000)
+def withLong : Command -> (Nat -> Text -> Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Nat -> Text -> Text -> Script ExitCode) => longBytes 400000 c (fun (code : Nat) (out err : Bytes) => k code (utf8 out) (utf8 err))
+def withChecked : Command -> (Nat -> Text -> Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Nat -> Text -> Text -> Script ExitCode) => longBytes 400000 c (requireOutput k)
+def requiredText : Command -> (Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Text -> Script ExitCode) => withChecked c (fun (_ : Nat) (out _ : Text) => k out)
+def shown : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => scriptBind ExitCode ExitCode (withLong c (fun (code : Nat) (out err : Text) => scriptBind Unit ExitCode (say "$ {textJoin " " c}\n{out}{err}[exit {intToText (natToInt code)}]") (fun (_ : Unit) => ended (exitCodeOf 0)))) (fun (_ : ExitCode) => next)
+
+
+-- Check the requested SHA against the archive before extracting either revision.
+def Sha : Type 0 := Text
+def Url : Type 0 := Text
+def Dir : Type 0 := Text
+def temporary : (Dir -> Script ExitCode) -> Script ExitCode := fun (k : Dir -> Script ExitCode) =>
+  scriptBind (Result FsErr FsPath) ExitCode fsTempdir
+    (resultCase FsErr FsPath (Script ExitCode) (fun (_ : FsErr) => failed "cannot make a temporary directory")
+      (fun (fp : FsPath) => option (failed "invalid temporary path") k (bytesToText (fsPathBytes fp))))
+def listedArchive : Sha -> List Text -> List Text -> Bool := fun (s : Sha) (ns ls : List Text) => boolAnd (isSha s) (boolAnd (intLt 1 (natToInt (listLen ns))) (boolAnd (intEq (natToInt (listLen ns)) (natToInt (listLen ls))) (statusOk (listLen (refusalsOf s ns ls)))))
+def archiveMatches : Sha -> Text -> Text -> Bool := fun (s : Sha) (ns ls : Text) => listedArchive s (linesOf ns) (linesOf ls)
+def sampleNames : Text := "t-0123456/\nt-0123456/file\n"
+def sampleListing : Text := "{row "dt-0123456/"}\n{row "-t-0123456/file"}\n"
+def lawDevelopmentArchive : Path (List Bool) [archiveMatches shaA sampleNames sampleListing, archiveMatches shaB sampleNames sampleListing, archiveMatches shaA "" "", archiveMatches shaA sampleNames "", archiveMatches shaA "t-0123456/\nother/file\n" sampleListing, archiveMatches shaA sampleNames "{row "dt-0123456/"}\n{row "lt-0123456/file -> ../x"}\n"] [true, false, false, false, false, false] := refl
+def quiet : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => withLong c (fun (code : Nat) (_ err : Text) => boolIf (intEq (natToInt code) 0) next (failed "exit {intToText (natToInt code)}: {textJoin " " c}\n{err}"))
+-- In the sandbox git cannot read /etc/ssl/cert.pem (rule for *.pem). So `tarballs` gets each revision with a read-only `gh` call
+-- (ruling D3, sandbox off, download only), and `unpack` opens the archive in the sandbox. It shows the SHA in the archive name.
+def writeBytes : Text -> Bytes -> Script ExitCode := fun (p : Text) (b : Bytes) => option (failed "bad path") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite fp b) (fun (r : Result FsErr Unit) => resultCase FsErr Unit (Script ExitCode) (fun (_ : FsErr) => failed "cannot write {p}") (fun (_ : Unit) => scriptBind Unit ExitCode (say "{p} {intToText (natToInt (bytesLen b))} bytes") (fun (_ : Unit) => ended (exitCodeOf 0))) r)) (fsPath (textToBytes p))
+def tarballUpTo : Nat -> Dir -> Url -> Sha -> Script ExitCode := fun (most : Nat) (d : Dir) (u : Url) (s : Sha) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => boolIf (intEq (natToInt code) 0) (writeBytes "{d}.tar.gz" out) (failed "{d}: exit {intToText (natToInt code)} {utf8 err}")) (fun (_ : Nat) (_ _ : Bytes) => failed "{d}: killed") (fun (_ : FsErr) => failed "{d}: cannot start") (fun (_ _ : Bytes) => failed "{d}: timed out") (failed "{d}: over the cap") r)) (cmdSpec (map textToBytes (command ["/opt/homebrew/bin/gh", "api", textReplace "https://github.com/" "repos/" "{u}/tarball/{s}"])) (durationOf 120000000000) most 20000)
+-- The final directory appears after extraction succeeds. Never clear an existing checkout.
+def unusedPath : Dir -> Script ExitCode -> Script ExitCode := fun (d : Dir) (next : Script ExitCode) => quiet (command ["/bin/test", "!", "-e", d]) (quiet (command ["/bin/test", "!", "-L", d]) next)
+def publishDir : Dir -> Script ExitCode := fun (d : Dir) => unusedPath d (option (failed "bad directory path") (fun (paths : Prod FsPath FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsMove (first paths) (second paths)) (resultCase FsErr Unit (Script ExitCode) (fun (_ : FsErr) => failed "cannot publish {d}") (fun (_ : Unit) => ended (exitCodeOf 0)))) (bind (fsPath (textToBytes "{d}.part")) (fun (a : FsPath) => bind (fsPath (textToBytes d)) (fun (b : FsPath) => some (pair a b)))))
+def unpackInto : Dir -> Script ExitCode := fun (d : Dir) => quiet (command ["/bin/mkdir", "{d}.part"]) (quiet (command ["/usr/bin/tar", "-xzf", "{d}.tar.gz", "-C", "{d}.part", "--strip-components", "1"]) (publishDir d))
+def listing : Command -> (Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Text -> Script ExitCode) => longBytes 60000000 c (requireOutput (fun (_ : Nat) (out _ : Text) => k out))
+def checkout : Dir -> Url -> Sha -> Script ExitCode := fun (d : Dir) (_ : Url) (s : Sha) => unusedPath d (listing (command ["/usr/bin/tar", "-tzf", "{d}.tar.gz"]) (fun (ns : Text) => listing (command ["/usr/bin/tar", "--uname", "", "--gname", "", "-tvzf", "{d}.tar.gz"]) (fun (ls : Text) => boolIf (archiveMatches s ns ls) (unpackInto d) (failed "invalid archive or wrong commit for {d}, expected {s}"))))
+def rowsFilter : Text := ".[] | select(.role == \"development\") | [(.id | gsub(\"[/#]\"; \"-\")), (.url | split(\"/issues/\")[0]), .parent, .fix] | @tsv"
+def cell : Text -> Nat -> Text := fun (row : Text) (i : Nat) => option "" (fun (t : Text) => t) (listGet (textSplit "\t" row) i)
+def issueDir : Text -> Bool := fun (d : Text) => boolAnd (boolNot (textEq d "")) (boolAnd (boolNot (textEq d ".")) (boolAnd (boolNot (textEq d "..")) (textEq (textReplace "/" "" d) d)))
+def developmentRow : Text -> Bool := fun (line : Text) => boolAnd (intEq (natToInt (listLen (textSplit "\t" line))) 4) (boolAnd (issueDir (cell line 0)) (boolAnd (textStartsWith "https://github.com/" (cell line 1)) (boolAnd (isSha (cell line 2)) (isSha (cell line 3)))))
+def devSample : Text := "owner-project-12\thttps://github.com/owner/project\t{shaA}\t{shaB}"
+def lawDevelopmentRow : Path (List Bool) (map developmentRow [devSample, "bad", "{devSample}\tbad", textReplace shaA "" devSample, textReplace "owner-project-12" ".." devSample, textReplace "owner-project-12" "a/b" devSample, textReplace "https://github.com/owner/project" "" devSample]) [true, false, false, false, false, false, false] := refl
+def Getter : Type 0 := Dir -> Url -> Sha -> Script ExitCode
+def twoOf : Getter -> Text -> Script ExitCode := fun (g : Getter) (row : Text) => makeDir "{crates}/{cell row 0}" (thenOk (g "{crates}/{cell row 0}/parent" (cell row 1) (cell row 2)) (g "{crates}/{cell row 0}/fix" (cell row 1) (cell row 3)))
+def applyRows : Getter -> Script ExitCode -> List Text -> Script ExitCode := fun (g : Getter) (next : Script ExitCode) (rows : List Text) => boolIf (boolAnd (intLt 0 (natToInt (listLen rows))) (fold (fun (r : Text) (ok : Bool) => boolAnd (developmentRow r) ok) true rows)) (fold (fun (r : Text) (rest : Script ExitCode) => thenOk (twoOf g r) rest) next rows) (failed "missing or invalid development rows")
+def eachRow : Getter -> Script ExitCode -> Script ExitCode := fun (g : Getter) (next : Script ExitCode) => requiredText (command ["/usr/bin/jq", "-r", rowsFilter, "{work}/evidence/s2/issues/selection.json"]) (fun (out : Text) => applyRows g next (linesOf out))
+-- USER approval 2026-12-22 (route B): `tarballs` runs with the sandbox off, 12 read-only downloads. `unpack` runs in the sandbox.
+def tarballs : Entry := entryOf 128000000 0 (eachRow (tarballUpTo 90000000) (ended (exitCodeOf 0))) onInt
+-- The first run got 8 of 12: the budget of one run is shared, so rust-decimal and wkt went over the cap. This entry gets only those two.
+def has : Text -> Text -> Bool := fun (needle t : Text) => option false (fun (_ : Nat) => true) (textFind needle t)
+def onlyMissing : Getter -> Getter := fun (g : Getter) (d : Dir) (u : Url) (s : Sha) => boolIf (boolOr (has "rust-decimal" u) (has "/wkt" u)) (g d u s) (ended (exitCodeOf 0))
+def sizeOf : Text -> Command := fun (r : Text) => command ["/opt/homebrew/bin/gh", "api", "repos/{r}", "--jq", ".size"]
+def tarballsRest : Entry := entryOf 1000000000 0 (shown (sizeOf "paupino/rust-decimal") (shown (sizeOf "georust/wkt") (eachRow (onlyMissing (tarballUpTo 250000000)) (ended (exitCodeOf 0))))) onInt
+
+-- The parent facts for the headers.
+def look : List Text -> Command := fun (xs : List Text) => listAppend (command ["/Users/oobi/.local/bin/errgrep", "-n", "--max-columns", "170", "--limit", "24"]) xs
+def factList : List Command := commandsOf [
+  look ["-A", "7", "pub fn from_str<", "{crates}/ron-rs-ron-599/parent/src/de/mod.rs"],
+  look ["-B", "2", "-e", "pub struct SpannedError", "-e", "pub enum Error", "{crates}/ron-rs-ron-599/parent/src/error.rs"],
+  look ["-e", "fn simplify_vw_idx", "-e", "pub trait SimplifyVw", "-e", "for LineString", "{crates}/georust-geo-1605/parent/geo/src/algorithm/simplify_vw.rs"],
+  look ["simplify_vw", "{crates}/georust-geo-1605/parent/geo/src/algorithm/mod.rs"],
+  look ["-A", "4", "pub fn from_mime_type", "{crates}/image-rs-image-2693/parent/src/io/format.rs"],
+  look ["-e", "fn to_f32", "-e", "ToPrimitive for Decimal", "-e", "pub mod prelude", "-e", "pub use.*ToPrimitive", "{crates}/paupino-rust-decimal-829/parent/src"],
+  look ["-e", "pub struct Text", "-e", "pub fn trimmed", "-e", "for Text<", "-e", "^pub mod de", "-e", "^pub use.*Text", "{crates}/tafia-quick-xml-1074/parent/src/lib.rs", "{crates}/tafia-quick-xml-1074/parent/src/de"],
+  look ["-B", "1", "pub mod de;", "{crates}/tafia-quick-xml-1074/parent/src/lib.rs"],
+  look ["-A", "8", "FromStr for Wkt", "{crates}/georust-wkt-169/parent/src/lib.rs"],
+  look ["-H", "-e", "^name = ", "-e", "^version = ", "-e", "^edition", "-e", "^rust-version", "-e", "^default = ", "-e", "^serialize = ", "-e", "^png = ", "{crates}/ron-rs-ron-599/parent/Cargo.toml", "{crates}/georust-geo-1605/parent/geo/Cargo.toml", "{crates}/image-rs-image-2693/parent/Cargo.toml", "{crates}/paupino-rust-decimal-829/parent/Cargo.toml", "{crates}/tafia-quick-xml-1074/parent/Cargo.toml", "{crates}/georust-wkt-169/parent/Cargo.toml"]]
+def factsShown : Script ExitCode := fold shown (ended (exitCodeOf 0)) factList
+def facts : Entry := entryOf 32000000 0 factsShown onInt
+-- Does a dependency fetch work in the sandbox? `cargo fetch` runs no build script. Private CARGO_HOME.
+def cargoProbe : Command := command ["/usr/bin/env", "CARGO_HOME={crates}/cargo-home", "RUSTC_WRAPPER=", "/Users/oobi/.cargo/bin/cargo", "fetch", "--quiet", "--manifest-path", "{crates}/georust-wkt-169/parent/Cargo.toml"]
+def unpack : Entry := entryOf 200000000 0 (eachRow checkout (shown cargoProbe factsShown)) onInt

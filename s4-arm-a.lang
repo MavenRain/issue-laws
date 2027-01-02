@@ -1,0 +1,29 @@
+-- issue-laws S2 step 4, part 1: arm A, one run for each development issue. Entry: runs.
+-- Each row of selection.json goes through the guard. A run directory that exists is never used again.
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, utf8, thenOk)
+import "s3-fetch.lang" (work, langc, withLong, withChecked)
+import "s3-run.lang" (Control, controlsOf, verifyStubs)
+import "s4-guard.lang" (DevIssue, planOf)
+import "s4-laws.lang" (told, guardChecked)
+
+def armDir : Text := "{work}/out/s4-a"
+def guardStubs : List Control := controlsOf [
+  pair "lawRole" "def roleOf : Text -> Role := fun (_ : Text) => development",
+  pair "lawGuard" "def admitted : Selected -> Option DevIssue := fun (s : Selected) => some (second s)",
+  pair "lawPlan" "def planOf : List SelectionRow -> List DevIssue := fun (_ : List SelectionRow) => noIssues"]
+-- The guard passes, and each stub is refused at its own law.
+def guarded : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => thenOk (guardChecked "green") (verifyStubs langc "{work}/evidence/s2/red" "" "{work}/s4-guard.lang" guardStubs next)
+
+def runDir : DevIssue -> Text := fun (i : DevIssue) => "{armDir}/{first i}"
+def armCommand : DevIssue -> Command := fun (i : DevIssue) => command ["/usr/bin/time", "-p", langc, "run", "{work}/issue-laws.lang", "main", "{work}/evidence/s2/issues/{first i}.txt", runDir i, second i]
+def RunRecord : Type 0 := Text
+def recordOf : ProcResult -> RunRecord := fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => "exit {intToText (natToInt code)}\n{utf8 out}{utf8 err}") (fun (_ : Nat) (out err : Bytes) => "killed by a signal\n{utf8 out}{utf8 err}") (fun (_ : FsErr) => "cannot start") (fun (out err : Bytes) => "timed out\n{utf8 out}{utf8 err}") "over the output cap" r
+-- The console shows the claims only. run.txt has the full record.
+def claimsPart : RunRecord -> Text := fun (t : RunRecord) => option t (fun (x : Text) => x) (listGet (textSplit "claims decoded from the model" t) 1)
+def modelRun : DevIssue -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (next : Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => save "{runDir i}/run.txt" (recordOf r) (told "== {first i}\n{claimsPart (recordOf r)}" next))) (cmdSpec (map textToBytes (armCommand i)) (durationOf 420000000000) 400000 100000)
+def oneRun : DevIssue -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (next : Script ExitCode) => withLong (command ["/bin/mkdir", runDir i]) (fun (code : Nat) (_ err : Text) => boolIf (intEq (natToInt code) 0) (modelRun i next) (told "== {first i}: NOT RUN, no new run directory: {err}" next))
+
+def count : List DevIssue -> Int := fun (xs : List DevIssue) => natToInt (listLen xs)
+def allRuns : List DevIssue -> Script ExitCode := fun (xs : List DevIssue) => told "admitted {intToText (count xs)}: {textJoin " " (map (fun (i : DevIssue) => first i) xs)}" (boolIf (intEq (count xs) 6) (makeDir armDir (fold oneRun (ended (exitCodeOf 0)) xs)) (failed "STOP: the plan must have 6 issues"))
+def selectionRows : Command := command ["/usr/bin/jq", "-r", ".[] | [.role, (.id | gsub(\"[/#]\"; \"-\")), .url] | @tsv", "{work}/evidence/s2/issues/selection.json"]
+def runs : Entry := entryOf 64000000 0 (guarded (withChecked selectionRows (fun (_ : Nat) (out _ : Text) => told "selection rows: {intToText (natToInt (listLen (textLines out)))}" (allRuns (planOf (textLines out)))))) onInt

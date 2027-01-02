@@ -1,0 +1,86 @@
+-- issue-laws S2 step 4, part 3: arm E, the model command and the measures of one run. Pure: no process, no model.
+-- STATE: implemented. The RED check with stub bodies is evidence/s2/red-e-measure.json. Do not change a law.
+import "s2-select.lang" (Command, command, utf8)
+import "issue-laws.lang" (RepairText, modelCmd, modelBlob, texts)
+import "s4-guard.lang" (IssueName)
+import "s4-arm-a.lang" (RunRecord)
+import "s4-rerun.lang" (intOf, fieldAt)
+
+def PromptPath : Type 0 := Text
+def IssuePath : Type 0 := Text
+-- How the process ended: by itself with exit 0, at the time limit, or with a fault.
+def RunEnd : Type 0 := Sum Unit (Sum Unit Unit)
+def byItself : RunEnd := inl unit
+def byTime : RunEnd := inr (inl unit)
+def byFault : RunEnd := inr (inr unit)
+def runEnds : List RunEnd -> List RunEnd := fun (xs : List RunEnd) => xs
+def StderrText : Type 0 := Text
+def EvalCount : Type 0 := Int
+def noCount : Option EvalCount := none
+def evalCounts : List (Option EvalCount) -> List (Option EvalCount) := fun (xs : List (Option EvalCount)) => xs
+-- What cut the output: nothing, the time limit, the token limit, or not known.
+def Cut : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def notCut : Cut := inl unit
+def cutByTime : Cut := inr (inl unit)
+def cutByTokens : Cut := inr (inr (inl unit))
+def cutUnknown : Cut := inr (inr (inr unit))
+def cuts : List Cut -> List Cut := fun (xs : List Cut) => xs
+def RunText : Type 0 := Prod RunRecord StderrText
+def runTexts : List RunText -> List RunText := fun (xs : List RunText) => xs
+-- What the output states: nothing at all, a text without a definition, or a number of definitions.
+def LawCount : Type 0 := Int
+def Stated : Type 0 := Sum Unit (Sum Unit LawCount)
+def noOutput : Stated := inl unit
+def noDefinition : Stated := inr (inl unit)
+def someLaws : LawCount -> Stated := fun (n : LawCount) => inr (inr n)
+def statedList : List Stated -> List Stated := fun (xs : List Stated) => xs
+def ProgramFacts : Type 0 := Prod RepairText LawCount
+def programFacts : List ProgramFacts -> List ProgramFacts := fun (xs : List ProgramFacts) => xs
+-- The result of the repair-lang check. A program without a definition is not counted as legal.
+def CheckExit : Type 0 := Int
+def Legality : Type 0 := Sum Unit (Sum Unit (Sum Unit Unit))
+def nothingToCheck : Legality := inl unit
+def legal : Legality := inr (inl unit)
+def notLegal : Legality := inr (inr (inl unit))
+def checkFault : Legality := inr (inr (inr unit))
+def legalities : List Legality -> List Legality := fun (xs : List Legality) => xs
+def Judged : Type 0 := Prod Stated CheckExit
+def judgedList : List Judged -> List Judged := fun (xs : List Judged) => xs
+-- One row of the gate table: issue, stated, cut, legality of the program, definitions legal alone, definitions that can be read.
+def RunFacts : Type 0 := Prod IssueName (Prod Stated (Prod Cut (Prod Legality (Prod LawCount LawCount))))
+def runFacts : List RunFacts -> List RunFacts := fun (xs : List RunFacts) => xs
+def RowText : Type 0 := Text
+
+-- HELPERS
+def holds : Text -> Text -> Bool := fun (needle t : Text) => option false (fun (_ : Nat) => true) (textFind needle t)
+def headIs : Text -> RunRecord -> Bool := fun (head : Text) (r : RunRecord) => textEq (fieldAt "\n" r 0) head
+def isEvalLine : StderrText -> Bool := fun (l : StderrText) => boolIf (holds "prompt eval time" l) false (boolIf (holds " eval time =" l) (holds " runs" l) false)
+def statedCell : Stated -> Text := fun (s : Stated) => either (fun (_ : Unit) => "no output") (fun (r : Sum Unit LawCount) => either (fun (_ : Unit) => "no law stated") (fun (n : LawCount) => intToText n) r) s
+def cutCell : Cut -> Text := fun (c : Cut) => either (fun (_ : Unit) => "no") (fun (r : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "time limit") (fun (q : Sum Unit Unit) => either (fun (_ : Unit) => "token limit") (fun (_ : Unit) => "not known") q) r) c
+def legalCell : Legality -> Text := fun (l : Legality) => either (fun (_ : Unit) => "-") (fun (r : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "legal") (fun (q : Sum Unit Unit) => either (fun (_ : Unit) => "NOT legal") (fun (_ : Unit) => "CHECK FAULT") q) r) l
+def shareCell : Stated -> LawCount -> Text := fun (s : Stated) (k : LawCount) => either (fun (_ : Unit) => "-") (fun (r : Sum Unit LawCount) => either (fun (_ : Unit) => "-") (fun (n : LawCount) => "{intToText k} of {intToText n}") r) s
+
+-- THE EIGHT FUNCTIONS. One line each: the stub control of s4-e-recon.lang replaces the line.
+def eModel : PromptPath -> Command := fun (p : PromptPath) => command ["/opt/homebrew/bin/llama-completion", "-m", modelBlob, "-c", "8192", "-n", "2400", "--temp", "0", "--seed", "1", "--device", "none", "-no-cnv", "--no-display-prompt", "-f", p]
+def issueFile : IssueName -> IssuePath := fun (n : IssueName) => boolIf (textEq n "synthetic") "/Users/oobi/Documents/issue-laws-work/issues/synthetic.txt" (boolIf (textEq n "bytesize-212") "/Users/oobi/Documents/issue-laws-work/bytesize-212.txt" "/Users/oobi/Documents/issue-laws-work/evidence/s2/issues/{n}.txt")
+def endOf : RunRecord -> RunEnd := fun (r : RunRecord) => boolIf (headIs "exit 0" r) byItself (boolIf (headIs "timed out" r) byTime byFault)
+def evalRuns : StderrText -> Option EvalCount := fun (t : StderrText) => bind (listGet (filter isEvalLine (textLines t)) 0) (fun (l : StderrText) => intOf (textTrim (fieldAt " runs" (fieldAt "/" l 1) 0)))
+def cutOf : RunText -> Cut := fun (r : RunText) => boolIf (headIs "timed out" (first r)) cutByTime (boolIf (headIs "exit 0" (first r)) (option cutUnknown (fun (n : EvalCount) => boolIf (intLt n 2399) notCut cutByTokens) (evalRuns (second r))) cutUnknown)
+def statedOf : ProgramFacts -> Stated := fun (p : ProgramFacts) => boolIf (intLt 0 (second p)) (someLaws (second p)) (boolIf (textEq (textTrim (first p)) "") noOutput noDefinition)
+def legalityOf : Judged -> Legality := fun (j : Judged) => either (fun (_ : Unit) => nothingToCheck) (fun (r : Sum Unit LawCount) => either (fun (_ : Unit) => nothingToCheck) (fun (_ : LawCount) => boolIf (intEq (second j) 0) legal (boolIf (intEq (second j) 1) notLegal checkFault)) r) (first j)
+def rowOf : RunFacts -> RowText := fun (f : RunFacts) => "| {first f} | {statedCell (first (second f))} | {cutCell (first (second (second f)))} | {legalCell (first (second (second (second f))))} | {shareCell (first (second f)) (first (second (second (second (second f)))))} | {shareCell (first (second f)) (second (second (second (second (second f)))))} |"
+
+-- LAWS
+-- The command of arm A with exactly two differences: no grammar, and 2400 tokens for 900.
+def lawModel : Path Text (textJoin " " (eModel "P")) (textReplace " -jf S" "" (textReplace " -n 900 " " -n 2400 " (textJoin " " (map utf8 (modelCmd "S" "P"))))) := refl
+def lawIssueFile : Path (List IssuePath) (map issueFile (texts ["georust-geo-1605", "synthetic", "bytesize-212"])) (texts ["/Users/oobi/Documents/issue-laws-work/evidence/s2/issues/georust-geo-1605.txt", "/Users/oobi/Documents/issue-laws-work/issues/synthetic.txt", "/Users/oobi/Documents/issue-laws-work/bytesize-212.txt"]) := refl
+-- Only the first line of the record counts. The output of the model can contain the same words.
+def lawEnd : Path (List RunEnd) (map endOf (texts ["exit 0\nexit 1", "exit 0", "timed out\nexit 0", "exit 1\nexit 0", "exit 01\n", "killed by a signal\n", "cannot start", "over the output cap", ""])) (runEnds [byItself, byItself, byTime, byFault, byFault, byFault, byFault, byFault, byFault]) := refl
+-- The two lines of llama.cpp with a number. The prompt line and the parameter line are not the count.
+def perfText : EvalCount -> StderrText := fun (n : EvalCount) => "generate: n_predict = 2400, n_keep = 0\ncommon_perf_print: prompt eval time =     900.10 ms /  2400 tokens (    1.82 ms per token,   549.94 tokens per second)\ncommon_perf_print:        eval time =    5123.45 ms /  {intToText n} runs   (   52.82 ms per token,    18.93 tokens per second)\n"
+def lawTokens : Path (List (Option EvalCount)) (map evalRuns (texts [perfText 97, "generate: n_predict = 2400, n_keep = 0\n", "common_perf_print: prompt eval time = 1.00 ms / 2400 tokens\n", ""])) (evalCounts [some 97, noCount, noCount, noCount]) := refl
+-- The first token comes from the prompt evaluation, so 2400 tokens are 2399 runs.
+def lawCut : Path (List Cut) (map cutOf (runTexts [pair "exit 0\n" (perfText 2398), pair "exit 0\n" (perfText 2399), pair "exit 0\n" "n_predict = 2400", pair "timed out\n" "", pair "exit 1\n" (perfText 5)])) (cuts [notCut, cutByTokens, cutUnknown, cutByTime, cutUnknown]) := refl
+def lawStated : Path (List Stated) (map statedOf (programFacts [pair "" 0, pair " \n" 0, pair "-- no law" 0, pair "def a : T := x" 1])) (statedList [noOutput, noOutput, noDefinition, someLaws 1]) := refl
+def lawLegality : Path (List Legality) (map legalityOf (judgedList [pair noOutput 0, pair noDefinition 0, pair (someLaws 2) 0, pair (someLaws 2) 1, pair (someLaws 2) 2])) (legalities [nothingToCheck, nothingToCheck, legal, notLegal, checkFault]) := refl
+def lawRow : Path (List RowText) (map rowOf (runFacts [pair "a" (pair (someLaws 3) (pair notCut (pair legal (pair 3 2)))), pair "b" (pair (someLaws 2) (pair cutByTokens (pair notLegal (pair 1 1)))), pair "c" (pair noDefinition (pair cutByTime (pair nothingToCheck (pair 0 0)))), pair "d" (pair noOutput (pair cutUnknown (pair checkFault (pair 0 0))))])) (texts ["| a | 3 | no | legal | 3 of 3 | 2 of 3 |", "| b | 2 | token limit | NOT legal | 1 of 2 | 1 of 2 |", "| c | no law stated | time limit | - | - | - |", "| d | no output | not known | CHECK FAULT | - | - |"]) := refl

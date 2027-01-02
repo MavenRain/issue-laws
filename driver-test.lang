@@ -1,0 +1,101 @@
+-- Local driver regressions. Each run gets a fresh directory, with no downloads or model commands.
+import "s2-select.lang" (command, makeDir, save, ended, failed, onInt, thenOk, withRequired)
+import "s3-fetch.lang" (checkout, quiet, requiredText, temporary)
+import "s4-e-session.lang" (WorkPath, withErrand)
+import "law-check.lang" (recordFirstRed, firstRecord, RecordPath)
+import "s5-fetch-rules.lang" (shaA, shaB)
+import "issue-laws.lang" (clearOutputs, issueOutputs)
+import "s4-c-gate.lang" (decidedRun)
+import "s4-c-sums.lang" (saveSums, publishSums)
+import "s4-rate.lang" (withIssueRow)
+import "s4-b-rank.lang" (fromCompletedRun)
+import "s4-b-embed.lang" (embedCmd, shownCommand)
+import "s4-a3-lists.lang" (verifiedStatus)
+
+def TestDir : Type 0 := Text
+def Step : Type 0 := Script ExitCode
+def expectedExit : ExitCode -> ExitCode -> Bool := fun (wanted actual : ExitCode) => intEq (natToInt (exitCodeNat actual)) (natToInt (exitCodeNat wanted))
+def lawExpectedExit : Path (List Bool) (listAppend (map (expectedExit (exitCodeOf 1)) [exitCodeOf 0, exitCodeOf 1, exitCodeOf 2, exitCodeOf 130]) [expectedExit (exitCodeOf 3) (exitCodeOf 3), expectedExit (exitCodeOf 0) (exitCodeOf 0), expectedExit (exitCodeOf 0) (exitCodeOf 1)]) [false, true, false, false, true, true, false] := refl
+
+def good : Step := ended (exitCodeOf 0)
+def steps : List Step -> Step := fun (xs : List Step) => fold thenOk good xs
+def expect : Text -> ExitCode -> Step -> Step := fun (name : Text) (wanted : ExitCode) (s : Step) => scriptBind ExitCode ExitCode s (fun (actual : ExitCode) => boolIf (expectedExit wanted actual) good (failed "{name}: unexpected exit {intToText (natToInt (exitCodeNat actual))}"))
+def unchanged : Text -> Text -> Step := fun (p t : Text) => requiredText (command ["/bin/cat", p]) (fun (out : Text) => boolIf (textEq out t) good (failed "{p} changed"))
+def absent : Text -> Step := fun (p : Text) => quiet (command ["/bin/test", "!", "-e", p]) good
+def manifestTests : TestDir -> Step := fun (d : TestDir) => steps [
+  makeDir d (save "{d}/SHA256.txt" "old" good),
+  expect "empty listing" (exitCodeOf 1) (saveSums d "{d}/SHA256.txt" true good),
+  expect "missing root" (exitCodeOf 1) (saveSums "{d}/missing" "{d}/SHA256.txt" true good),
+  save "{d}/file name" "new" good,
+  expect "failed child" (exitCodeOf 1) (saveSums d "{d}/SHA256.txt" false good),
+  requiredText (command ["/usr/bin/shasum", "-a", "256", "{d}/file name"]) (fun (prior : Text) =>
+    save "{d}/file name" "changed" (expect "file changed after hashing" (exitCodeOf 1) (publishSums "{d}/SHA256.txt" prior good))),
+  unchanged "{d}/SHA256.txt" "old",
+  saveSums d "{d}/SHA256.txt" true good,
+  requiredText (command ["/usr/bin/shasum", "-a", "256", "{d}/file name"]) (unchanged "{d}/SHA256.txt")]
+def retryTests : TestDir -> Step := fun (d : TestDir) => steps [
+  makeDir "{d}/id/a" (save "{d}/id/a/report.txt" "old" good),
+  makeDir "{d}/id/a2" (save "{d}/id/a2/laws.lang" "old" good),
+  save "{d}/id/prompt.txt" "prompt" good,
+  decidedRun (pair d (pair "id" "url")),
+  absent "{d}/id/a/report.txt",
+  absent "{d}/id/a2/laws.lang",
+  save "{d}/id/model.json" "\{" good,
+  save "{d}/id/a2/laws.rejected.lang" "old" good,
+  decidedRun (pair d (pair "id" "url")),
+  absent "{d}/id/a2/laws.rejected.lang",
+  unchanged "{d}/id/prompt.txt" "prompt",
+  unchanged "{d}/id/model.json" "\{",
+  expect "missing control row" (exitCodeOf 1) (withIssueRow nil "id" (fun (_ _ : Text) => good))]
+def recordedTests : TestDir -> Step := fun (d : TestDir) => steps [
+  makeDir d (save "{d}/stdout.txt" "saved" good),
+  expect "run interrupted" (exitCodeOf 1) (fromCompletedRun d (fun (_ : Text) => good)),
+  save "{d}/run.txt" "exit 1\n{shownCommand (embedCmd "{d}/input.txt")}\n" good,
+  expect "failed backend" (exitCodeOf 1) (fromCompletedRun d (fun (_ : Text) => good)),
+  save "{d}/run.txt" "exit 0\n{shownCommand (embedCmd "{d}/other.txt")}\n" good,
+  expect "wrong input path" (exitCodeOf 1) (fromCompletedRun d (fun (_ : Text) => good)),
+  save "{d}/run.txt" "exit 0\n{shownCommand (embedCmd "{d}/input.txt")}\n" good,
+  fromCompletedRun d (fun (s : Text) => boolIf (textEq s "saved") good (failed "lost embedding output")),
+  save "{d}/a3.status.txt" "exit 125\n" good,
+  expect "failed extractor" (exitCodeOf 1) (verifiedStatus "{d}/a3" good),
+  save "{d}/a3.status.txt" "exit 0\nreal 2\n" good,
+  verifiedStatus "{d}/a3" good]
+def checks : WorkPath -> TestDir -> Step := fun (langc : WorkPath) (d : TestDir) => steps [
+  recordedTests "{d}/records",
+  manifestTests "{d}/sums",
+  retryTests "{d}/runs",
+  save "{d}/saved" "original" good,
+  expect "failed fetch" (exitCodeOf 1) (withRequired (command ["/usr/bin/false"]) (fun (_ : Nat) (out _ : Text) => save "{d}/saved" out good)),
+  expect "earlier failure" (exitCodeOf 7) (thenOk (ended (exitCodeOf 7)) (save "{d}/saved" "later" good)),
+  save "{d}/model.json" "old" good,
+  clearOutputs d issueOutputs good,
+  absent "{d}/model.json",
+  makeDir "{d}/laws.lang" (save "{d}/laws.lang/keep" "ok" good),
+  expect "blocked cleanup" (exitCodeOf 3) (clearOutputs d issueOutputs good),
+  unchanged "{d}/laws.lang/keep" "ok",
+  unchanged "{d}/saved" "original",
+  save "{d}/source.lang" "def lawRole : Path Bool true true := refl\n" good,
+  expect "green instead of red" (exitCodeOf 1) (recordFirstRed langc "{d}/source.lang" "{d}/red.json" "lawRole"),
+  absent "{d}/red.json",
+  save "{d}/source.lang" "def lawRole : Path Bool false true := refl\n" good,
+  expect "wrong law" (exitCodeOf 1) (recordFirstRed langc "{d}/source.lang" "{d}/red.json" "lawOther"),
+  absent "{d}/red.json",
+  recordFirstRed langc "{d}/source.lang" "{d}/red.json" "lawRole",
+  expect "record already exists" (exitCodeOf 1) (recordFirstRed langc "{d}/source.lang" "{d}/saved" "lawRole"),
+  unchanged "{d}/saved" "original",
+  expect "another writer finished first" (exitCodeOf 1) (firstRecord "{d}/race.json" (fun (p : RecordPath) (publish : Step) =>
+    save "{d}/race.json" "first" (save p "second" publish))),
+  unchanged "{d}/race.json" "first",
+  makeDir "{d}/t-0123456" (save "{d}/t-0123456/file" "source" good),
+  quiet (command ["/usr/bin/tar", "-czf", "{d}/parent.tar.gz", "-C", d, "t-0123456"]) good,
+  expect "wrong commit" (exitCodeOf 1) (checkout "{d}/parent" "" shaB),
+  absent "{d}/parent",
+  absent "{d}/parent.part",
+  checkout "{d}/parent" "" shaA,
+  unchanged "{d}/parent/file" "source",
+  save "{d}/parent/file" "keep" good,
+  expect "occupied" (exitCodeOf 1) (checkout "{d}/parent" "" shaA),
+  unchanged "{d}/parent/file" "keep",
+  absent "{d}/parent.part"]
+
+def main : Entry := entryOf 128000000 0 (withErrand (fun (compiler : WorkPath) => temporary (checks compiler))) onInt

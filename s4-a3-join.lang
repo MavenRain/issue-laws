@@ -1,0 +1,6 @@
+-- issue-laws S4, extractor A3: the join of unit 1 (s4-a3.lang) and unit 2 (s4-a3-forms.lang). The law is in s4-a3-join-laws.lang.
+import "issue-laws.lang" (IssueText)
+import "s4-a3.lang" (CandidatesA3, candidatesFrom)
+import "s4-a3-forms.lang" (formsOf)
+
+def candidatesA3 : IssueText -> CandidatesA3 := candidatesFrom formsOf

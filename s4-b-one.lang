@@ -1,0 +1,26 @@
+-- issue-laws S4, arm B: the request of one issue. Entry: one ISSUE (a child of `prepare` in s4-b-run.lang). No model run.
+-- The child makes the lists of A3 again from the saved forms, and it stops if they are not the frozen a3.json. Then it cuts them to the ranked lists.
+import "issue-laws.lang" (IssueText, texts, candLines, sanitize)
+import "s2-select.lang" (command, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (withLong)
+import "s4-a3.lang" (CandidatesA3, candidatesFrom, promptA3, schemaA3)
+import "s4-a3-lists.lang" (jsonA3, issueFile, folder, told)
+import "s4-a3-blocks.lang" (FormTable, reading, withIssue, withTable, allSaved, lookUp)
+import "s4-a3-rules.lang" (IssueName, FilePath, Folder, promptPart, schemaPart, sumsPart)
+import "s4-a3-one.lang" (isZero, writeOnce)
+import "s4-b-rank.lang" (TextLists, LineCount, ReadLists, textListsOf, cutA3, readLists)
+import "s4-b-rules.lang" (SumsText, WhichList, ChoiceFault, rankRoot, requestsB, rankedFile, requestIn, choiceOf, isSameLists)
+
+def good : Script ExitCode := ended (exitCodeOf 0)
+def hashesOf : List FilePath -> (SumsText -> Script ExitCode) -> Script ExitCode := fun (ps : List FilePath) (k : SumsText -> Script ExitCode) => withLong (listAppend (command ["/usr/bin/shasum", "-a", "256"]) ps) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (k out) (failed "STOP: {err}"))
+def shownWhich : WhichList -> Text := fun (w : WhichList) => either (fun (_ : Unit) => "fails") (fun (a : Sum Unit (Sum Unit Unit)) => either (fun (_ : Unit) => "calls") (fun (b : Sum Unit Unit) => either (fun (_ : Unit) => "values") (fun (_ : Unit) => "functions") b) a) w
+def shownFault : ChoiceFault -> Text := fun (f : ChoiceFault) => "the ranked list `{shownWhich (first f)}` {either (fun (_ : Unit) => "has an item that is not in the A3 list") (fun (_ : Unit) => "does not have the order of the A3 list") (second f)}"
+def summedIn : Folder -> IssueName -> Script ExitCode -> Script ExitCode := fun (requests : Folder) (n : IssueName) (next : Script ExitCode) => hashesOf (texts [requestIn requests n promptPart, requestIn requests n schemaPart]) (fun (s : SumsText) => writeOnce (requestIn requests n sumsPart) s next)
+def requestedIn : Folder -> IssueName -> IssueText -> CandidatesA3 -> Script ExitCode := fun (requests : Folder) (n : IssueName) (s : IssueText) (c : CandidatesA3) => option (failed "STOP: {n}: no kind has candidates, so there is no request") (fun (schema : Text) => makeDir "{requests}/{n}" (writeOnce (requestIn requests n promptPart) (promptA3 c (sanitize s)) (writeOnce (requestIn requests n schemaPart) schema (summedIn requests n good)))) (schemaA3 c)
+-- The typed lists after the cut must have the same texts as the ranked file, and the number of issue lines must be that of A3.
+def isExactCut : TextLists -> LineCount -> CandidatesA3 -> Bool := fun (t : TextLists) (n : LineCount) (c : CandidatesA3) => boolAnd (isSameLists t (textListsOf c)) (intEq n (natToInt (listLen (candLines (second c)))))
+def cutTo : Folder -> IssueName -> IssueText -> LineCount -> TextLists -> CandidatesA3 -> Script ExitCode := fun (requests : Folder) (n : IssueName) (s : IssueText) (lines : LineCount) (t : TextLists) (c : CandidatesA3) => boolIf (isExactCut t lines c) (told "{n}: each of the four ranked lists is a subsequence of its A3 list" (requestedIn requests n s c)) (failed "STOP: {n}: the lists after the cut are not the ranked lists")
+def fromRanked : Folder -> IssueName -> IssueText -> CandidatesA3 -> ReadLists -> Script ExitCode := fun (requests : Folder) (n : IssueName) (s : IssueText) (c : CandidatesA3) (l : ReadLists) => either (fun (f : ChoiceFault) => failed "STOP: {n}: {shownFault f}") (fun (t : TextLists) => cutTo requests n s (second l) t (cutA3 t c)) (choiceOf (textListsOf c) (first l))
+def fromA3 : Folder -> Folder -> IssueName -> IssueText -> CandidatesA3 -> Script ExitCode := fun (ranks requests : Folder) (n : IssueName) (s : IssueText) (c : CandidatesA3) => reading "{folder n}/blocks/a3.json" (fun (j : Text) => boolIf (textEq j "{jsonA3 c}\n") (reading (rankedFile ranks n) (fun (r : Text) => option (failed "STOP: {rankedFile ranks n} does not have the form of a list file") (fromRanked requests n s c) (readLists r))) (failed "STOP: {n}: the candidates are not equal to the frozen a3.json"))
+def madeFor : Folder -> Folder -> IssueName -> Script ExitCode := fun (ranks requests : Folder) (n : IssueName) => reading (issueFile n) (fun (s : IssueText) => withTable n s (fun (t : FormTable) => boolIf (allSaved t s) (fromA3 ranks requests n s (candidatesFrom (lookUp t) s)) (failed "STOP: a block text is not in the saved forms")))
+def one : Entry := entryOf 64000000 0 (withIssue (fun (n : IssueName) (_ : Text) => madeFor rankRoot requestsB n)) onInt

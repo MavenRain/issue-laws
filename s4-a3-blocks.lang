@@ -1,0 +1,78 @@
+-- issue-laws S4, extractor A3: the forms of each fenced block, made in one child process for each block. No model run.
+-- `candidatesFrom` applies its parameter only to the block texts of the issue (`blockCode` in `blockFinds`). So a saved copy of
+-- `formsOf` for these texts gives the same lists. The laws are in s4-a3-blocks-laws.lang.
+import "issue-laws.lang" (IssueText, SourceText, Stretch, noTexts, has, anyTrue, allTrue, member, dropLast, sanitize)
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, utf8, statusOk)
+import "s3-fetch.lang" (work, withLong, langc, requiredText, quiet, unusedPath)
+import "s4-a3.lang" (Forms, Block, IssuePart, partsOf, blockCode, candidatesFrom, foundIn, flat)
+import "s4-a3-forms.lang" (formsOf)
+import "s4-a3-lists.lang" (IssueId, JsonText, development, fullLists, jsonA3, told, issueFile, folder, compareCommandFor, requireSet, verifiedStatus)
+
+def BlockCode : Type 0 := SourceText
+def BlockNo : Type 0 := Int
+def FormList : Type 0 := List SourceText
+def FormRow : Type 0 := Prod BlockCode FormList
+def FormTable : Type 0 := List FormRow
+def noRows : FormTable := nil
+def noForm : Option FormList := none
+def noJson : Option JsonText := none
+def blockResult : Nat -> Text -> Option Text := fun (code : Nat) (out : Text) => boolIf (statusOk code) (some out) none
+def lawBlockResult : Path (List (Option Text)) [blockResult 0 "abc", blockResult 0 "\n", blockResult 1 "partial", blockResult 137 ""] [some "abc", some "\n", none, none] := refl
+
+-- The block texts of an issue, in the order of the text: the arguments that `candidatesFrom` gives to its parameter.
+def blockCodes : IssueText -> List BlockCode := fun (s : IssueText) => fold (fun (p : IssuePart) (acc : List BlockCode) => either (fun (b : Block) => cons (blockCode b) acc) (fun (_ : Stretch) => acc) p) noTexts (partsOf (sanitize s))
+
+-- The file of one block: each form and then one mark. The text after the last mark is not a form.
+def formMark : Text := "␞"
+def showForms : FormList -> Text := fun (xs : FormList) => textJoin "" (map (fun (x : SourceText) => textConcat x formMark) xs)
+def readForms : Text -> FormList := fun (t : Text) => dropLast (textSplit formMark t)
+
+-- `lookUp` gives an empty list for a text that is not saved. `withSaved` applies it only when all block texts of the issue are saved.
+def formsFor : FormTable -> BlockCode -> Option FormList := fun (t : FormTable) (c : BlockCode) => fold (fun (r : FormRow) (acc : Option FormList) => boolIf (textEq (first r) c) (some (second r)) acc) noForm t
+def isSaved : FormTable -> BlockCode -> Bool := fun (t : FormTable) (c : BlockCode) => option false (fun (_ : FormList) => true) (formsFor t c)
+def allSaved : FormTable -> IssueText -> Bool := fun (t : FormTable) (s : IssueText) => allTrue (map (isSaved t) (blockCodes s))
+def lookUp : FormTable -> Forms := fun (t : FormTable) (c : SourceText) => option noTexts (fun (xs : FormList) => xs) (formsFor t c)
+def Listing : Type 0 := Forms -> IssueText -> JsonText
+def withSaved : Listing -> FormTable -> IssueText -> Option JsonText := fun (f : Listing) (t : FormTable) (s : IssueText) => boolIf (allSaved t s) (some (f (lookUp t) s)) noJson
+def cappedList : Listing := fun (fs : Forms) (s : IssueText) => jsonA3 (candidatesFrom fs s)
+def fullList : Listing := fun (fs : Forms) (s : IssueText) => jsonA3 (fullLists (sanitize s) (flat (foundIn fs (sanitize s))))
+
+-- The children. Arguments: the issue, and for `forms` the number of the block.
+def blockFile : IssueId -> BlockNo -> Text -> Text := fun (n : IssueId) (i : BlockNo) (kind : Text) => "{folder n}/blocks/{intToText i}.{kind}"
+def reading : Text -> (Text -> Script ExitCode) -> Script ExitCode := fun (p : Text) => requiredText (command ["/bin/cat", p])
+def readingForms : Text -> (Text -> Script ExitCode) -> Script ExitCode := fun (p : Text) (k : Text -> Script ExitCode) => verifiedStatus p (reading p k)
+def withIssue : (IssueId -> Text -> Script ExitCode) -> Script ExitCode := fun (k : IssueId -> Text -> Script ExitCode) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: ENTRY ISSUE [BLOCK]") (fun (b : Bytes) => boolIf (member development (utf8 b)) (k (utf8 b) (option "" utf8 (listGet args 1))) (failed "not a development issue")) (listGet args 0))
+def tellForms : FormList -> Script ExitCode := fun (xs : FormList) => boolIf (anyTrue (map (fun (x : SourceText) => has x formMark) xs)) (failed "a form has the mark") (told (showForms xs) (ended (exitCodeOf 0)))
+def forms : Entry := entryOf 64000000 0 (withIssue (fun (n : IssueId) (i : Text) => reading "{folder n}/blocks/{i}.txt" (fun (c : Text) => tellForms (formsOf c)))) onInt
+def TableStep : Type 0 := BlockNo -> FormTable -> Script ExitCode
+def withTable : IssueId -> IssueText -> (FormTable -> Script ExitCode) -> Script ExitCode := fun (n : IssueId) (s : IssueText) (k : FormTable -> Script ExitCode) => fold (fun (_ : BlockCode) (rest : TableStep) (i : BlockNo) (t : FormTable) => reading (blockFile n i "txt") (fun (c : Text) => readingForms (blockFile n i "forms") (fun (f : Text) => rest (intAdd i 1) (cons (pair c (readForms f)) t)))) (fun (_ : BlockNo) (t : FormTable) => k t) (blockCodes s) 0 noRows
+def listed : Listing -> Script ExitCode := fun (f : Listing) => withIssue (fun (n : IssueId) (_ : Text) => reading (issueFile n) (fun (s : Text) => withTable n s (fun (t : FormTable) => option (failed "a block text is not in the saved forms") (fun (j : JsonText) => told j (ended (exitCodeOf 0))) (withSaved f t s))))
+def a3 : Entry := entryOf 64000000 0 (listed cappedList) onInt
+def a3All : Entry := entryOf 64000000 0 (listed fullList) onInt
+
+-- The parent. All its files are in `lists/ISSUE/blocks`, which it makes new.
+def here : Text := "{work}/s4-a3-blocks.lang"
+def ran : IssueId -> Text -> Text -> Text -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (e i p : Text) (next : Script ExitCode) =>
+  withLong (command ["/usr/bin/time", "-p", langc, "run", here, e, n, i]) (fun (code : Nat) (out err : Text) =>
+    told "{n} {e} {i} exit {intToText (natToInt code)} {textReplace "\n" " " (textSlice err 0 200)}"
+      (save "{p}.status.txt" "exit {intToText (natToInt code)}\n{textSlice err 0 600}"
+        (option (failed "failed child at {p}") (fun (result : Text) => save p result next) (blockResult code out))))
+def eachBlock : IssueId -> List BlockCode -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (cs : List BlockCode) (next : Script ExitCode) => fold (fun (c : BlockCode) (rest : BlockNo -> Script ExitCode) (i : BlockNo) => save (blockFile n i "txt") c (ran n "forms" (intToText i) (blockFile n i "forms") (rest (intAdd i 1)))) (fun (_ : BlockNo) => next) cs 0
+-- Direct A3 may have run out of memory. Compare bytes only when it supplied a current reference.
+def sameBytes : IssueId -> Text -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (s : Text) (next : Script ExitCode) =>
+  withLong (command ["/bin/test", "-e", "{folder n}/{s}.json"]) (fun (code : Nat) (_ _ : Text) =>
+    boolIf (statusOk code)
+      (requireSet n s (quiet (command ["/usr/bin/cmp", "{folder n}/{s}.json", "{folder n}/blocks/{s}.json"]) next))
+      (unusedPath "{folder n}/{s}.json" (told "{n} {s}: no direct reference" next)))
+def slurps : IssueId -> Command := fun (n : IssueId) => command ["--slurpfile", "o", "{folder n}/old.json", "--slurpfile", "n", "{folder n}/blocks/a3.json", "--slurpfile", "p", "{folder n}/oldAll.json", "--slurpfile", "q", "{folder n}/blocks/a3All.json", "--slurpfile", "s", "{work}/out/s4-c/{n}/schema.json"]
+def comparing : IssueId -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (next : Script ExitCode) =>
+  requireSet n "old" (requireSet n "oldAll" (verifiedStatus "{folder n}/blocks/a3.json" (verifiedStatus "{folder n}/blocks/a3All.json"
+    (requiredText (compareCommandFor n (slurps n)) (fun (out : JsonText) => save "{folder n}/blocks/compare.json" out next)))))
+def issueSteps : IssueId -> IssueText -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (s : IssueText) (next : Script ExitCode) => eachBlock n (blockCodes s) (ran n "a3" "" "{folder n}/blocks/a3.json" (ran n "a3All" "" "{folder n}/blocks/a3All.json" (sameBytes n "a3" (sameBytes n "a3All" (comparing n next)))))
+def oneIssue : IssueId -> Script ExitCode -> Script ExitCode := fun (n : IssueId) (next : Script ExitCode) =>
+  boolIf (member development n)
+    (quiet (command ["/bin/test", "!", "-L", folder n])
+      (quiet (command ["/bin/rm", "-rf", "{folder n}/blocks"])
+        (unusedPath "{folder n}/blocks" (makeDir "{folder n}/blocks" (reading (issueFile n) (fun (s : Text) => issueSteps n s next))))))
+    (failed "not a development issue")
+def all : Entry := entryOf 64000000 0 (fold oneIssue (ended (exitCodeOf 0)) development) onInt

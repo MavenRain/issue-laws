@@ -1,0 +1,95 @@
+-- issue-laws S2 step 4, part 3, arm E: hashes, facts about repair-lang, and the checks of the pure files. No model run.
+-- The laws and measured entries check the sources and their negative controls. They preserve the original refusal records.
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (work, langc, withLong, requiredText)
+import "s3-run.lang" (Control, verifyStubs)
+import "law-check.lang" (recordCheck, passing)
+import "s4-laws.lang" (told, mustPass)
+import "issue-laws.lang" (RepairText, claimFails, renderBody)
+
+def errgrep : Text := "/Users/oobi/.local/bin/errgrep"
+def repairLangc : Text := "/Users/oobi/Documents/repair-lang/build/langc"
+def ProbeName : Type 0 := Text
+def ProbeSource : Type 0 := Text
+def Probe : Type 0 := Prod ProbeName ProbeSource
+def probes : List Probe -> List Probe := fun (xs : List Probe) => xs
+def shown : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => withLong c (fun (code : Nat) (out err : Text) => told "$ {textSlice (textJoin " " c) 0 160}\n{textSlice out 0 1500}{textSlice err 0 300}[exit {intToText (natToInt code)}]" next)
+def probed : Probe -> Script ExitCode -> Script ExitCode := fun (p : Probe) (next : Script ExitCode) => save "{work}/out/s4-e-probe/{first p}.lang" (second p) (withLong (command [repairLangc, "check", "--json", "{work}/out/s4-e-probe/{first p}.lang"]) (fun (code : Nat) (out _ : Text) => told "probe {first p}: exit {intToText (natToInt code)} {textSlice out 0 260}" next))
+def literals : List Probe := probes [
+  pair "cons" "def x : Bytes := bytes (cons 97 nil)\n",
+  pair "blit" "def x : Bytes := b\"a\"\n",
+  pair "bytesText" "def x : Bytes := bytes \"a\"\n",
+  pair "textToBytes" "def x : Bytes := textToBytes \"a\"\n",
+  pair "big" "def x : Bytes := bytes (cons 300 nil)\n",
+  pair "listlit" "def x : Bytes := bytes [97, 98]\n"]
+def sums : Text -> Command := fun (f : Text) => command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{work}/evidence/s2/{f}"]
+
+-- The example of the prompt, read from the source of eExample, because a file with a law that fails cannot be imported.
+def pieceOf : Text -> Text -> Nat -> Text := fun (sep t : Text) (i : Nat) => option "" (fun (x : Text) => x) (listGet (textSplit sep t) i)
+def exampleOf : Text -> RepairText := fun (source : Text) => textReplace "\\n" "\n" (pieceOf "\"\ndef eRules" (pieceOf "must be an error:\\n" source 1) 0)
+-- Exactly the text that the renderer of arm A gives for: fails read_dial("80x").
+def wantedBody : RepairText := renderBody (second (claimFails 3 (pair "read_dial" "\"80x\"")))
+def validExample : RepairText -> Bool := fun (example : RepairText) =>
+  boolAnd (intEq (natToInt (listLen (textSplit ":= " example))) 2) (textEq (textTrim (pieceOf ":= " example 1)) wantedBody)
+def lawExampleBody : Path (List Bool) (map validExample ["def test := {wantedBody}\n", "def test := wrong", "", "def test := {wantedBody}\nother := x", "def test := {wantedBody} := x"]) [true, false, false, false, false] := refl
+def noMatches : Nat -> Bool := fun (code : Nat) => intEq (natToInt code) 1
+def lawSearchStatus : Path (List Bool) (map noMatches [0, 1, 2, 125]) [false, true, false, false] := refl
+def checkExample : RepairText -> Script ExitCode -> Script ExitCode := fun (example : RepairText) (next : Script ExitCode) =>
+  boolIf (validExample example) (told "OK: the example spells read_dial(\"80x\")" next) (failed "THE EXAMPLE IS DIFFERENT\nwanted: {wantedBody}")
+def exampleChecked : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) =>
+  requiredText (command ["/bin/cat", "{work}/s4-e.lang"]) (fun (source : Text) =>
+    requiredText (command ["/bin/cat", "{work}/prelude.lang"]) (fun (vocab : Text) =>
+      checkExample (exampleOf source)
+        (save "{work}/out/s4-e-probe/example.lang" "{vocab}\n{exampleOf source}"
+          (mustPass (command [repairLangc, "check", "--json", "{work}/out/s4-e-probe/example.lang"]) next))))
+
+-- The example name must not occur in an issue (exit 1). Counts only: the directories have test issues. The last search is the positive control.
+def places : Command := command ["{work}/evidence/s2/issues", "{work}/evidence/s2/pool", "{work}/issues", "{work}/bytesize-212.txt"]
+def counted : Text -> Command := fun (word : Text) => listAppend (command [errgrep, "-c", word]) places
+def absentInIssues : Text -> Script ExitCode -> Script ExitCode := fun (word : Text) (next : Script ExitCode) =>
+  withLong (counted word) (fun (code : Nat) (_ err : Text) =>
+    boolIf (noMatches code) next (failed "expected no matches for {word}, search exit {intToText (natToInt code)}: {err}"))
+def namesChecked : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) =>
+  absentInIssues "read_dial" (absentInIssues "80x" (mustPass (command [errgrep, "-c", "read_dial", "{work}/s4-e.lang"]) next))
+
+def facts : Script ExitCode := shown (command [errgrep, "--limit", "8", "--max-columns", "200", "eval time|total time", "{work}/out/s4-a-run2/georust-wkt-169/model.stderr.txt"]) (shown (command ["/usr/bin/wc", "-c", "{work}/bytesize-212.txt", "{work}/issues/synthetic.txt"]) (shown (command ["/usr/bin/uptime"]) (shown (command ["/bin/ls", "{work}/out"]) (ended (exitCodeOf 0)))))
+def looked : Script ExitCode := makeDir "{work}/out/s4-e-probe" (exampleChecked (namesChecked (fold probed facts literals)))
+def recon : Entry := entryOf 64000000 0 (mustPass (sums "issues/SHA256.txt") (mustPass (sums "control/SHA256.txt") (mustPass (sums "arm-a/SHA256.txt") (mustPass (sums "arm-a/SHA256-run2.txt") (mustPass (sums "arm-a/SHA256-run2-geo.txt") (mustPass (sums "arm-a/useful/SHA256.txt") (mustPass (sums "arm-a/useful/SHA256-a2.txt") looked))))))) onInt
+def example : Entry := entryOf 64000000 0 (makeDir "{work}/out/s4-e-probe" (exampleChecked (namesChecked (ended (exitCodeOf 0))))) onInt
+
+def Evidence : Type 0 := Text
+def Stub : Type 0 := Control
+def stubs : List Stub -> List Stub := fun (xs : List Stub) => xs
+def mustBeGreen : Text -> Evidence -> List Stub -> Script ExitCode -> Script ExitCode := fun (file : Text) (e : Evidence) (xs : List Stub) (next : Script ExitCode) =>
+  recordCheck langc file "{work}/evidence/s2/{e}.json" passing (verifyStubs langc "{work}/evidence/s2/red" "e-" file xs next)
+
+def eStubs : List Stub := stubs [
+  pair "lawPromptSafe" "def ePrompt : RepairText -> IssueText -> PromptText := fun (vocab : RepairText) (issue : IssueText) => numbered issue",
+  pair "lawProgram" "def eProgram : ModelText -> RepairText := fun (out : ModelText) => \"\"",
+  pair "lawCited" "def lawsOf : RepairText -> List CitedLaw := fun (program : RepairText) => noLaws",
+  pair "lawReadBack" "def claimOfLaw : CitedLaw -> Option Claim := fun (l : CitedLaw) => noClaimRead",
+  pair "lawEPlan" "def ePlan : List SelectionRow -> List DevIssue := fun (rows : List SelectionRow) => noIssues"]
+def eChecked : Script ExitCode -> Script ExitCode := mustBeGreen "{work}/s4-e.lang" "green-e" eStubs
+def laws : Entry := entryOf 64000000 0 (makeDir "{work}/out/s4-e-probe" (exampleChecked (namesChecked (eChecked (ended (exitCodeOf 0)))))) onInt
+
+def mStubs : List Stub := stubs [
+  pair "lawModel" "def eModel : PromptPath -> Command := fun (p : PromptPath) => command [p]",
+  pair "lawIssueFile" "def issueFile : IssueName -> IssuePath := fun (n : IssueName) => n",
+  pair "lawEnd" "def endOf : RunRecord -> RunEnd := fun (r : RunRecord) => byItself",
+  pair "lawTokens" "def evalRuns : StderrText -> Option EvalCount := fun (t : StderrText) => noCount",
+  pair "lawCut" "def cutOf : RunText -> Cut := fun (r : RunText) => notCut",
+  pair "lawStated" "def statedOf : ProgramFacts -> Stated := fun (p : ProgramFacts) => noOutput",
+  pair "lawLegality" "def legalityOf : Judged -> Legality := fun (j : Judged) => legal",
+  pair "lawRow" "def rowOf : RunFacts -> RowText := fun (f : RunFacts) => \"\""]
+def mChecked : Script ExitCode -> Script ExitCode := mustBeGreen "{work}/s4-e-measure.lang" "green-e-measure" mStubs
+def measured : Entry := entryOf 64000000 0 (mChecked (ended (exitCodeOf 0))) onInt
+
+-- Copy the driver with its imports resolved, leaving the original RED records intact.
+def runStubs : List Stub := stubs [pair "lawCutText" "def textOf : Bytes -> ModelText := fun (_ : Bytes) => \"\""]
+def reportStubs : List Stub := stubs [
+  pair "lawReport" "def reportOf : JudgedLaw -> ReportText := fun (j : JudgedLaw) => \"\"",
+  pair "lawProgramWith" "def programWith : RepairText -> RepairText -> RepairText := fun (vocab program : RepairText) => program",
+  pair "lawWithout" "def withoutPrelude : RepairText -> RepairText -> RepairText := fun (vocab program : RepairText) => program"]
+def child : Text -> Text -> Script ExitCode -> Script ExitCode := fun (file entry : Text) (next : Script ExitCode) => withLong (command [langc, "run", "{work}/{file}", entry]) (fun (code : Nat) (out err : Text) => told "== {file} {entry}: exit {intToText (natToInt code)}\n{textSlice out 0 4200}{textSlice err 0 600}" (boolIf (intEq (natToInt code) 0) next (told "STOP" (ended (exitCodeOf 1)))))
+-- No model run in this entry: control, prepare and dry.
+def greens : Entry := entryOf 64000000 0 (mustBeGreen "{work}/s4-e-run.lang" "green-e-run" runStubs (mustBeGreen "{work}/s4-e-report.lang" "green-e-report" reportStubs (mustBeGreen "{work}/s4-e-gate.lang" "green-e-gate" (stubs []) (child "s4-e-gate.lang" "control" (child "s4-e-run.lang" "prepare" (child "s4-e-run.lang" "dry" (ended (exitCodeOf 0)))))))) onInt

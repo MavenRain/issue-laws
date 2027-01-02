@@ -1,0 +1,44 @@
+-- issue-laws S2, development issues only. Entries: snapshot, check NAME, runs NAME, bare NAME.
+import "s2-select.lang" (thenOk, makeDir)
+def Command : Type 0 := List Text
+def StageName : Type 0 := Text
+def command : List Text -> Command := fun (xs : List Text) => xs
+def commands : List Command -> List Command := fun (xs : List Command) => xs
+def work : Text := "/Users/oobi/Documents/issue-laws-work"
+def langc : Text := "/Users/oobi/Documents/errand-lang/build/langc"
+def program : Text := "{work}/issue-laws.lang"
+def evidence : Text := "{work}/evidence/s2"
+def modelBlob : Text := "/Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9"
+
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def utf8 : Bytes -> Text := fun (b : Bytes) => option "(not UTF-8)" (fun (t : Text) => t) (bytesToText b)
+def say : Text -> Script Unit := fun (s : Text) => scriptBind (Result StdioErr Unit) Unit (writeStdout (textToBytes (textConcat s "\n"))) (fun (_ : Result StdioErr Unit) => scriptPure Unit unit)
+def ended : ExitCode -> Script ExitCode := fun (c : ExitCode) => scriptPure ExitCode c
+def reportStatus : Nat -> ExitCode := fun (code : Nat) => exitCodeClamp code
+def lawReported : Path (List ExitCode) (map reportStatus [0, 1, 2, 130, 255]) [exitCodeOf 0, exitCodeOf 1, exitCodeOf 2, exitCodeOf 130, exitCodeOf 255] := refl
+def failed : Text -> Script ExitCode := fun (s : Text) => scriptBind Unit ExitCode (say s) (fun (_ : Unit) => ended (exitCodeOf 1))
+
+-- Run one command. The continuation gets its exit code and stdout. Another end of the process is a failure.
+def withRun : Command -> (Nat -> Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Nat -> Text -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => k code (utf8 out)) (fun (_ : Nat) (_ _ : Bytes) => failed "killed by a signal") (fun (_ : FsErr) => failed "cannot start") (fun (_ _ : Bytes) => failed "timed out") (failed "over the output cap") r)) (cmdSpec (map textToBytes c) (durationOf 280000000000) 200000 800000)
+def save : Text -> Text -> Script ExitCode -> Script ExitCode := fun (p t : Text) (next : Script ExitCode) => option (failed "bad path") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite fp (textToBytes t)) (fun (r : Result FsErr Unit) => resultCase FsErr Unit (Script ExitCode) (fun (_ : FsErr) => failed "cannot write {p}") (fun (_ : Unit) => next) r)) (fsPath (textToBytes p))
+def report : Text -> Nat -> Text -> Script ExitCode := fun (title : Text) (code : Nat) (out : Text) => scriptBind Unit ExitCode (say "== {title}: exit {intToText (natToInt code)}\n{out}") (fun (_ : Unit) => ended (reportStatus code))
+def named : (StageName -> Script ExitCode) -> Script ExitCode := fun (k : StageName -> Script ExitCode) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: ENTRY NAME") k (bind (listGet args 0) (fun (b : Bytes) => bytesToText b)))
+
+def snapshot : Entry := entryOf 4000000 0 (makeDir evidence (withRun (command ["/bin/cp", "-n", program, "{evidence}/issue-laws-s1.lang"]) (report "snapshot"))) onInt
+def checked : StageName -> Script ExitCode := fun (name : StageName) => withRun (command [langc, "check", "--json", program]) (fun (code : Nat) (out : Text) => save "{evidence}/{name}.json" out (report "check {name}" code out))
+def check : Entry := entryOf 4000000 0 (named checked) onInt
+
+def issueRun : StageName -> Text -> Text -> Text -> Script ExitCode := fun (name : StageName) (issue file label : Text) => withRun (command [langc, "run", program, "main", file, "{work}/out/s2-{name}-{issue}", label]) (report "{name} {issue}")
+def runs : Entry := entryOf 4000000 0 (named (fun (name : StageName) => thenOk (issueRun name "synthetic" "{work}/issues/synthetic.txt" "synthetic-probe") (issueRun name "bytesize-212" "{work}/bytesize-212.txt" "https://github.com/bytesize-rs/bytesize/issues/212"))) onInt
+
+-- One trial: check, controls, both runs, and then a comparison with R1. The prompts must be identical to those of R1.
+def scripts : List (Script ExitCode) -> List (Script ExitCode) := fun (xs : List (Script ExitCode)) => xs
+def inOrder : List (Script ExitCode) -> Script ExitCode := fun (xs : List (Script ExitCode)) => fold thenOk (ended (exitCodeOf 0)) xs
+def show : Text -> Command -> Script ExitCode := fun (title : Text) (c : Command) => withRun c (report title)
+def outOf : StageName -> Text -> Text -> Text := fun (name : StageName) (issue file : Text) => "{work}/out/s2-{name}-{issue}/{file}"
+def compared : StageName -> Text -> Script ExitCode := fun (name : StageName) (issue : Text) => inOrder (scripts [show "same prompt as r1, {issue}" (command ["/usr/bin/cmp", outOf "r1" issue "prompt.txt", outOf name issue "prompt.txt"]), show "r1 model output, {issue}" (command ["/bin/cat", outOf "r1" issue "model.json"]), show "{name} model output, {issue}" (command ["/bin/cat", outOf name issue "model.json"]), show "{name} value enum, {issue}" (command ["/usr/bin/jq", "-c", "[.properties.claims.items.oneOf[].properties.value.enum | select(. != null)]", outOf name issue "schema.json"])])
+def trialOf : StageName -> Script ExitCode := fun (name : StageName) => inOrder (scripts [checked name, show "controls" (command [langc, "run", program, "controls"]), issueRun name "synthetic" "{work}/issues/synthetic.txt" "synthetic-probe", issueRun name "bytesize-212" "{work}/bytesize-212.txt" "https://github.com/bytesize-rs/bytesize/issues/212", compared name "synthetic", compared name "bytesize-212"])
+def trial : Entry := entryOf 16000000 0 (named trialOf) onInt
+
+-- Diagnostic: the prompt of a finished bytesize run, the same model and flags, but no grammar.
+def bare : Entry := entryOf 4000000 0 (named (fun (name : StageName) => withRun (command ["/opt/homebrew/bin/llama-completion", "-m", modelBlob, "-c", "8192", "-n", "500", "--temp", "0", "--seed", "1", "--device", "none", "-no-cnv", "--no-display-prompt", "-f", "{work}/out/s2-{name}-bytesize-212/prompt.txt"]) (fun (code : Nat) (out : Text) => save "{evidence}/bare-{name}.txt" out (report "no grammar, prompt of {name}" code out)))) onInt

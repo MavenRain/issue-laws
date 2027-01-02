@@ -1,0 +1,89 @@
+-- issue-laws S2 step 3: harness crates and the control without a model. All of it runs in the sandbox, offline.
+-- Entries: laws, toy, dev.
+import "s2-select.lang" (Command, command, save, makeDir, say, ended, failed, onInt, utf8)
+import "s3-fetch.lang" (work, crates, withLong, shown, cell, requiredText)
+import "law-check.lang" (LawName, passing, recordCheck)
+import "issue-laws.lang" (claimNeverPanics, claimRoundTrip)
+import "s3-adapter.lang" (RustProgram, Check, checks, noChecks, checkReturns, checkEquals, checkFails, checkNeverPanics, checkSameAs, checksOfClaim, FnEntry, fnEntry, header, programOf, Outcome, notEvaluable, outcomeOf, exited, signalled, onBoth, meaningOf)
+
+def cargoHome : Text := "{crates}/cargo-home"
+def done : Script ExitCode := ended (exitCodeOf 0)
+def told : Text -> Script ExitCode -> Script ExitCode := fun (t : Text) (next : Script ExitCode) => scriptBind Unit ExitCode (say t) (fun (_ : Unit) => next)
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def withRows : Command -> (List Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : List Text -> Script ExitCode) => withLong c (fun (code : Nat) (out err : Text) => boolIf (isZero code) (k (textLines out)) (failed "rows: {err}"))
+def forRows : (Text -> Script ExitCode -> Script ExitCode) -> List Text -> Script ExitCode -> Script ExitCode := fun (step : Text -> Script ExitCode -> Script ExitCode) (rows : List Text) (next : Script ExitCode) => fold (fun (row : Text) (rest : Script ExitCode) => boolIf (textEq row "") rest (step row rest)) next rows
+
+-- LAWS: the adapter must pass, and each stub body must be refused at its own law.
+def langc : Text := "/Users/oobi/Documents/errand-lang/build/langc"
+def green : Script ExitCode -> Script ExitCode := recordCheck langc "{work}/s3-adapter.lang" "{work}/evidence/s2/green-adapter.json" passing
+def Control : Type 0 := Prod LawName Text
+def controlsOf : List Control -> List Control := fun (xs : List Control) => xs
+def stubs : List Control := controlsOf [
+  pair "lawClaims" "def checksOfClaim : List FnEntry -> Claim -> List Check := fun (_ : List FnEntry) (_ : Claim) => noChecks",
+  pair "lawRender" "def renderCheck : Check -> RustExpr := fun (_ : Check) => \"\"",
+  pair "lawProgram" "def programOf : Header -> List Check -> RustProgram := fun (_ : Header) (_ : List Check) => \"\"",
+  pair "lawOutcome" "def outcomeOf : RunEnd -> Outcome := fun (_ : RunEnd) => notEvaluable",
+  pair "lawMeaning" "def meaningOf : Revisions -> Meaning := fun (_ : Revisions) => \"\""]
+def stubHead : Text -> Text := fun (s : Text) => option "" (fun (h : Text) => "{h} : ") (listGet (textSplit " : " s) 0)
+def startsWith : Text -> Text -> Bool := fun (p t : Text) => option false isZero (textFind p t)
+def copiedImport : Text -> Text := fun (l : Text) => boolIf (boolAnd (startsWith "import \"" l) (boolNot (startsWith "import \"/" l))) (textConcat "import \"{work}/" (textSlice l 8 (textLen l))) l
+def withStub : Text -> Text -> Text := fun (s source : Text) => textJoin "\n" (map (fun (l : Text) => boolIf (startsWith (stubHead s) l) s (copiedImport l)) (textLines source))
+def lawCopiedImports : Path Text (withStub "def f : Bool := false" "import \"s4-guard.lang\" (Role)\nimport \"/a/issue-laws.lang\" (Claim)\ndef f : Bool := true") "import \"{work}/s4-guard.lang\" (Role)\nimport \"/a/issue-laws.lang\" (Claim)\ndef f : Bool := false" := refl
+def stubName : Text -> Text := fun (s : Text) => textTrim (textReplace "def " "" (textReplace " : " "" (stubHead s)))
+def refused : Text -> Text -> Text -> Control -> Script ExitCode -> Script ExitCode := fun (compiler base source : Text) (s : Control) (next : Script ExitCode) =>
+  save "{base}{stubName (second s)}.lang" (withStub (second s) source)
+    (recordCheck compiler "{base}{stubName (second s)}.lang" "{base}{stubName (second s)}.json" (some (first s)) next)
+def verifyStubs : Text -> Text -> Text -> Text -> List Control -> Script ExitCode -> Script ExitCode := fun (compiler dir prefix file : Text) (xs : List Control) (next : Script ExitCode) =>
+  makeDir dir (requiredText (command ["/bin/cat", file]) (fun (source : Text) => fold (refused compiler "{dir}/{prefix}" source) next xs))
+def lawsShown : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => green (verifyStubs langc "{work}/evidence/s2/red" "" "{work}/s3-adapter.lang" stubs next)
+
+-- One harness crate for each revision. REV in the dependency lines is the revision directory.
+def Revision : Type 0 := Text
+def manifestText : Text -> Text -> Revision -> Text := fun (dep patch : Text) (rev : Revision) => "[package]\nname = \"law_tests\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[workspace]\n\n[profile.dev]\ndebug = false\nincremental = false\n\n[dependencies]\nissue_harness = \{ path = \"{work}/harness/issue_harness\" }\n{textReplace "REV" rev dep}\n\n[patch.crates-io]\n{textReplace "@n@" "\n" (textReplace "REV" rev patch)}\n"
+def inCargo : Command -> Command := fun (c : Command) => listAppend (command ["/usr/bin/env", "CARGO_HOME={cargoHome}", "RUSTC_WRAPPER=", "CARGO_NET_OFFLINE=true"]) c
+def harnessOf : Text -> Revision -> Text := fun (name : Text) (rev : Revision) => "{crates}/{name}/harness-{rev}"
+def oneHarness : Text -> Revision -> Script ExitCode -> Script ExitCode := fun (row : Text) (rev : Revision) (next : Script ExitCode) => makeDir "{harnessOf (cell row 0) rev}/src/bin" (save "{harnessOf (cell row 0) rev}/Cargo.toml" (manifestText (cell row 1) (cell row 2) rev) (save "{harnessOf (cell row 0) rev}/src/lib.rs" "//! Empty: the law tests are in src/bin.\n" (withLong (inCargo (command ["/Users/oobi/.cargo/bin/cargo", "generate-lockfile", "--offline", "--quiet", "--manifest-path", "{harnessOf (cell row 0) rev}/Cargo.toml"])) (fun (code : Nat) (_ err : Text) => boolIf (isZero code) next (told "{cell row 0} {rev}: offline resolution exit {shownNat code}\n{textSlice err 0 260}" next)))))
+def harnessRows : Text -> Command := fun (headers : Text) => command ["/usr/bin/jq", "-r", ".[] | [(.id | gsub(\"[/#]\"; \"-\")), .dep, (.patch // \"\")] | map(gsub(\"\\n\"; \"@n@\")) | join(\"\\t\")", headers]
+def harnesses : Text -> Script ExitCode -> Script ExitCode := fun (headers : Text) (next : Script ExitCode) => withRows (harnessRows headers) (fun (rows : List Text) => forRows (fun (row : Text) (rest : Script ExitCode) => oneHarness row "parent" (oneHarness row "fix" rest)) rows next)
+
+-- One row for each expected form, then one for each function of the header (does its closure compile on the parent?).
+-- Columns: crate, bin, kind, a, b, imports, cases, functions, wanted meaning.
+def functionsText : Text := "(.functions | map([.name, .closure, (.inputs | join(\"@+@\"))] | join(\"@@\")) | join(\"%%\"))"
+def flat : Text := "map(gsub(\"\\n\"; \"@n@\")) | join(\"\\t\")"
+def lawRows : Text -> Text -> Command := fun (headers expected : Text) => command ["/usr/bin/jq", "-r", "--slurpfile", "h", headers, "($h[0] | map(\{key: .id, value: .}) | from_entries) as $H | .[] | select($H[.id] != null) | .id as $id | $H[$id] as $x | ($x | {functionsText}) as $f | .expect[] | (.e | ascii_downcase) as $e | .forms | to_entries[] | [($id | gsub(\"[/#]\"; \"-\")), ($e + \"_f\" + (.key | tostring)), .value.kind, (.value.call // .value.left // .value.first), (.value.value // .value.right // .value.then // \"\"), $x.imports, ($x.cases | join(\"@@\")), $f, (.value.want // \"useful\")] | {flat}", expected]
+def functionRows : Text -> Command := fun (headers : Text) => command ["/usr/bin/jq", "-r", ".[] | . as $x | {functionsText} as $f | .functions | to_entries[] | select(.value.inputs | length > 0) | [($x.id | gsub(\"[/#]\"; \"-\")), (\"h\" + (.key | tostring)), \"header\", .value.name, \"\", $x.imports, ($x.cases | join(\"@@\")), $f, \"evaluable\"] | {flat}", headers]
+
+def part : Text -> Text -> Nat -> Text := fun (sep t : Text) (i : Nat) => option "" (fun (x : Text) => x) (listGet (textSplit sep t) i)
+def entryFrom : Text -> FnEntry := fun (t : Text) => fnEntry (part "@@" t 0) (part "@@" t 1) (filter (fun (x : Text) => boolIf (textEq x "") false true) (textSplit "@+@" (part "@@" t 2)))
+def entriesFrom : Text -> List FnEntry := fun (t : Text) => map entryFrom (textSplit "%%" t)
+def checksOfRow : Text -> Text -> Text -> List FnEntry -> List Check := fun (kind a b : Text) (es : List FnEntry) => boolIf (textEq kind "returns") (checks [checkReturns a b]) (boolIf (textEq kind "strict") (checks [checkEquals a b]) (boolIf (textEq kind "fails") (checks [checkFails a]) (boolIf (textEq kind "never_panics") (checks [checkNeverPanics a]) (boolIf (textEq kind "same_as") (checks [checkSameAs a b]) (boolIf (textEq kind "round_trip") (checksOfClaim es (claimRoundTrip 0 a b)) (boolIf (textEq kind "header") (checksOfClaim es (claimNeverPanics 0 a)) noChecks))))))
+def programOfRow : Text -> RustProgram := fun (row : Text) => programOf (header (textReplace "@n@" "\n" (cell row 5)) (textSplit "@@" (cell row 6)) (entriesFrom (cell row 7))) (checksOfRow (cell row 2) (cell row 3) (cell row 4) (entriesFrom (cell row 7)))
+
+-- Build one program, then run it. A build failure, a time-out or a start failure is not evaluable, never a pass.
+def Seen : Type 0 := Outcome -> Text -> Script ExitCode
+def runProgram : Text -> Seen -> Script ExitCode := fun (exe : Text) (k : Seen) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => k (outcomeOf (exited code (utf8 out))) "exit {shownNat code}\n{utf8 out}{textSlice (utf8 err) 0 400}") (fun (n : Nat) (out err : Bytes) => k (outcomeOf (signalled n (utf8 out))) "signal {shownNat n}\n{utf8 out}{textSlice (utf8 err) 0 400}") (fun (_ : FsErr) => k notEvaluable "cannot start") (fun (_ _ : Bytes) => k notEvaluable "time-out after 10 s") (k notEvaluable "over the output cap") r)) (cmdSpec (map textToBytes (command [exe])) (durationOf 10000000000) 200000 100000)
+def evaluate : Text -> Revision -> Text -> RustProgram -> Seen -> Script ExitCode := fun (name : Text) (rev : Revision) (bin : Text) (p : RustProgram) (k : Seen) => save "{harnessOf name rev}/src/bin/{bin}.rs" p (withLong (inCargo (command ["/Users/oobi/.cargo/bin/cargocho", "build", "--", "--offline", "-j", "2", "--manifest-path", "{harnessOf name rev}/Cargo.toml", "--bin", bin])) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (runProgram "{harnessOf name rev}/target/debug/{bin}" k) (k notEvaluable "build exit {shownNat code}\n{textSlice out 0 900}{textSlice err 0 900}")))
+def outcomeText : Outcome -> Text := fun (o : Outcome) => option "not evaluable" (fun (h : Bool) => boolIf h "pass" "fail") o
+def agrees : Text -> Text -> Bool := fun (want meaning : Text) => boolIf (textEq want "evaluable") (boolIf (textEq meaning "not evaluable") false true) (textEq want meaning)
+def lineOf : Text -> Outcome -> Outcome -> Text := fun (row : Text) (p f : Outcome) => "{boolIf (agrees (cell row 8) (meaningOf (onBoth p f))) "OK  " "DIFF"}\t{cell row 0}\t{cell row 1}\t{cell row 2}\t{outcomeText p}\t{outcomeText f}\t{meaningOf (onBoth p f)}\twanted {cell row 8}\t{cell row 3}"
+def oneRow : Text -> (Text -> Script ExitCode) -> Script ExitCode := fun (row : Text) (k : Text -> Script ExitCode) => evaluate (cell row 0) "parent" (cell row 1) (programOfRow row) (fun (p : Outcome) (pt : Text) => evaluate (cell row 0) "fix" (cell row 1) (programOfRow row) (fun (f : Outcome) (ft : Text) => save "{work}/evidence/s2/control/{cell row 0}.{cell row 1}.txt" "{lineOf row p f}\n\nPARENT {pt}\n\nFIX {ft}\n" (told (lineOf row p f) (k "{lineOf row p f}\n"))))
+def runRows : Text -> List Text -> Script ExitCode -> Script ExitCode := fun (table : Text) (rows : List Text) (next : Script ExitCode) => fold (fun (row : Text) (rest : Text -> Script ExitCode) (acc : Text) => boolIf (textEq row "") (rest acc) (oneRow row (fun (line : Text) => rest "{acc}{line}"))) (fun (acc : Text) => save table acc next) rows ""
+def controlOf : Text -> Text -> Text -> Script ExitCode -> Script ExitCode := fun (headers expected table : Text) (next : Script ExitCode) => makeDir "{work}/evidence/s2/control" (harnesses headers (withRows (lawRows headers expected) (fun (rows : List Text) => withRows (functionRows headers) (fun (more : List Text) => runRows "{work}/evidence/s2/control/{table}" (listAppend rows more) next))))
+
+-- NOT RUN: it needs the network with the sandbox off, thus a USER approval first. It downloads only; it builds nothing.
+def fetchOne : Text -> Script ExitCode -> Script ExitCode := fun (dir : Text) (next : Script ExitCode) => withLong (command ["/usr/bin/env", "CARGO_HOME={cargoHome}", "/Users/oobi/.cargo/bin/cargo", "fetch", "--target", "aarch64-apple-darwin", "--manifest-path", "{crates}/{dir}/Cargo.toml"]) (fun (code : Nat) (_ err : Text) => told "{dir}: exit {shownNat code}\n{textSlice err 0 600}" next)
+def fetchAll : Script ExitCode := fold fetchOne done (command ["georust-geo-1605/harness-parent", "georust-geo-1605/harness-fix", "georust-wkt-169/harness-parent", "georust-wkt-169/harness-fix", "image-rs-image-2693/harness-parent", "image-rs-image-2693/harness-fix"])
+
+-- Local facts for the record: hashes, and the versions of the missing crates that the private cache has.
+def factOf : Text -> Command -> Script ExitCode -> Script ExitCode := fun (name : Text) (c : Command) (next : Script ExitCode) => withLong c (fun (code : Nat) (out err : Text) => told "{name}: exit {shownNat code}\n{out}{textSlice err 0 300}" next)
+def hashes : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => withLong (command ["/usr/bin/shasum", "-a", "256", "{work}/headers/s2-dev.json", "{work}/expected/s2-expected.json", "{work}/s3-adapter.lang", "{work}/harness/issue_harness/src/lib.rs"]) (fun (code : Nat) (out _ : Text) => save "{work}/evidence/s2/control/SHA256.txt" out (told "hashes: exit {shownNat code}\n{out}" next))
+def facts : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) =>
+  hashes (factOf "cached versions" (command ["fd", "--hidden", "--no-ignore", "--case-sensitive", "^(approx-|rstar-0|pic-scale|geo-t)", "{cargoHome}/registry/cache"])
+    (factOf "plan lines" (command ["errgrep", "S2 progress|^## |NEXT", "{work}/S2-PROMPT.md"]) next))
+
+def close : Entry := entryOf 64000000 0 (facts (controlOf "{work}/harness/toy/header.json" "{work}/harness/toy/control.json" "TABLE-toy.tsv" done)) onInt
+def fetchCrates : Entry := entryOf 16000000 0 fetchAll onInt
+def laws : Entry := entryOf 32000000 0 (lawsShown done) onInt
+def toy : Entry := entryOf 64000000 0 (lawsShown (controlOf "{work}/harness/toy/header.json" "{work}/harness/toy/control.json" "TABLE-toy.tsv" done)) onInt
+def dev : Entry := entryOf 128000000 0 (controlOf "{work}/headers/s2-dev.json" "{work}/expected/s2-expected.json" "TABLE-dev.tsv" done) onInt

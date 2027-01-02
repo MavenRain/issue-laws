@@ -1,0 +1,53 @@
+-- issue-laws S2 step 4, part 2: from a finished model run, or from an expected form, to claims, and the count of the outcomes. Pure.
+import "issue-laws.lang" (Claim, CallSite, CallText, FnPath, IssueText, ModelText, SourceText, Filtered, callText, callsOf, candidatesOf, decodeClaims, filterClaims, noFiltered, cleanOutput, claims, noClaims, claimReturns, claimFails, claimNeverPanics, claimSameAs, claimRoundTrip, texts)
+
+def noSiteYet : Option CallSite := none
+def noClaimYet : Option Claim := none
+def optSites : List (Option CallSite) -> List (Option CallSite) := fun (xs : List (Option CallSite)) => xs
+def optClaims : List (Option Claim) -> List (Option Claim) := fun (xs : List (Option Claim)) => xs
+
+-- An expected form: kind, then its one or two operands (call and value, function names, or first and then).
+def FormKind : Type 0 := Text
+def Form : Type 0 := Prod FormKind (Prod SourceText SourceText)
+def form : FormKind -> SourceText -> SourceText -> Form := fun (k : FormKind) (a b : SourceText) => pair k (pair a b)
+def formsOf : List Form -> List Form := fun (xs : List Form) => xs
+
+-- The outcomes of the table in S2-PROMPT.md step 3. A law that is not evaluable has its own count and is never a pass.
+def Meaning : Type 0 := Text
+def UsefulCount : Type 0 := Nat
+def TrueCount : Type 0 := Nat
+def WrongCount : Type 0 := Nat
+def NotEvaluableCount : Type 0 := Nat
+def OutcomeCounts : Type 0 := Prod UsefulCount (Prod TrueCount (Prod WrongCount NotEvaluableCount))
+def outcomeCounts : UsefulCount -> TrueCount -> WrongCount -> NotEvaluableCount -> OutcomeCounts := fun (u : UsefulCount) (t : TrueCount) (w : WrongCount) (n : NotEvaluableCount) => pair u (pair t (pair w n))
+
+-- IMPLEMENTATION. The laws below were refused with stub bodies first (evidence/s2/red-claims.json).
+-- The call site of a call text, found by the same extractor that arm A uses. none: the text is not one call.
+-- The comparison is exact, so a call inside the text is never returned.
+def siteOfText : CallText -> Option CallSite := fun (t : CallText) => listGet (filter (fun (c : CallSite) => textEq (callText c) t) (callsOf "`{t}`")) 0
+def operandA : Form -> SourceText := fun (f : Form) => first (second f)
+def operandB : Form -> SourceText := fun (f : Form) => second (second f)
+def isKind : FormKind -> Form -> Bool := fun (k : FormKind) (f : Form) => textEq (first f) k
+def claimOfForm : Form -> Option Claim := fun (f : Form) => boolIf (isKind "returns" f) (bind (siteOfText (operandA f)) (fun (c : CallSite) => some (claimReturns 0 c (operandB f)))) (boolIf (isKind "fails" f) (bind (siteOfText (operandA f)) (fun (c : CallSite) => some (claimFails 0 c))) (boolIf (isKind "never_panics" f) (some (claimNeverPanics 0 (operandA f))) (boolIf (isKind "same_as" f) (some (claimSameAs 0 (operandA f) (operandB f))) (boolIf (isKind "round_trip" f) (some (claimRoundTrip 0 (operandA f) (operandB f))) noClaimYet))))
+-- The claims that the filter kept, then those that it removed as contradictory. Same functions as `main` of issue-laws.lang.
+def claimsOfRun : IssueText -> ModelText -> Filtered := fun (issue : IssueText) (model : ModelText) => option noFiltered (fun (t : ModelText) => filterClaims (decodeClaims (candidatesOf issue) t)) (cleanOutput model)
+def usefulNames : List Meaning := texts ["useful"]
+def trueNames : List Meaning := texts ["true, does not detect"]
+def wrongNames : List Meaning := texts ["wrong", "wrong or not adopted"]
+def isOneOf : List Meaning -> Meaning -> Bool := fun (ms : List Meaning) (x : Meaning) => fold (fun (m : Meaning) (acc : Bool) => boolOr (textEq m x) acc) false ms
+def countIn : List Meaning -> List Meaning -> Nat := fun (ms xs : List Meaning) => listLen (filter (isOneOf ms) xs)
+def countOut : List Meaning -> List Meaning -> NotEvaluableCount := fun (ms xs : List Meaning) => listLen (filter (fun (x : Meaning) => boolNot (isOneOf ms x)) xs)
+-- A text that is not one of the four known meanings is counted as not evaluable.
+def tallyOf : List Meaning -> OutcomeCounts := fun (xs : List Meaning) => outcomeCounts (countIn usefulNames xs) (countIn trueNames xs) (countIn wrongNames xs) (countOut (listAppend usefulNames (listAppend trueNames wrongNames)) xs)
+-- Two expected forms give an expression where a claim names a function of the header. Each other form stays as it is.
+def CrateName : Type 0 := Text
+def ExpectId : Type 0 := Text
+def isExpectation : CrateName -> ExpectId -> CrateName -> ExpectId -> Bool := fun (n : CrateName) (e : ExpectId) (n1 : CrateName) (e1 : ExpectId) => boolAnd (textEq n n1) (textEq e e1)
+def controlForm : CrateName -> ExpectId -> Form -> Form := fun (n : CrateName) (e : ExpectId) (f : Form) => boolIf (isExpectation "paupino-rust-decimal-829" "e5_f0" n e) (form "same_as" "to_f32" "parse") (boolIf (isExpectation "tafia-quick-xml-1074" "e1_f0" n e) (form "never_panics" "trimmed" "") f)
+
+-- LAWS
+def lawSite : Path (List (Option CallSite)) (map siteOfText (texts ["f(\"a)b\", 1)", "a::<u8>(1).b()", "x"])) (optSites [some (pair "f" "\"a)b\", 1"), some (pair "a::<u8>(1).b" ""), noSiteYet]) := refl
+def lawForm : Path (List (Option Claim)) (map claimOfForm (formsOf [form "returns" "f(1)" "2", form "fails" "f(1)" "", form "never_panics" "f" "", form "same_as" "f" "g", form "round_trip" "f" "g", form "returns" "x" "2", form "strict" "f(1)" "2"])) (optClaims [some (claimReturns 0 (pair "f" "1") "2"), some (claimFails 0 (pair "f" "1")), some (claimNeverPanics 0 "f"), some (claimSameAs 0 "f" "g"), some (claimRoundTrip 0 "f" "g"), noClaimYet, noClaimYet]) := refl
+def lawRun : Path (List Filtered) (map (claimsOfRun "`f(1)` must fail\nnot `2`") (texts ["\{\"claims\":[\{\"line\":1,\"kind\":\"fails\",\"call\":\"f(1)\"}]} [end of text]", "\{\"claims\":[\{\"line\":1,\"kind\":\"fails\",\"call\":\"f(1)\"},\{\"line\":2,\"kind\":\"returns\",\"call\":\"f(1)\",\"value\":\"2\"}]}", "\{\"claims\":["])) [pair (claims [claimFails 1 (pair "f" "1")]) noClaims, pair noClaims (claims [claimFails 1 (pair "f" "1"), claimReturns 2 (pair "f" "1") "2"]), noFiltered] := refl
+def lawControlForm : Path (List Form) (formsOf [controlForm "paupino-rust-decimal-829" "e5_f0" (form "same_as" "d.to_f32()" "x"), controlForm "tafia-quick-xml-1074" "e1_f0" (form "never_panics" "Text::from(s).trimmed()" ""), controlForm "paupino-rust-decimal-829" "e1_f0" (form "returns" "f(1)" "2"), controlForm "ron-rs-ron-599" "e5_f0" (form "same_as" "f" "g")]) (formsOf [form "same_as" "to_f32" "parse", form "never_panics" "trimmed" "", form "returns" "f(1)" "2", form "same_as" "f" "g"]) := refl
+def lawTally : Path OutcomeCounts (tallyOf (texts ["useful", "not evaluable", "wrong", "true, does not detect", "wrong or not adopted", "not evaluable", "not evaluable", "useful", "?"])) (outcomeCounts 2 1 2 4) := refl

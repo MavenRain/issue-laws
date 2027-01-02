@@ -1,0 +1,67 @@
+-- issue-laws S2 step 1: the issue pool. Read-only GitHub calls (USER ruling D3). Entries: fetch, list.
+-- It saves the issue text, the PR number, the merge commit and its first parent. It never reads a diff.
+def Command : Type 0 := List Text
+def RepoTerm : Type 0 := Text
+def ChunkName : Type 0 := Text
+def Chunk : Type 0 := Prod ChunkName (List RepoTerm)
+def command : List Text -> Command := fun (xs : List Text) => xs
+def chunk : ChunkName -> List RepoTerm -> Chunk := fun (n : ChunkName) (xs : List RepoTerm) => pair n xs
+def chunksOf : List Chunk -> List Chunk := fun (xs : List Chunk) => xs
+def pool : Text := "/Users/oobi/Documents/issue-laws-work/evidence/s2/pool"
+
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def utf8 : Bytes -> Text := fun (b : Bytes) => option "(not UTF-8)" (fun (t : Text) => t) (bytesToText b)
+def say : Text -> Script Unit := fun (s : Text) => scriptBind (Result StdioErr Unit) Unit (writeStdout (textToBytes (textConcat s "\n"))) (fun (_ : Result StdioErr Unit) => scriptPure Unit unit)
+def ended : ExitCode -> Script ExitCode := fun (c : ExitCode) => scriptPure ExitCode c
+def statusOk : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def continueOnSuccess : Script ExitCode -> ExitCode -> Script ExitCode := fun (next : Script ExitCode) (code : ExitCode) => boolIf (statusOk (exitCodeNat code)) next (ended code)
+def thenOk : Script ExitCode -> Script ExitCode -> Script ExitCode := fun (step next : Script ExitCode) => scriptBind ExitCode ExitCode step (continueOnSuccess next)
+def lawStopAtFailure : Path (List (Script ExitCode)) (map (continueOnSuccess (ended (exitCodeOf 7))) [exitCodeOf 0, exitCodeOf 1, exitCodeOf 130]) [ended (exitCodeOf 7), ended (exitCodeOf 1), ended (exitCodeOf 130)] := refl
+def commandOutput : Nat -> Bytes -> Option Text := fun (code : Nat) (out : Bytes) => boolIf (statusOk code) (bytesToText out) none
+def lawCommandOutput : Path (List (Option Text)) [commandOutput 0 b"ok", commandOutput 0 b"", commandOutput 0 b"\xff", commandOutput 1 b"partial", commandOutput 127 b""] [some "ok", some "", none, none, none] := refl
+def failed : Text -> Script ExitCode := fun (s : Text) => scriptBind Unit ExitCode (say s) (fun (_ : Unit) => ended (exitCodeOf 1))
+def withRunBytes : Command -> (Nat -> Bytes -> Bytes -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Nat -> Bytes -> Bytes -> Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold k (fun (_ : Nat) (_ _ : Bytes) => failed "killed by a signal") (fun (_ : FsErr) => failed "cannot start") (fun (_ _ : Bytes) => failed "timed out") (failed "over the output cap") r)) (cmdSpec (map textToBytes c) (durationOf 60000000000) 1500000 20000)
+def withRun : Command -> (Nat -> Text -> Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Nat -> Text -> Text -> Script ExitCode) => withRunBytes c (fun (code : Nat) (out err : Bytes) => k code (utf8 out) (utf8 err))
+def requireOutput : (Nat -> Text -> Text -> Script ExitCode) -> Nat -> Bytes -> Bytes -> Script ExitCode := fun (k : Nat -> Text -> Text -> Script ExitCode) (code : Nat) (out err : Bytes) => option (failed "command failed or returned invalid UTF-8 (exit {intToText (natToInt code)}): {utf8 err}") (fun (t : Text) => k code t (utf8 err)) (commandOutput code out)
+def withRequired : Command -> (Nat -> Text -> Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : Nat -> Text -> Text -> Script ExitCode) => withRunBytes c (requireOutput k)
+def save : Text -> Text -> Script ExitCode -> Script ExitCode := fun (p t : Text) (next : Script ExitCode) => option (failed "bad path") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite fp (textToBytes t)) (fun (r : Result FsErr Unit) => resultCase FsErr Unit (Script ExitCode) (fun (_ : FsErr) => failed "cannot write {p}") (fun (_ : Unit) => next) r)) (fsPath (textToBytes p))
+def makeDir : Text -> Script ExitCode -> Script ExitCode := fun (p : Text) (next : Script ExitCode) => option (failed "bad path") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsMkdir fp true) (resultCase FsErr Unit (Script ExitCode) (fun (_ : FsErr) => failed "cannot create directory {p}") (fun (_ : Unit) => next))) (fsPath (textToBytes p))
+
+-- Fixed selection rules that a search can state: closed as completed, linked PR, created after 2025-08-01.
+def searchOf : List RepoTerm -> Text := fun (repos : List RepoTerm) => "is:issue is:closed reason:completed linked:pr created:>2025-08-01 {textJoin " " (map (fun (r : RepoTerm) => textConcat "repo:" r) repos)}"
+def queryOf : List RepoTerm -> Text := fun (repos : List RepoTerm) => textJoin "" (command ["query=query \{ search(type: ISSUE, first: 100, query: \"", searchOf repos, "\") \{ issueCount nodes \{ ... on Issue \{ number title url createdAt closedAt body repository \{ nameWithOwner } labels(first: 5) \{ nodes \{ name } } closedByPullRequestsReferences(first: 3, includeClosedPrs: true) \{ nodes \{ number merged changedFiles mergeCommit \{ oid parents(first: 1) \{ nodes \{ oid } } } } } } } } }"])
+-- One JSON line for each issue. A body of 5000 or more characters is recorded without its text (evaluator size limit).
+def rowFilter : Text := ".data.search as $s | \{issueCount: $s.issueCount, fetched: ($s.nodes | length)}, ($s.nodes[] | \{repo: .repository.nameWithOwner, number, title, url, createdAt, closedAt, bodyLength: (.body | length), labels: [.labels.nodes[].name], prs: [.closedByPullRequestsReferences.nodes[] | select(.merged) | \{number, changedFiles, fix: .mergeCommit.oid, parent: .mergeCommit.parents.nodes[0].oid}], body: (if (.body | length) < 5000 then .body else null end)})"
+def fetchOne : Chunk -> Script ExitCode := fun (c : Chunk) => withRequired (command ["/opt/homebrew/bin/gh", "api", "graphql", "-f", queryOf (second c), "--jq", rowFilter]) (fun (code : Nat) (out err : Text) => save "{pool}/{first c}.jsonl" out (scriptBind Unit ExitCode (say "{first c}: exit {intToText (natToInt code)} {option "" (fun (l : Text) => l) (listGet (textLines out) 0)} {err}") (fun (_ : Unit) => ended (exitCodeOf 0))))
+
+def chunks : List Chunk := chunksOf [
+  chunk "time-a" ["chronotope/chrono", "BurntSushi/jiff", "time-rs/time"],
+  chunk "time-b" ["chronotope/humantime", "zslayton/cron", "Hexagon/croner-rust", "fmeringdal/rust-rrule", "bytesize-rs/bytesize"],
+  chunk "number" ["rust-num/num-bigint", "rust-num/num-rational", "rust-num/num-traits", "paupino/rust-decimal", "akubera/bigdecimal-rs", "recmo/uint", "Alexhuszagh/rust-lexical", "statrs-dev/statrs", "RoaringBitmap/roaring-rs"],
+  chunk "text" ["mgeisler/textwrap", "unicode-rs/unicode-segmentation", "unicode-rs/unicode-width", "withoutboats/heck", "rapidfuzz/strsim-rs", "pulldown-cmark/pulldown-cmark", "kivikakk/comrak", "rust-ammonia/ammonia", "console-rs/console", "rust-cli/anstyle"],
+  chunk "parse" ["dtolnay/semver", "servo/rust-url", "toml-rs/toml", "ron-rs/ron", "BurntSushi/rust-csv", "tafia/quick-xml", "winnow-rs/winnow", "rust-bakery/nom", "rust-lang/regex", "servo/rust-cssparser"],
+  chunk "sql" ["apache/datafusion-sqlparser-rs"],
+  chunk "web" ["hyperium/http", "hyperium/headers", "stalwartlabs/mail-parser", "lettre/lettre", "whisperfish/rust-phonenumber", "krisprice/ipnet", "servo/html5ever", "linebender/svgtypes", "parcel-bundler/lightningcss"],
+  chunk "coding" ["marshallpierce/rust-base64", "uuid-rs/uuid", "KokaKiwi/rust-hex", "RustCrypto/formats", "RustCrypto/utils", "sharksforarms/deku", "dylanhart/ulid-rs", "serde-rs/json", "jonasbb/serde_with"],
+  chunk "data-a" ["rust-itertools/itertools", "petgraph/petgraph", "indexmap-rs/indexmap", "bluss/arrayvec", "rust-ndarray/ndarray"],
+  chunk "data-b" [ "dimforge/nalgebra", "georust/geo", "georust/wkt", "linebender/kurbo", "Ogeon/palette", "bitflags/bitflags"],
+  chunk "macro-a" ["Peternator7/strum", "JelteF/derive_more", "TedDriggs/darling", "mitsuhiko/minijinja", "Keats/tera"],
+  chunk "macro-b" [ "askama-rs/askama", "dtolnay/syn", "olson-sean-k/wax", "image-rs/image", "smol-rs/fastrand"]]
+
+-- Mechanical screen: a merged PR, a kept body with code, and a word of required behaviour. Reading decides the rest.
+def listFilter : Text := "select(.repo and .body and (.prs | length) > 0 and (.body | test(\"`\")) and (.body | test(\"should|expect|instead|must|panic|incorrect|wrong\"; \"i\"))) | [.repo + \"#\" + (.number | tostring), .createdAt[0:10], (.bodyLength | tostring), (.prs[0].changedFiles | tostring) + \"f\", .title[0:90]] | join(\" | \")"
+def listed : Script ExitCode := withRequired (listAppend (command ["/usr/bin/jq", "-r", listFilter]) (map (fun (c : Chunk) => "{pool}/{first c}.jsonl") chunks)) (fun (code : Nat) (out err : Text) => save "{pool}/screened.txt" out (scriptBind Unit ExitCode (say "screened: exit {intToText (natToInt code)}, {intToText (intSub (natToInt (listLen (textSplit "\n" out))) 1)} issues in screened.txt {err}") (fun (_ : Unit) => ended (exitCodeOf 0))))
+-- One chunk by name, so that several can run at the same time.
+def oneNamed : ChunkName -> Script ExitCode := fun (n : ChunkName) => fold (fun (c : Chunk) (rest : Script ExitCode) => boolIf (textEq (first c) n) (fetchOne c) rest) (failed "no chunk {n}") chunks
+def one : Entry := entryOf 4000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: one CHUNK") oneNamed (bind (listGet args 0) (fun (b : Bytes) => bytesToText b)))) onInt
+def list : Entry := entryOf 4000000 0 listed onInt
+-- Second screen, for reading: a short body (evaluator size limit), a small fix, and a call in the text; or a title that
+-- points to an issue without a checkable law. No patch in the body.
+def textFilter : Text := "select(.repo and .body and (.prs | length) > 0 and .bodyLength <= 2500 and .prs[0].changedFiles <= 12 and (.body | test(\"```diff|diff --git\") | not)) | (.title | test(\"perf|slow|build|compil|docs|documentation|readme|msrv|clippy\"; \"i\")) as $nolaw | ((.body | test(\"`\")) and (.body | test(\"[a-z_]+[(]\")) and (.body | test(\"should|expect|instead|must|panic|incorrect|wrong\"; \"i\"))) as $law | select($law or $nolaw) | \"=== \" + .repo + \"#\" + (.number | tostring) + \" | \" + .createdAt[0:10] + \" | \" + (if $law then \"LAW?\" else \"NO-LAW?\" end) + \" | \" + .title + \"\\n\" + (.body | gsub(\"\\r\"; \"\"))"
+def Group : Type 0 := Prod Text (List ChunkName)
+def group : Text -> List ChunkName -> Group := fun (n : Text) (xs : List ChunkName) => pair n xs
+def groupsOf : List Group -> List Group := fun (xs : List Group) => xs
+def groups : List Group := groupsOf [group "group-a" ["time-a", "time-b", "number"], group "group-b" ["text", "parse", "sql"], group "group-c" ["web", "coding", "data-a"], group "group-d" ["data-b", "macro-a", "macro-b"]]
+def textsOf : Group -> Script ExitCode := fun (g : Group) => withRequired (listAppend (command ["/usr/bin/jq", "-r", textFilter]) (map (fun (n : ChunkName) => "{pool}/{n}.jsonl") (second g))) (fun (code : Nat) (out err : Text) => save "{pool}/{first g}.txt" out (scriptBind Unit ExitCode (say "{first g}: exit {intToText (natToInt code)}, {intToText (intSub (natToInt (listLen (textSplit "\n=== " (textConcat "\n" out)))) 1)} issues, {intToText (natToInt (bytesLen (textToBytes out)))} bytes {err}") (fun (_ : Unit) => ended (exitCodeOf 0))))
+def texts : Entry := entryOf 16000000 0 (fold (fun (g : Group) (rest : Script ExitCode) => thenOk (textsOf g) rest) listed groups) onInt
+def fetch : Entry := entryOf 32000000 0 (makeDir pool (fold (fun (c : Chunk) (rest : Script ExitCode) => thenOk (fetchOne c) rest) listed chunks)) onInt

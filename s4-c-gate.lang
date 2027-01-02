@@ -1,0 +1,173 @@
+-- issue-laws S2 step 4, arm C: the gate of the pure module `s4-c.lang`, then the decision of the saved outputs through the two filters. No model run.
+-- Entries: stubs | green (stubs, then the check of s4-c-run.lang) | decide (after the runs) | probe (test of decideOne on saved outputs of arm A).
+-- Child entry: decideOne NAME URL ROOT (reads ROOT/NAME/model.json, writes ROOT/NAME/a and ROOT/NAME/a2).
+-- It does not import s4-c.lang or s4-c-run.lang: a stub is a copy of the source, and the pinned compiler checks the copy.
+import "s2-select.lang" (command, save, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (work, withLong, withChecked, issueDir, quiet, unusedPath)
+import "s4-c-sums.lang" (saveSums, cleanExit)
+import "s3-run.lang" (withStub)
+import "s4-laws.lang" (told, mustPass)
+import "s4-guard.lang" (DevIssue, planOf)
+import "s4-arm-a.lang" (selectionRows)
+import "s4-state.lang" (hashesOk)
+import "s4-claims-gate.lang" (oldLangc, compilerOk, checked, isZero, shownNat)
+import "s4-e-run.lang" (seconds)
+import "s4-a2-run.lang" (withRun)
+import "s4-a2.lang" (filterFixed, decodedOf)
+import "issue-laws.lang" (IssueText, RepairText, ModelText, SourceText, Candidates, Claim, OutDir, texts, anyTrue, allTrue, dropFirst, cleanOutput, clearOutputs, readText, preludePath, sanitize, candidatesOfClean, decided, filterClaims, argText)
+
+def arm : OutDir := "{work}/evidence/s2/arm-c"
+def source : Text := "{work}/s4-c.lang"
+-- The laws are in their own files: a process checks all laws of its imports in the arena of its work, so a runtime file must not import them.
+def lawsSource : Text := "{work}/s4-c-laws.lang"
+def runSource : Text := "{work}/s4-c-run-laws.lang"
+def gateSource : Text := "{work}/s4-c-gate.lang"
+
+-- 1. What a check says about a stub: it passes, a law refuses it, or the gate has a fault (syntax, type or import, or no diagnostic at all).
+def JsonText : Type 0 := Text
+def RefusalCode : Type 0 := Text
+def DefName : Type 0 := Text
+def Refusal : Type 0 := Prod RefusalCode DefName
+def refusals : List Refusal -> List Refusal := fun (xs : List Refusal) => xs
+def noRefusals : List Refusal := nil
+def refusalLists : List (List Refusal) -> List (List Refusal) := fun (xs : List (List Refusal)) => xs
+def Outcome : Type 0 := Sum Unit (Sum (List Refusal) (List Refusal))
+def stubPasses : Outcome := inl unit
+def atLaws : List Refusal -> Outcome := fun (xs : List Refusal) => inr (inl xs)
+def gateFault : List Refusal -> Outcome := fun (xs : List Refusal) => inr (inr xs)
+def outcomes : List Outcome -> List Outcome := fun (xs : List Outcome) => xs
+def upToQuote : JsonText -> Text := fun (t : JsonText) => option "" (fun (x : Text) => x) (listGet (textSplit "\"" t) 0)
+def refusalOf : JsonText -> Refusal := fun (part : JsonText) => pair (upToQuote part) (option "" upToQuote (listGet (textSplit "\"def\":\"" part) 1))
+def refusalsOf : JsonText -> List Refusal := fun (t : JsonText) => map refusalOf (dropFirst (textSplit "\"code\":\"" t))
+def isLawRefusal : Refusal -> Bool := fun (r : Refusal) => boolAnd (textStartsWith "PATH_" (first r)) (textStartsWith "law" (second r))
+def isEmpty : List Refusal -> Bool := fun (xs : List Refusal) => isZero (listLen xs)
+def outcomeOf : Bool -> JsonText -> Outcome := fun (passed : Bool) (t : JsonText) => boolIf passed stubPasses (boolIf (boolAnd (boolNot (isEmpty (refusalsOf t))) (allTrue (map isLawRefusal (refusalsOf t)))) (atLaws (refusalsOf t)) (gateFault (refusalsOf t)))
+def shownRefusals : List Refusal -> Text := fun (xs : List Refusal) => textJoin ", " (map (fun (r : Refusal) => "{first r} at {second r}") xs)
+
+def cleanJson : JsonText := "\{\"schema\":\"errand-check-v1\",\"ok\":true,\"entries\":[],\"diagnostics\":[]}"
+def lawJson : JsonText := "\{\"ok\":false,\"diagnostics\":[\{\"code\":\"PATH_END\",\"def\":\"lawParentOnly\",\"line\":85,\"message\":\"needs \\\"code\\\":\\\"X\\\"\"}]}"
+def typeJson : JsonText := "\{\"ok\":false,\"diagnostics\":[\{\"code\":\"PATH_END\",\"def\":\"lawAdded\",\"line\":9},\{\"code\":\"TYPE_MISMATCH\",\"def\":\"addedOf\",\"line\":7}]}"
+def importJson : JsonText := "\{\"ok\":false,\"diagnostics\":[\{\"code\":\"IMPORT_NAME\",\"line\":18}]}"
+def lawRefusals : Path (List (List Refusal)) (map refusalsOf (texts [cleanJson, lawJson, typeJson, importJson])) (refusalLists [noRefusals, refusals [pair "PATH_END" "lawParentOnly"], refusals [pair "PATH_END" "lawAdded", pair "TYPE_MISMATCH" "addedOf"], refusals [pair "IMPORT_NAME" ""]]) := refl
+def lawOutcome : Path (List Outcome) (outcomes [outcomeOf true cleanJson, outcomeOf false lawJson, outcomeOf false typeJson, outcomeOf false importJson, outcomeOf false "", outcomeOf false (textReplace "lawParentOnly" "sourceDir" lawJson)]) (outcomes [stubPasses, atLaws (refusals [pair "PATH_END" "lawParentOnly"]), gateFault (refusals [pair "PATH_END" "lawAdded", pair "TYPE_MISMATCH" "addedOf"]), gateFault (refusals [pair "IMPORT_NAME" ""]), gateFault noRefusals, gateFault (refusals [pair "PATH_END" "sourceDir"])]) := refl
+
+-- 2. The stubs. `withStub` replaces the one line of a definition. The copy is in arm-c/red, so its two imports become absolute.
+def StubLabel : Type 0 := Text
+def Stub : Type 0 := Prod StubLabel SourceText
+def stubsOf : List Stub -> List Stub := fun (xs : List Stub) => xs
+def stubbedCopy : SourceText -> Stub -> SourceText := fun (whole : SourceText) (s : Stub) => textReplace "import \"s4-guard.lang\"" "import \"{work}/s4-guard.lang\"" (withStub (second s) whole)
+def lawCopy : Path SourceText (stubbedCopy "import \"issue-laws.lang\" (x)\nimport \"s4-guard.lang\" (y)\ndef a : Nat := 0\ndef ab : Nat := 0" (pair "a-one" "def a : Nat := 1")) "import \"{work}/issue-laws.lang\" (x)\nimport \"{work}/s4-guard.lang\" (y)\ndef a : Nat := 1\ndef ab : Nat := 0" := refl
+
+-- The laws file for one stub: its import of s4-c.lang becomes the stub, each other import becomes absolute.
+def lawsCopy : StubLabel -> SourceText -> SourceText := fun (n : StubLabel) (laws : SourceText) => textReplace "import \"{work}/s4-c.lang\"" "import \"{arm}/red/{n}.lang\"" (textReplace "import \"" "import \"{work}/" laws)
+def lawLawsCopy : Path SourceText (lawsCopy "a-one" "import \"s4-c.lang\" (x)\nimport \"issue-laws.lang\" (y)\ndef lawA : Path Nat x 0 := refl") "import \"{arm}/red/a-one.lang\" (x)\nimport \"{work}/issue-laws.lang\" (y)\ndef lawA : Path Nat x 0 := refl" := refl
+
+def wrongBodies : List Stub := stubsOf [
+  pair "sourceDir-fix-revision" "def sourceDir : CratesRoot -> Revision -> DevIssue -> Option SourceDir := fun (r : CratesRoot) (_ : Revision) (i : DevIssue) => some \"\{r}/\{first i}/parent\"",
+  pair "isLibraryFile-no-dots-test" "def isLibraryFile : SourceDir -> FilePath -> Bool := fun (d : SourceDir) (f : FilePath) => boolAnd (boolAnd (textStartsWith \"\{d}/\" f) (textEndsWith \".rs\" f)) (areLibraryDirs (innerDirs d f))",
+  pair "isLibraryFile-no-prefix-test" "def isLibraryFile : SourceDir -> FilePath -> Bool := fun (d : SourceDir) (f : FilePath) => boolAnd (textEndsWith \".rs\" f) (boolAnd (boolNot (isOneOf (textSplit \"/\" f) \"..\")) (areLibraryDirs (innerDirs d f)))",
+  pair "namesOf-calls-only""def namesOf : Candidates -> List Named := fun (c : Candidates) => uniqueNamed (bind (dedup (map (fun (s : CallSite) => first s) (candCalls c))) namedOf)",
+  pair "ownerOf-no-owner" "def ownerOf : SourceText -> Option Owner := fun (_ : SourceText) => noOwner",
+  pair "chosenOf-any-place" "def chosenOf : List Named -> List FileRows -> List Chosen := fun (ns : List Named) (fs : List FileRows) => chosenAmong (map (fun (n : Named) => pair anyPlace (second n)) ns) (bind fs sitesIn)",
+  pair "docOf-no-limit" "def docOf : List SourceText -> List SourceText := fun (ls : List SourceText) => second (fold docStep (pair true noTexts) ls)",
+  pair "signatureOf-with-body" "def signatureOf : List SourceText -> List SourceText := fun (ls : List SourceText) => filter (differs \"\") (map textTrim (textSplit \"\\n\" (fromFn \" \{spacesOnly (textJoin \"\\n\" (takeFirst signatureCap ls))}\")))",
+  pair "definitionOf-no-header" "def definitionOf : Option Header -> List SourceText -> List SourceText -> DefText := fun (_ : Option Header) (above below : List SourceText) => sanitize (textJoin \"\\n\" (listAppend (docOf above) (signatureOf below)))",
+  pair "fitted-no-size-limit" "def fitted : List DefPiece -> List Fitted := fun (ps : List DefPiece) => fold (fun (p : DefPiece) (k : Int -> List Fitted) (n : Int) => cons (pair (boolIf (intLt n shownCap) isShown overCount) p) (k (intAdd n 1))) (fun (_ : Int) => noFitted) ps 0",
+  pair "addedOf-no-verdict" "def addedOf : List Fitted -> AddedText := fun (fs : List Fitted) => addedFrom (map (fun (f : Fitted) => second (second f)) fs)",
+  pair "withAdded-adds-nothing" "def withAdded : AddedText -> PromptText -> Option PromptText := fun (_ : AddedText) (p : PromptText) => some p",
+  pair "withoutAdded-removes-nothing" "def withoutAdded : AddedText -> PromptText -> PromptText := fun (_ : AddedText) (p : PromptText) => p"]
+
+-- The lines about the stubs go to the end of the output, one line for each stub.
+def Summary : Type 0 := List Text
+def Report : Type 0 := Summary -> Script ExitCode
+def noLines : Summary := nil
+def judgedStub : Stub -> Report -> Summary -> Outcome -> Script ExitCode := fun (s : Stub) (k : Report) (done : Summary) (o : Outcome) => either (fun (_ : Unit) => failed "{textJoin "\n" done}\nSTOP: the stub {first s} passes") (fun (r : Sum (List Refusal) (List Refusal)) => either (fun (xs : List Refusal) => k (listAppend done (texts ["STUB {first s}: refused, {shownRefusals xs}"]))) (fun (xs : List Refusal) => failed "{textJoin "\n" done}\nSTOP: fault of the gate in the stub {first s}: {shownRefusals xs}") r) o
+def refusedStub : SourceText -> SourceText -> Stub -> Report -> Report := fun (whole laws : SourceText) (s : Stub) (k : Report) (done : Summary) => save "{arm}/red/{first s}.lang" (stubbedCopy whole s) (save "{arm}/red/{first s}-laws.lang" (lawsCopy (first s) laws) (checked "{arm}/red/{first s}-laws.lang" "{arm}/red/{first s}.json" (fun (passed : Bool) => withChecked (command ["/bin/cat", "{arm}/red/{first s}.json"]) (fun (_ : Nat) (json _ : Text) => judgedStub s k done (outcomeOf passed json)))))
+def stubsEnd : Script ExitCode -> Report := fun (next : Script ExitCode) (done : Summary) => told "{textJoin "\n" done}\nSTUBS: {shownNat (listLen done)} of {shownNat (listLen wrongBodies)} refused at a law" next
+def withSource : Script ExitCode -> SourceText -> SourceText -> Script ExitCode := fun (next : Script ExitCode) (whole laws : SourceText) => fold (refusedStub whole laws) (stubsEnd next) wrongBodies noLines
+def stubsThen : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => compilerOk (makeDir "{arm}/red" (checked lawsSource "{arm}/gate-c.json" (fun (passed : Bool) => boolIf passed (withChecked (command ["/bin/cat", source]) (fun (_ : Nat) (whole _ : Text) => withChecked (command ["/bin/cat", lawsSource]) (fun (_ : Nat) (laws _ : Text) => withSource next whole laws))) (failed "STOP: the laws of s4-c.lang do not pass"))))
+def stubs : Entry := entryOf 128000000 0 (stubsThen (ended (exitCodeOf 0))) onInt
+def green : Entry := entryOf 128000000 0 (stubsThen (checked runSource "{arm}/gate-c-run.json" (fun (passed : Bool) => boolIf passed (told "GREEN" (ended (exitCodeOf 0))) (failed "STOP: s4-c-run.lang does not pass")))) onInt
+
+-- 3. The child: one saved raw output through both filters. An absent file, bad UTF-8 and an incomplete JSON all give no clean output.
+def RunRoot : Type 0 := Text
+def Run : Type 0 := Prod RunRoot DevIssue
+def runDir : Run -> OutDir := fun (r : Run) => "{first r}/{first (second r)}"
+def DecisionFiles : Type 0 := Prod OutDir (List Text)
+def previousDecisions : Run -> List DecisionFiles := fun (r : Run) =>
+  map (fun (d : Text) => pair "{runDir r}/{d}" (texts ["laws.lang", "laws.rejected.lang", "laws.tmp.lang", "report.txt"])) (texts ["a", "a2"])
+def actualDir : OutDir -> Script ExitCode -> Script ExitCode := fun (d : OutDir) => quiet (command ["/bin/test", "!", "-L", d])
+def clearDecision : DecisionFiles -> Script ExitCode -> Script ExitCode := fun (d : DecisionFiles) (next : Script ExitCode) =>
+  actualDir (first d) (clearOutputs (first d) (second d) next)
+def lawPreviousDecisions : Path (List DecisionFiles) (previousDecisions (pair "run" (pair "id" "url"))) [pair "run/id/a" (texts ["laws.lang", "laws.rejected.lang", "laws.tmp.lang", "report.txt"]), pair "run/id/a2" (texts ["laws.lang", "laws.rejected.lang", "laws.tmp.lang", "report.txt"])] := refl
+def noOutput : Option ModelText := none
+def outputs : List (Option ModelText) -> List (Option ModelText) := fun (xs : List (Option ModelText)) => xs
+def lawNoOutput : Path (List (Option ModelText)) (map cleanOutput (texts ["", "(not UTF-8)", "\{\"claims\":["])) (outputs [noOutput, noOutput, noOutput]) := refl
+def noteMark : Text := "decideOne:"
+def noOutputNote : Text := "{noteMark} no output"
+def worse : ExitCode -> ExitCode -> ExitCode := fun (a b : ExitCode) => boolIf (isZero (exitCodeNat a)) b a
+def codes : List ExitCode -> List ExitCode := fun (xs : List ExitCode) => xs
+def lawWorse : Path (List ExitCode) (codes [worse (exitCodeOf 0) (exitCodeOf 0), worse (exitCodeOf 0) (exitCodeOf 2), worse (exitCodeOf 1) (exitCodeOf 0)]) (codes [exitCodeOf 0, exitCodeOf 2, exitCodeOf 1]) := refl
+def shownExit : ExitCode -> Text := fun (c : ExitCode) => shownNat (exitCodeNat c)
+def judged : Run -> RepairText -> IssueText -> Candidates -> List Claim -> Script ExitCode := fun (r : Run) (vocab : RepairText) (s : IssueText) (c : Candidates) (xs : List Claim) => makeDir "{runDir r}/a" (makeDir "{runDir r}/a2" (scriptBind ExitCode ExitCode (decided "{runDir r}/a" (second (second r)) vocab s c xs (filterClaims xs)) (fun (a : ExitCode) => scriptBind ExitCode ExitCode (decided "{runDir r}/a2" (second (second r)) vocab s c xs (filterFixed xs)) (fun (b : ExitCode) => told "{noteMark} filter of arm A exit {shownExit a}, filter of A2 exit {shownExit b}" (ended (worse a b))))))
+def withCands : Run -> RepairText -> ModelText -> IssueText -> Candidates -> Script ExitCode := fun (r : Run) (vocab : RepairText) (out : ModelText) (s : IssueText) (c : Candidates) => judged r vocab s c (decodedOf c out)
+def withIssue : Run -> RepairText -> ModelText -> IssueText -> Script ExitCode := fun (r : Run) (vocab : RepairText) (out : ModelText) (s : IssueText) => withCands r vocab out s (candidatesOfClean s)
+def withOutput : Run -> ModelText -> Script ExitCode := fun (r : Run) (out : ModelText) => readText preludePath 20000 (fun (vocab : RepairText) => readText "{work}/evidence/s2/issues/{first (second r)}.txt" 200000 (fun (raw : IssueText) => withIssue r vocab out (sanitize raw)))
+def missingOutput : Script ExitCode := told noOutputNote (ended (exitCodeOf 0))
+def readRun : Run -> Script ExitCode := fun (r : Run) =>
+  withLong (command ["/bin/cat", "{runDir r}/model.json"]) (fun (code : Nat) (out _ : Text) =>
+    boolIf (isZero code) (option missingOutput (fun (_ : ModelText) => withOutput r out) (cleanOutput out))
+      (unusedPath "{runDir r}/model.json" missingOutput))
+def decidedRun : Run -> Script ExitCode := fun (r : Run) =>
+  boolIf (boolAnd (issueDir (first (second r))) (boolNot (textEq (first r) "")))
+    (actualDir (runDir r) (fold clearDecision (readRun r) (previousDecisions r)))
+    (failed "bad run directory")
+def usage : Script ExitCode := failed "usage: decideOne NAME URL ROOT"
+def decideOne : Entry := entryOf 16000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option usage (fun (n : Text) => option usage (fun (u : Text) => option usage (fun (root : RunRoot) => decidedRun (pair root (pair n u))) (argText args 2)) (argText args 1)) (argText args 0))) onInt
+
+-- 4. The parent side of the child. A step gets the result of the steps before it, so one fault does not hide the other results.
+def ChildOutput : Type 0 := Text
+def Continue : Type 0 := Bool -> Script ExitCode
+def notesOf : ChildOutput -> List Text := fun (out : ChildOutput) => filter (textStartsWith noteMark) (textLines out)
+def lawNotes : Path (List Text) (notesOf "claims decoded from the model: 2\ndecideOne: no output\nx decideOne: y\n") (texts ["decideOne: no output"]) := refl
+def saysNoOutput : ChildOutput -> Bool := fun (out : ChildOutput) => anyTrue (map (textEq noOutputNote) (notesOf out))
+def shownChild : ChildOutput -> Text := fun (out : ChildOutput) => boolIf (isZero (listLen (notesOf out))) "NO NOTE\n{textSlice out 0 800}" (textJoin "\n" (notesOf out))
+def child : RunRoot -> DevIssue -> (Nat -> ChildOutput -> Script ExitCode) -> Script ExitCode := fun (root : RunRoot) (i : DevIssue) (k : Nat -> ChildOutput -> Script ExitCode) => withLong (command [oldLangc, "run", gateSource, "decideOne", first i, second i, root]) (fun (code : Nat) (out err : Text) => told "== {first i}: exit {shownNat code}\n{shownChild out}{textSlice err 0 400}" (k code out))
+def withPlan : (List DevIssue -> Script ExitCode) -> Script ExitCode := fun (k : List DevIssue -> Script ExitCode) => withChecked selectionRows (fun (_ : Nat) (out _ : Text) => boolIf (intEq (natToInt (listLen (planOf (textLines out)))) 6) (k (planOf (textLines out))) (failed "STOP: the plan must have 6 development issues"))
+
+-- 5. decide: after the runs of the USER. It never makes out/s4-c.
+def runRoot : RunRoot := "{work}/out/s4-c"
+def sums : Continue := fun (ok : Bool) => saveSums runRoot "{arm}/SHA256.txt" ok (ended (exitCodeOf 0))
+def decidedIssue : DevIssue -> Continue -> Continue := fun (i : DevIssue) (k : Continue) (ok : Bool) =>
+  withLong (command ["/bin/test", "-d", "{runRoot}/{first i}"]) (fun (code : Nat) (_ _ : Text) =>
+    boolIf (isZero code) (child runRoot i (fun (c : Nat) (_ : ChildOutput) => k (boolAnd ok (isZero c))))
+      (unusedPath "{runRoot}/{first i}" (told "== {first i}: not run" (k ok))))
+def decide : Entry := entryOf 128000000 0 (withLong (command ["/bin/test", "-d", runRoot]) (fun (code : Nat) (_ _ : Text) => boolIf (isZero code) (hashesOk (compilerOk (withPlan (fun (xs : List DevIssue) => fold decidedIssue sums xs true)))) (failed "STOP: {runRoot} does not exist, so no run of arm C is saved"))) onInt
+
+-- 6. probe: decideOne on copies of saved outputs of arm A, compared with the saved reports of arm A and of A2, then three cases without an output.
+def probeNames : List Text := texts ["ron-rs-ron-599", "georust-wkt-169"]
+def isProbed : DevIssue -> Bool := fun (i : DevIssue) => anyTrue (map (textEq (first i)) probeNames)
+def cutJson : ModelText -> ModelText := fun (t : ModelText) => option "" (fun (x : ModelText) => x) (listGet (textSplit "]" t) 0)
+def lawCut : Path (Prod ModelText (Option ModelText)) (pair (cutJson "\{\"claims\":[\{\"n\":[1]}]}") (cleanOutput (cutJson "\{\"claims\":[\{\"n\":[1]}]}"))) (pair "\{\"claims\":[\{\"n\":[1" noOutput) := refl
+def sameFile : Text -> Text -> Continue -> Continue := fun (a b : Text) (k : Continue) (ok : Bool) => withLong (command ["/usr/bin/cmp", a, b]) (fun (code : Nat) (out err : Text) => told "$ /usr/bin/cmp {a} {b}\n{out}{err}[exit {shownNat code}: {boolIf (isZero code) "SAME" "DIFFERENT"}]" (k (boolAnd ok (isZero code))))
+def replayed : RunRoot -> DevIssue -> Continue -> Continue := fun (root : RunRoot) (i : DevIssue) (k : Continue) (ok : Bool) => withRun i (fun (run : OutDir) => makeDir "{root}/{first i}" (mustPass (command ["/bin/cp", "{run}/model.json", "{root}/{first i}/model.json"]) (child root i (fun (code : Nat) (_ : ChildOutput) => sameFile "{root}/{first i}/a/report.txt" "{run}/report.txt" (sameFile "{root}/{first i}/a2/report.txt" "{work}/out/s4-a2/{first i}/report.txt" k) (boolAnd ok (isZero code))))))
+def CaseName : Type 0 := Text
+def Prepare : Type 0 := Text -> Script ExitCode -> Script ExitCode
+def SilentCase : Type 0 := Prod CaseName Prepare
+def silentCases : List SilentCase -> List SilentCase := fun (xs : List SilentCase) => xs
+def cutCopy : DevIssue -> Prepare := fun (i : DevIssue) (file : Text) (next : Script ExitCode) => withRun i (fun (run : OutDir) => withLong (command ["/bin/cat", "{run}/model.json"]) (fun (_ : Nat) (out _ : Text) => save file (cutJson out) next))
+def noFile : Prepare := fun (_ : Text) (next : Script ExitCode) => next
+def notUtf8 : Prepare := fun (file : Text) (next : Script ExitCode) => mustPass (command ["/bin/cp", "/bin/test", file]) next
+def isSilent : Nat -> ChildOutput -> Text -> Bool := fun (code : Nat) (out : ChildOutput) (found : Text) => boolAnd (isZero code) (boolAnd (saysNoOutput out) (textEq found ""))
+def noReports : Nat -> Text -> Text -> Bool := fun (code : Nat) (found err : Text) => boolAnd (cleanExit code err) (textEq found "")
+def lawNoReports : Path (List Bool) [noReports 0 "" "", noReports 0 "report.txt\n" "", noReports 1 "" "", noReports 0 "" "denied"] [true, false, false, false] := refl
+def shownSilent : CaseName -> Nat -> ChildOutput -> Text -> Text := fun (n : CaseName) (code : Nat) (out : ChildOutput) (found : Text) => "CASE {n}: exit {shownNat code}, {boolIf (saysNoOutput out) "no output" "AN OUTPUT"}, {boolIf (textEq found "") "no report file" "A REPORT FILE"}"
+def afterSilent : RunRoot -> CaseName -> Continue -> Bool -> Nat -> ChildOutput -> Script ExitCode := fun (root : RunRoot) (n : CaseName) (k : Continue) (ok : Bool) (code : Nat) (out : ChildOutput) =>
+  withChecked (command ["fd", "--hidden", "--no-ignore", "--show-errors", "--case-sensitive", "^report[.]txt$", "{root}/{n}"])
+    (fun (status : Nat) (found err : Text) => told (shownSilent n code out found)
+      (k (boolAnd ok (boolAnd (noReports status found err) (isSilent code out found)))))
+def silent : RunRoot -> DevIssue -> SilentCase -> Continue -> Continue := fun (root : RunRoot) (i : DevIssue) (c : SilentCase) (k : Continue) (ok : Bool) => makeDir "{root}/{first c}/{first i}" (second c "{root}/{first c}/{first i}/model.json" (child "{root}/{first c}" i (afterSilent root (first c) k ok)))
+def probeEnd : Continue := fun (ok : Bool) => boolIf ok (told "PROBE: all comparisons and cases are as expected" (ended (exitCodeOf 0))) (failed "PROBE: a comparison or a case is not as expected")
+def silentRuns : RunRoot -> List DevIssue -> Continue := fun (root : RunRoot) (xs : List DevIssue) (ok : Bool) => option (failed "STOP: no issue for the cases") (fun (i : DevIssue) => fold (silent root i) probeEnd (silentCases [pair "cut" (cutCopy i), pair "no-file" noFile, pair "not-utf8" notUtf8]) ok) (listGet xs 0)
+def probed : RunRoot -> List DevIssue -> Script ExitCode := fun (root : RunRoot) (xs : List DevIssue) => boolIf (intEq (natToInt (listLen xs)) 2) (told "probe root: {root}" (fold (replayed root) (silentRuns root xs) xs true)) (failed "STOP: the plan must have the 2 probe issues")
+def probe : Entry := entryOf 128000000 0 (compilerOk (withPlan (fun (xs : List DevIssue) => seconds (fun (stamp : Text) => probed "{work}/out/s4-c-probe/decide-{stamp}" (filter isProbed xs))))) onInt

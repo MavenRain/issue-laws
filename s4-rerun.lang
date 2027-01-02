@@ -1,0 +1,46 @@
+-- issue-laws S2 step 4, part 1b: which issues run again, and is the machine quiet? Pure: no process, no model.
+import "s4-guard.lang" (DevIssue, IssueName, SelectionRow, planOf, issues, texts)
+
+def UptimeText : Type 0 := Text
+def LoadText : Type 0 := Text
+-- A load average times 100. uptime prints two decimals.
+def CentiLoad : Type 0 := Int
+-- 1, 5 and 15 minutes.
+def Load : Type 0 := Prod CentiLoad (Prod CentiLoad CentiLoad)
+def noLoad : Option Load := none
+def noCenti : Option CentiLoad := none
+def loads : List (Option Load) -> List (Option Load) := fun (xs : List (Option Load)) => xs
+def loadOfThree : CentiLoad -> CentiLoad -> CentiLoad -> Option Load := fun (a b c : CentiLoad) => some (pair a (pair b c))
+-- The 1-minute limit is 4.00 for arm A, its second run and arm E.
+-- Arms B and C use 8.00. An unreadable load never starts a run.
+def quietBelow : CentiLoad := 800
+def limitAE : CentiLoad := 400
+-- The 3 issues that reached the model limit in the first run (USER go 2026-12-22 for one second run of each).
+def rerunNames : List IssueName := texts ["georust-geo-1605", "image-rs-image-2693", "georust-wkt-169"]
+
+-- IMPLEMENTATION. The laws below were refused with stub bodies first (evidence/s2/red-rerun.json).
+def fieldAt : Text -> Text -> Nat -> Text := fun (sep t : Text) (i : Nat) => option "" (fun (x : Text) => x) (listGet (textSplit sep t) i)
+def intOf : Text -> Option Int := fun (t : Text) => resultCase JsonErr Json (Option Int) (fun (_ : JsonErr) => noCenti) (fun (j : Json) => jsonAsInt j) (jsonParse t)
+-- Only unsigned decimal fields with exactly two fractional digits are valid.
+-- Prefix the fraction with 1 so the JSON integer reader preserves leading zeroes.
+def decimalField : Text -> Bool := fun (t : Text) => boolAnd (boolNot (textEq t "")) (fold (fun (c : Text) (ok : Bool) => boolAnd ok (option false (fun (_ : Nat) => true) (textFind c "0123456789"))) true (textSplit "" t))
+def centiFrom : Int -> Int -> Option CentiLoad := fun (whole decimals : Int) => boolIf (boolAnd (intLe 0 whole) (boolAnd (intLe 100 decimals) (intLt decimals 200))) (boolIf (intLe (intAdd (intMul whole 100) (intSub decimals 100)) 9223372036854775807) (some (intAdd (intMul whole 100) (intSub decimals 100))) noCenti) noCenti
+def readCenti : Text -> Text -> Option CentiLoad := fun (w f : Text) => boolIf (boolAnd (decimalField w) (boolAnd (decimalField f) (intEq (natToInt (textLen f)) 2))) (bind (intOf w) (fun (a : Int) => bind (intOf "1{f}") (centiFrom a))) noCenti
+def centiOf : LoadText -> Option CentiLoad := fun (t : LoadText) => boolIf (intEq (natToInt (listLen (textSplit "." t))) 2) (readCenti (fieldAt "." t 0) (fieldAt "." t 1)) noCenti
+def loadCell : List LoadText -> Nat -> Option CentiLoad := fun (xs : List LoadText) (i : Nat) => bind (listGet xs i) centiOf
+def loadFields : List LoadText -> Option Load := fun (xs : List LoadText) => boolIf (intEq (natToInt (listLen xs)) 3) (bind (loadCell xs 0) (fun (a : CentiLoad) => bind (loadCell xs 1) (fun (b : CentiLoad) => bind (loadCell xs 2) (loadOfThree a b)))) noLoad
+def loadOf : UptimeText -> Option Load := fun (t : UptimeText) => boolIf (intEq (natToInt (listLen (textSplit "load averages: " t))) 2) (loadFields (filter (fun (s : Text) => boolNot (textEq s "")) (textSplit " " (textTrim (fieldAt "load averages: " t 1))))) noLoad
+def belowLimit : CentiLoad -> Option Load -> Bool := fun (limit : CentiLoad) (l : Option Load) => option false (fun (x : Load) => intLt (first x) limit) l
+def isQuiet : Option Load -> Bool := belowLimit quietBelow
+def quietForAE : Option Load -> Bool := belowLimit limitAE
+def isRerun : DevIssue -> Bool := fun (i : DevIssue) => fold (fun (n : IssueName) (rest : Bool) => boolOr (textEq (first i) n) rest) false rerunNames
+def rerunPlan : List SelectionRow -> List DevIssue := fun (rows : List SelectionRow) => filter isRerun (planOf rows)
+
+-- LAWS
+def lawLoad : Path (List (Option Load)) (map loadOf (texts ["12:01  up 3 days,  1:02, 5 users, load averages: 229.05 166.10 0.07\n", "load averages: 1.5 2.00 3.00", "load averages: 1.00 2.00", "load averages: x.00 1.00 1.00", ""])) (loads [loadOfThree 22905 16610 7, noLoad, noLoad, noLoad, noLoad]) := refl
+def lawQuiet : Path (List Bool) (map isQuiet (loads [loadOfThree 799 9000 9000, loadOfThree 800 0 0, noLoad])) [true, false, false] := refl
+def lawUptimeSyntax : Path (List (Option Load)) (map loadOf (texts ["load averages: -1.00 2.00 3.00", "load averages: -0.10 2.00 3.00", "load averages: 1.00.9 2.00 3.00", "load averages: 1.00 2.00 3.00 4.00", "load averages: 1.00 2.00 3.00 load averages: 4.00", "load averages: 92233720368547758.08 2.00 3.00", "load averages: 0.09  12.10 100.00"])) (loads [noLoad, noLoad, noLoad, noLoad, noLoad, noLoad, loadOfThree 9 1210 10000]) := refl
+def loadCases : List (Option Load) := loads [loadOfThree 399 800 800, loadOfThree 400 0 0, loadOfThree 799 0 0, loadOfThree 800 0 0, noLoad]
+def lawArmLoads : Path (Prod (List Bool) (List Bool)) (pair (map quietForAE loadCases) (map isQuiet loadCases)) (pair [true, false, false, false, false] [true, true, true, false, false]) := refl
+-- The development guard stays in front: a test row with one of the 3 names is refused.
+def lawRerun : Path (List DevIssue) (rerunPlan (texts ["development\tgeorust-geo-1605\tu", "test\tgeorust-wkt-169\tv", "development\tron-rs-ron-599\tw", "development\timage-rs-image-2693\tx"])) (issues [pair "georust-geo-1605" "u", pair "image-rs-image-2693" "x"]) := refl

@@ -1,0 +1,42 @@
+-- issue-laws S2 step 4, part 1b: one second run of arm A on geo, image and wkt. Entry: runs. The RED check is in s4-state.lang.
+-- The first runs in out/s4-a stay. A run directory that exists is never used again.
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (work, langc, withLong, withChecked)
+import "s3-run.lang" (Control, controlsOf, verifyStubs)
+import "law-check.lang" (passing, recordCheck)
+import "s4-guard.lang" (DevIssue)
+import "s4-laws.lang" (told, mustPass)
+import "s4-arm-a.lang" (recordOf, claimsPart, selectionRows)
+import "s4-rerun.lang" (UptimeText, Load, loadOf, isQuiet, quietForAE, rerunPlan)
+
+def run2 : Text := "{work}/out/s4-a-run2"
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def hashesOk : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{work}/evidence/s2/issues/SHA256.txt"]) (mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{work}/evidence/s2/control/SHA256.txt"]) next)
+
+-- GREEN, and each stub is refused at its own law.
+def rerunStubs : List Control := controlsOf [
+  pair "lawLoad" "def loadOf : UptimeText -> Option Load := fun (_ : UptimeText) => noLoad",
+  pair "lawQuiet" "def isQuiet : Option Load -> Bool := fun (_ : Option Load) => true",
+  pair "lawRerun" "def rerunPlan : List SelectionRow -> List DevIssue := fun (rows : List SelectionRow) => planOf rows"]
+def guarded : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => recordCheck langc "{work}/s4-rerun.lang" "{work}/evidence/s2/green-rerun.json" passing (verifyStubs langc "{work}/evidence/s2/red" "" "{work}/s4-rerun.lang" rerunStubs next)
+
+def withUptime : (UptimeText -> Script ExitCode) -> Script ExitCode := fun (k : UptimeText -> Script ExitCode) => withChecked (command ["/usr/bin/uptime"]) (fun (_ : Nat) (out _ : Text) => k out)
+def attempts : List Text := command ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"]
+-- Wait at most 20 times 60 s for a quiet machine. The load of the previous run needs some time to decay.
+def LoadGate : Type 0 := (UptimeText -> Script ExitCode) -> Script ExitCode -> Script ExitCode
+def waitForLoad : (Option Load -> Bool) -> LoadGate := fun (admits : Option Load -> Bool) (go : UptimeText -> Script ExitCode) (busy : Script ExitCode) => fold (fun (_ : Text) (rest : Script ExitCode) => withUptime (fun (u : UptimeText) => boolIf (admits (loadOf u)) (go u) (told "not quiet: {textTrim u}" (mustPass (command ["/bin/sleep", "60"]) rest)))) busy attempts
+def whenQuiet : LoadGate := waitForLoad quietForAE
+def whenQuietC : LoadGate := waitForLoad isQuiet
+
+def dirOf : DevIssue -> Text := fun (i : DevIssue) => "{run2}/{first i}"
+-- The compiler of the first runs (probable, not recorded). The errand-lang install does not move this copy.
+def oldLangc : Text := "/Users/oobi/Documents/errand-lang-work/dedekind/install/safe/langc"
+def compilerOk : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "-c", "{work}/evidence/s2/arm-a/RUN2-COMPILER-SHA256.txt"]) next
+def armCommand : DevIssue -> Command := fun (i : DevIssue) => command ["/usr/bin/time", "-p", oldLangc, "run", "{work}/issue-laws.lang", "main", "{work}/evidence/s2/issues/{first i}.txt", dirOf i, second i]
+def sameFile : DevIssue -> Text -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (name : Text) (next : Script ExitCode) => withLong (command ["/usr/bin/cmp", "{work}/out/s4-a/{first i}/{name}", "{dirOf i}/{name}"]) (fun (code : Nat) (out err : Text) => told "cmp {name} with run 1: exit {shownNat code} {out}{err}" next)
+def finished : DevIssue -> UptimeText -> ProcResult -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (before : UptimeText) (r : ProcResult) (next : Script ExitCode) => withUptime (fun (after : UptimeText) => save "{dirOf i}/run.txt" (recordOf r) (save "{dirOf i}/load.txt" "before: {before}after:  {after}" (told "== {first i}\nbefore: {before}after:  {after}{claimsPart (recordOf r)}" (sameFile i "prompt.txt" (sameFile i "schema.json" next)))))
+def modelRun : DevIssue -> UptimeText -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (before : UptimeText) (next : Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => finished i before r next)) (cmdSpec (map textToBytes (armCommand i)) (durationOf 420000000000) 400000 100000)
+def oneRun : DevIssue -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (next : Script ExitCode) => whenQuiet (fun (before : UptimeText) => withLong (command ["/bin/mkdir", dirOf i]) (fun (code : Nat) (_ err : Text) => boolIf (isZero code) (modelRun i before next) (told "== {first i}: NOT RUN, no new run directory: {err}" next))) (told "== {first i}: NOT RUN, the machine did not become quiet" next)
+def allRuns : List DevIssue -> Script ExitCode := fun (xs : List DevIssue) => told "second run: {textJoin " " (map (fun (i : DevIssue) => first i) xs)}" (boolIf (intEq (natToInt (listLen xs)) 3) (makeDir run2 (fold oneRun (ended (exitCodeOf 0)) xs)) (failed "STOP: the plan must have 3 issues"))
+def runs : Entry := entryOf 64000000 0 (hashesOk (compilerOk (guarded (withChecked selectionRows (fun (_ : Nat) (out _ : Text) => allRuns (rerunPlan (textLines out))))))) onInt

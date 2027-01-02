@@ -1,0 +1,66 @@
+-- issue-laws S2 step 4, part 2: useful rate of arm A. Builds only, in the sandbox, offline. No model run.
+-- Entries: part2 (positive control, then the claims of the first runs), secondRuns (the claims of out/s4-a-run2).
+-- The control is the 12 expected laws as real claims through checksOfClaim. It must be the same as TABLE-dev.tsv, or the entry stops.
+-- Output: evidence/s2/arm-a/useful/. It does not write to evidence/s2/control/.
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (work, cell, withLong, requiredText, unusedPath)
+import "issue-laws.lang" (Claim, bodyKey, IssueText)
+import "s3-adapter.lang" (RustProgram, Check, noChecks, checksOfClaim, Header, header, programOf, Outcome, onBoth, meaningOf)
+import "s3-run.lang" (withRows, lawRows, entriesFrom, evaluate, outcomeText)
+import "s4-laws.lang" (told)
+import "s4-state.lang" (hashesOk)
+import "s4-claims.lang" (CrateName, Form, form, claimOfForm, controlForm, claimsOfRun, Meaning, tallyOf)
+
+def BinName : Type 0 := Text
+def BinPrefix : Type 0 := Text
+def RunDir : Type 0 := Text
+-- One row of lawRows: crate, expectation, kind, a, b, imports, cases, functions, wanted.
+def LawRow : Type 0 := Text
+def TableText : Type 0 := Text
+def Measured : Type 0 := Prod TableText (List Meaning)
+def noMeasured : Measured := pair "" nil
+def names : List CrateName -> List CrateName := fun (xs : List CrateName) => xs
+def useful : Text := "{work}/evidence/s2/arm-a/useful"
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+
+def headerOfRow : LawRow -> Header := fun (row : LawRow) => header (textReplace "@n@" "\n" (cell row 5)) (textSplit "@@" (cell row 6)) (entriesFrom (cell row 7))
+def checksFor : LawRow -> Option Claim -> List Check := fun (row : LawRow) (c : Option Claim) => option noChecks (checksOfClaim (entriesFrom (cell row 7))) c
+def lawLabel : Option Claim -> Text := fun (c : Option Claim) => option "NO CLAIM" (fun (x : Claim) => "line {intToText (first x)} {bodyKey (second x)}") c
+def lineOf : LawRow -> BinName -> Option Claim -> Outcome -> Outcome -> Text := fun (row : LawRow) (bin : BinName) (c : Option Claim) (p f : Outcome) => "{cell row 0}\t{bin}\t{outcomeText p}\t{outcomeText f}\t{meaningOf (onBoth p f)}\tchecks {shownNat (listLen (checksFor row c))}\t{lawLabel c}"
+def programFor : LawRow -> Option Claim -> RustProgram := fun (row : LawRow) (c : Option Claim) => programOf (headerOfRow row) (checksFor row c)
+def measured : LawRow -> BinName -> Option Claim -> (Text -> Meaning -> Script ExitCode) -> Script ExitCode := fun (row : LawRow) (bin : BinName) (c : Option Claim) (k : Text -> Meaning -> Script ExitCode) => evaluate (cell row 0) "parent" bin (programFor row c) (fun (p : Outcome) (pt : Text) => evaluate (cell row 0) "fix" bin (programFor row c) (fun (f : Outcome) (ft : Text) => save "{useful}/{cell row 0}.{bin}.txt" "{lineOf row bin c p f}\n\nPARENT {pt}\n\nFIX {ft}\n" (told (lineOf row bin c p f) (k (lineOf row bin c p f) (meaningOf (onBoth p f))))))
+def added : Measured -> Text -> Meaning -> Measured := fun (m : Measured) (line : Text) (x : Meaning) => pair "{first m}{line}\n" (cons x (second m))
+
+-- The tally of one table: useful, true but does not detect, wrong or not adopted, not evaluable.
+def tallyText : Measured -> Text := fun (m : Measured) => "laws {shownNat (listLen (second m))}: useful {shownNat (first (tallyOf (second m)))}, true but does not detect {shownNat (first (second (tallyOf (second m))))}, wrong or not adopted {shownNat (first (second (second (tallyOf (second m)))))}, not evaluable {shownNat (second (second (second (tallyOf (second m)))))}"
+
+-- POSITIVE CONTROL: "useful" is exactly fail on the parent and pass on the fix, which is what TABLE-dev.tsv has for all 12.
+def controlClaim : LawRow -> Option Claim := fun (row : LawRow) => claimOfForm (controlForm (cell row 0) (cell row 1) (form (cell row 2) (cell row 3) (cell row 4)))
+def allUseful : Measured -> Bool := fun (m : Measured) => boolAnd (intEq (natToInt (listLen (second m))) 12) (intEq (natToInt (first (tallyOf (second m)))) 12)
+def controlEnd : Script ExitCode -> Measured -> Script ExitCode := fun (next : Script ExitCode) (m : Measured) => save "{useful}/TABLE-control.tsv" (first m) (told "CONTROL {tallyText m}" (boolIf (allUseful m) next (failed "STOP: the control is not 12 of 12 useful. Find the cause before a model claim is measured.")))
+def controlRows : List LawRow -> Script ExitCode -> Script ExitCode := fun (rows : List LawRow) (next : Script ExitCode) => fold (fun (row : LawRow) (rest : Measured -> Script ExitCode) (m : Measured) => boolIf (textEq row "") (rest m) (measured row "c_{cell row 1}" (controlClaim row) (fun (line : Text) (x : Meaning) => rest (added m line x)))) (controlEnd next) rows noMeasured
+
+-- MODEL CLAIMS: only the claims that the filter kept, thus the laws that arm A emitted.
+def rowFor : List LawRow -> CrateName -> Option LawRow := fun (rows : List LawRow) (n : CrateName) => listGet (filter (fun (r : LawRow) => boolAnd (boolNot (textEq r "")) (textEq (cell r 0) n)) rows) 0
+def rowOf : List LawRow -> CrateName -> LawRow := fun (rows : List LawRow) (n : CrateName) => option "" (fun (r : LawRow) => r) (rowFor rows n)
+def lawRequiredRow : Path (List (Option LawRow)) (map (rowFor ["alpha\t1", "beta\t2"]) ["beta", "missing", "alpha"]) [some "beta\t2", none, some "alpha\t1"] := refl
+def keptRows : BinPrefix -> LawRow -> List Claim -> (Measured -> Script ExitCode) -> Measured -> Script ExitCode := fun (prefix : BinPrefix) (row : LawRow) (cs : List Claim) (k : Measured -> Script ExitCode) => fold (fun (c : Claim) (rest : Measured -> Script ExitCode) (m : Measured) => measured row "{prefix}_{shownNat (listLen (second m))}" (some c) (fun (line : Text) (x : Meaning) => rest (added m line x))) k cs
+def withIssueRow : List LawRow -> CrateName -> (LawRow -> IssueText -> Script ExitCode) -> Script ExitCode := fun (rows : List LawRow) (n : CrateName) (k : LawRow -> IssueText -> Script ExitCode) =>
+  option (failed "{n}: missing control row") (fun (row : LawRow) => requiredText (command ["/bin/cat", "{work}/evidence/s2/issues/{n}.txt"]) (k row)) (rowFor rows n)
+def oneIssue : BinPrefix -> RunDir -> List LawRow -> CrateName -> (Measured -> Script ExitCode) -> Measured -> Script ExitCode := fun (prefix : BinPrefix) (dir : RunDir) (rows : List LawRow) (n : CrateName) (k : Measured -> Script ExitCode) (m : Measured) =>
+  withIssueRow rows n (fun (row : LawRow) (issue : IssueText) =>
+    withLong (command ["/bin/test", "-e", "{dir}/{n}/model.json"]) (fun (code : Nat) (_ _ : Text) =>
+      boolIf (isZero code)
+        (requiredText (command ["/bin/cat", "{dir}/{n}/model.json"]) (fun (model : Text) =>
+          told "{n}: kept {shownNat (listLen (first (claimsOfRun issue model)))}, removed {shownNat (listLen (second (claimsOfRun issue model)))}"
+            (keptRows prefix row (first (claimsOfRun issue model)) k m)))
+        (unusedPath "{dir}/{n}/model.json" (told "{n}: NO OUTPUT, not measured" (k m)))))
+def modelEnd : BinPrefix -> Measured -> Script ExitCode := fun (prefix : BinPrefix) (m : Measured) => save "{useful}/TABLE-{prefix}.tsv" (first m) (told "MODEL {prefix} {tallyText m}" (ended (exitCodeOf 0)))
+def modelRows : BinPrefix -> RunDir -> List CrateName -> List LawRow -> Script ExitCode := fun (prefix : BinPrefix) (dir : RunDir) (ns : List CrateName) (rows : List LawRow) => fold (fun (n : CrateName) (rest : Measured -> Script ExitCode) => oneIssue prefix dir rows n rest) (modelEnd prefix) ns noMeasured
+
+def withLawRows : (List LawRow -> Script ExitCode) -> Script ExitCode := fun (k : List LawRow -> Script ExitCode) => hashesOk (makeDir useful (withRows (lawRows "{work}/headers/s2-dev.json" "{work}/expected/s2-expected.json") k))
+def part2 : Entry := entryOf 128000000 0 (withLawRows (fun (rows : List LawRow) => controlRows rows (modelRows "a1" "{work}/out/s4-a" (names ["ron-rs-ron-599", "paupino-rust-decimal-829", "tafia-quick-xml-1074"]) rows))) onInt
+def secondRuns : Entry := entryOf 128000000 0 (withLawRows (modelRows "a2" "{work}/out/s4-a-run2" (names ["georust-geo-1605", "image-rs-image-2693", "georust-wkt-169"]))) onInt
+-- geo#1605 ran later than the other two (s4-geo.lang). Its own prefix keeps the a2 records and their hashes as they are.
+def geoRate : Entry := entryOf 128000000 0 (withLawRows (modelRows "a3" "{work}/out/s4-a-run2" (names ["georust-geo-1605"]))) onInt

@@ -1,6 +1,6 @@
 -- issue-laws S5: the pure rules of s5-fetch.lang, each group with its laws. No process, no file and no network in this file.
 -- errand-lang has no newtype, so a domain type here is a named Text or Int, and each choice is a sum type.
-import "/Users/oobi/Documents/issue-laws-work/s2-select.lang" (Command, command)
+import "s2-select.lang" (Command, command)
 
 -- 1. The test issues, from the rows of jq: name, owner/repository, parent SHA, fix SHA.
 def IssueName : Type 0 := Text

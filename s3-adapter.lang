@@ -1,0 +1,99 @@
+-- issue-laws S2 step 3: one law -> one Rust test program. Pure: no process, no model.
+-- Guest `family` is refused (REFUSE_DATA), so the domain types are named aliases.
+import "issue-laws.lang" (Claim, CallSite, FnPath, Returns, Pairing, callText, claims, claimReturns, claimFails, claimNeverPanics, claimSameAs, claimRoundTrip, texts, noTexts)
+
+def RustExpr : Type 0 := Text
+def RustClosure : Type 0 := Text
+def RustItems : Type 0 := Text
+def Bindings : Type 0 := Text
+def RustProgram : Type 0 := Text
+
+-- Kinds: returns (call, value), fails (call), never_panics (call), same_as (left, right), round_trip (first, then, input).
+def Comparison : Type 0 := Prod RustExpr RustExpr
+def Trip : Type 0 := Prod RustClosure (Prod RustClosure RustExpr)
+def Check : Type 0 := Sum Comparison (Sum RustExpr (Sum RustExpr (Sum Comparison Trip)))
+def checks : List Check -> List Check := fun (xs : List Check) => xs
+def noChecks : List Check := nil
+def checkEquals : RustExpr -> RustExpr -> Check := fun (c v : RustExpr) => inl (pair c v)
+def checkFails : RustExpr -> Check := fun (c : RustExpr) => inr (inl c)
+def checkNeverPanics : RustExpr -> Check := fun (c : RustExpr) => inr (inr (inl c))
+def checkSameAs : RustExpr -> RustExpr -> Check := fun (l r : RustExpr) => inr (inr (inr (inl (pair l r))))
+def checkRoundTrip : RustClosure -> RustClosure -> RustExpr -> Check := fun (f g : RustClosure) (x : RustExpr) => inr (inr (inr (inr (pair f (pair g x)))))
+
+-- The header is written by hand from the PARENT revision, before a model run, and it is the same for all arms:
+-- imports, one binding block for each case of the issue, and for each function that a law can name a closure with inputs.
+def FnEntry : Type 0 := Prod FnPath (Prod RustClosure (List RustExpr))
+def Header : Type 0 := Prod RustItems (Prod (List Bindings) (List FnEntry))
+def fnEntry : FnPath -> RustClosure -> List RustExpr -> FnEntry := fun (f : FnPath) (c : RustClosure) (xs : List RustExpr) => pair f (pair c xs)
+def fnEntries : List FnEntry -> List FnEntry := fun (xs : List FnEntry) => xs
+def header : RustItems -> List Bindings -> List FnEntry -> Header := fun (i : RustItems) (b : List Bindings) (f : List FnEntry) => pair i (pair b f)
+
+-- What one run showed. none: not evaluable (no build, no header entry, or the bindings did not finish).
+def ExitNo : Type 0 := Nat
+def SignalNo : Type 0 := Nat
+def StdoutText : Type 0 := Text
+def RunEnd : Type 0 := Prod (Sum ExitNo SignalNo) StdoutText
+def Held : Type 0 := Bool
+def Outcome : Type 0 := Option Held
+def ends : List RunEnd -> List RunEnd := fun (xs : List RunEnd) => xs
+def outcomes : List Outcome -> List Outcome := fun (xs : List Outcome) => xs
+def notEvaluable : Outcome := none
+def exited : ExitNo -> StdoutText -> RunEnd := fun (n : ExitNo) (s : StdoutText) => pair (inl n) s
+def signalled : SignalNo -> StdoutText -> RunEnd := fun (n : SignalNo) (s : StdoutText) => pair (inr n) s
+-- Parent outcome, then fix outcome.
+def Revisions : Type 0 := Prod Outcome Outcome
+def revisions : List Revisions -> List Revisions := fun (xs : List Revisions) => xs
+def onBoth : Outcome -> Outcome -> Revisions := fun (p f : Outcome) => pair p f
+def Meaning : Type 0 := Text
+
+-- IMPLEMENTATION. The laws below were refused with stub bodies first (evidence/s2/red-adapter.json).
+def isFailureValue : RustExpr -> Bool := fun (v : RustExpr) => boolOr (textEq (textTrim v) "None") (option false (fun (i : Nat) => intEq (natToInt i) 0) (textFind "Err(" (textTrim v)))
+def checkReturns : RustExpr -> RustExpr -> Check := fun (c v : RustExpr) => boolIf (isFailureValue v) (checkFails c) (checkEquals c v)
+
+-- A path prefix does not matter (matching rule 1), so the last segment selects the header entry.
+def segmentOf : FnPath -> FnPath := fun (p : FnPath) => fold (fun (x : FnPath) (k : FnPath -> FnPath) (_ : FnPath) => k x) (fun (s : FnPath) => s) (textSplit "::" p) p
+def entriesOf : List FnEntry -> FnPath -> List FnEntry := fun (es : List FnEntry) (f : FnPath) => filter (fun (e : FnEntry) => textEq (segmentOf (first e)) (segmentOf f)) es
+def closureOf : FnEntry -> RustClosure := fun (e : FnEntry) => first (second e)
+def inputsOf : FnEntry -> List RustExpr := fun (e : FnEntry) => second (second e)
+def applied : RustClosure -> RustExpr -> RustExpr := fun (c : RustClosure) (x : RustExpr) => "({c})({x})"
+def overInputs : List FnEntry -> (RustClosure -> RustExpr -> Check) -> List Check := fun (es : List FnEntry) (k : RustClosure -> RustExpr -> Check) => bind es (fun (e : FnEntry) => map (fun (x : RustExpr) => k (closureOf e) x) (inputsOf e))
+def overPair : List FnEntry -> Pairing -> (RustClosure -> RustClosure -> RustExpr -> Check) -> List Check := fun (es : List FnEntry) (p : Pairing) (k : RustClosure -> RustClosure -> RustExpr -> Check) => bind (entriesOf es (second p)) (fun (g : FnEntry) => overInputs (entriesOf es (first p)) (fun (c : RustClosure) (x : RustExpr) => k c (closureOf g) x))
+def checksOfClaim : List FnEntry -> Claim -> List Check := fun (es : List FnEntry) (cl : Claim) => either (fun (r : Returns) => checks [checkReturns (callText (first r)) (second r)]) (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (c : CallSite) => checks [checkFails (callText c)]) (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (f : FnPath) => overInputs (entriesOf es f) (fun (c : RustClosure) (x : RustExpr) => checkNeverPanics (applied c x))) (fun (b3 : Sum Pairing Pairing) => either (fun (p : Pairing) => overPair es p (fun (f g : RustClosure) (x : RustExpr) => checkSameAs (applied f x) (applied g x))) (fun (p : Pairing) => overPair es p checkRoundTrip) b3) b2) b1) (second cl)
+
+def comparedText : RustExpr -> RustExpr -> RustExpr := fun (l r : RustExpr) => "match (&({l}), &({r})) \{ (left, right) => ::issue_harness::compared(*left == *right, left, right) }"
+def tripText : Trip -> RustExpr := fun (t : Trip) => comparedText "({first (second t)})(({first t})({second (second t)}))" (second (second t))
+def renderCheck : Check -> RustExpr := fun (k : Check) => either (fun (p : Comparison) => comparedText (first p) (second p)) (fun (k1 : Sum RustExpr (Sum RustExpr (Sum Comparison Trip))) => either (fun (c : RustExpr) => "::issue_harness::failed(&({c}))") (fun (k2 : Sum RustExpr (Sum Comparison Trip)) => either (fun (c : RustExpr) => "\{ let _value = {c}; ::issue_harness::finished() }") (fun (k3 : Sum Comparison Trip) => either (fun (p : Comparison) => comparedText (first p) (second p)) tripText k3) k2) k1) k
+def caseText : RustExpr -> Bindings -> Text := fun (k : RustExpr) (b : Bindings) => "        ::issue_harness::case(|| \{\n            {b}\n            ::issue_harness::ready();\n            {k}\n        }),"
+def casesOf : List Bindings -> List Check -> List Text := fun (bs : List Bindings) (ks : List Check) => bind bs (fun (b : Bindings) => map (fun (k : Check) => caseText (renderCheck k) b) ks)
+def programOf : Header -> List Check -> RustProgram := fun (h : Header) (ks : List Check) => textJoin "\n" (listAppend (texts ["// Generated by s3-adapter.lang. Do not edit.", "#![allow(warnings)]", first h, "", "fn main() -> ::std::process::ExitCode \{", "    ::issue_harness::finish(&["]) (listAppend (casesOf (first (second h)) ks) (texts ["    ])", "}", ""])))
+
+def held : Outcome := some true
+def broken : Outcome := some false
+def readyLine : StdoutText -> Bool := fun (out : StdoutText) => fold (fun (line : Text) (seen : Bool) => boolOr (textEq line "ready") seen) false (textLines out)
+def outcomeOf : RunEnd -> Outcome := fun (e : RunEnd) => either (fun (n : ExitNo) => boolIf (intEq (natToInt n) 0) held (boolIf (intEq (natToInt n) 1) broken notEvaluable)) (fun (_ : SignalNo) => boolIf (readyLine (second e)) broken notEvaluable) (first e)
+def meaningOf : Revisions -> Meaning := fun (r : Revisions) => option "not evaluable" (fun (p : Held) => option "not evaluable" (fun (f : Held) => boolIf p (boolIf f "true, does not detect" "wrong") (boolIf f "useful" "wrong or not adopted")) (second r)) (first r)
+
+-- LAWS
+-- S1 merges Err and None in `fails`, and the matching rule accepts returns Err(..) for fails. So the two must be ONE check.
+def lawFailureValue : Path (List Check) (checks [checkReturns "f()" "Err(Bad)", checkReturns "f()" " None ", checkReturns "f()" "Some(None)", checkReturns "f()" "Errand"]) (checks [checkFails "f()", checkFails "f()", checkEquals "f()" "Some(None)", checkEquals "f()" "Errand"]) := refl
+
+-- A claim names functions; the header gives the closure and the inputs. No entry: no check, never a pass.
+def sampleEntries : List FnEntry := fnEntries [fnEntry "a::dec" "|s: &str| dec(s)" (texts ["\"x\"", "\"y\""]), fnEntry "enc" "|n: u8| enc(n)" (texts ["1"])]
+def lawClaims : Path (List (List Check)) (map (checksOfClaim sampleEntries) (claims [claimReturns 1 (pair "f" "1") "None", claimReturns 1 (pair "f" "1") "2", claimFails 2 (pair "g" ""), claimNeverPanics 3 "dec", claimSameAs 4 "enc" "dec", claimRoundTrip 5 "enc" "b::dec", claimNeverPanics 6 "other", claimRoundTrip 7 "enc" "other"])) (cons (checks [checkFails "f(1)"]) (cons (checks [checkEquals "f(1)" "2"]) (cons (checks [checkFails "g()"]) (cons (checks [checkNeverPanics "(|s: &str| dec(s))(\"x\")", checkNeverPanics "(|s: &str| dec(s))(\"y\")"]) (cons (checks [checkSameAs "(|n: u8| enc(n))(1)" "(|s: &str| dec(s))(1)"]) (cons (checks [checkRoundTrip "|n: u8| enc(n)" "|s: &str| dec(s)" "1"]) (cons noChecks (cons noChecks nil)))))))) := refl
+
+-- One Rust expression for each kind. Comparisons have the form that assert_eq! has.
+def lawRender : Path (List RustExpr) (map renderCheck (checks [checkEquals "f(1)" "2", checkFails "f(1)", checkNeverPanics "f(1)", checkSameAs "f(1)" "g(1)", checkRoundTrip "f" "g" "1"])) (texts ["match (&(f(1)), &(2)) \{ (left, right) => ::issue_harness::compared(*left == *right, left, right) }", "::issue_harness::failed(&(f(1)))", "\{ let _value = f(1); ::issue_harness::finished() }", "match (&(f(1)), &(g(1))) \{ (left, right) => ::issue_harness::compared(*left == *right, left, right) }", "match (&((g)((f)(1))), &(1)) \{ (left, right) => ::issue_harness::compared(*left == *right, left, right) }"]) := refl
+
+-- One claim is one program: a case for each binding block and each check, with the mark between the bindings and the law.
+-- No block or no check: no case, and the run says so.
+def Suite : Type 0 := Prod (List Bindings) (List Check)
+def suites : List Suite -> List Suite := fun (xs : List Suite) => xs
+def suite : List Bindings -> List Check -> Suite := fun (b : List Bindings) (k : List Check) => pair b k
+def lawProgram : Path (List RustProgram) (map (fun (s : Suite) => programOf (header "use a::f;" (first s) (fnEntries nil)) (second s)) (suites [suite (texts ["let s = 1;", ""]) (checks [checkFails "f(s)", checkNeverPanics "f(s)"]), suite noTexts (checks [checkFails "f(s)"]), suite (texts ["let s = 1;"]) noChecks])) (texts ["// Generated by s3-adapter.lang. Do not edit.\n#![allow(warnings)]\nuse a::f;\n\nfn main() -> ::std::process::ExitCode \{\n    ::issue_harness::finish(&[\n        ::issue_harness::case(|| \{\n            let s = 1;\n            ::issue_harness::ready();\n            ::issue_harness::failed(&(f(s)))\n        }),\n        ::issue_harness::case(|| \{\n            let s = 1;\n            ::issue_harness::ready();\n            \{ let _value = f(s); ::issue_harness::finished() }\n        }),\n        ::issue_harness::case(|| \{\n            \n            ::issue_harness::ready();\n            ::issue_harness::failed(&(f(s)))\n        }),\n        ::issue_harness::case(|| \{\n            \n            ::issue_harness::ready();\n            \{ let _value = f(s); ::issue_harness::finished() }\n        }),\n    ])\n}\n", "// Generated by s3-adapter.lang. Do not edit.\n#![allow(warnings)]\nuse a::f;\n\nfn main() -> ::std::process::ExitCode \{\n    ::issue_harness::finish(&[\n    ])\n}\n","// Generated by s3-adapter.lang. Do not edit.\n#![allow(warnings)]\nuse a::f;\n\nfn main() -> ::std::process::ExitCode \{\n    ::issue_harness::finish(&[\n    ])\n}\n"]) := refl
+
+-- Exit 0 holds, 1 broken, each other code is not evaluable. A signal (abort, stack overflow) breaks the law only after the mark.
+def lawOutcome : Path (List Outcome) (map outcomeOf (ends [exited 0 "ready", exited 1 "ready", exited 2 "", exited 101 "ready", signalled 6 "ready\n", signalled 6 ""])) (outcomes [some true, some false, none, none, some false, none]) := refl
+def lawReadyLine : Path (List Outcome) (map (fun (s : StdoutText) => outcomeOf (signalled 6 s)) (texts ["already", "not ready\n", "ready yet\n", "setup\nready\nnext\n", "ready"])) (outcomes [none, none, none, broken, broken]) := refl
+
+-- The table of S2-PROMPT.md step 3.
+def lawMeaning : Path (List Meaning) (map meaningOf (revisions [onBoth (some false) (some true), onBoth (some true) (some true), onBoth (some false) (some false), onBoth (some true) (some false), onBoth none (some true), onBoth (some false) none])) (texts ["useful", "true, does not detect", "wrong or not adopted", "wrong", "not evaluable", "not evaluable"]) := refl

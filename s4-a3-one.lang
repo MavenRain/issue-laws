@@ -1,0 +1,18 @@
+-- issue-laws S4, arm A3: the request of one issue. Entry: one ISSUE (a child of `prepare` in s4-a3-run.lang). No model run.
+-- The candidates come from the saved forms of each block, with the functions of s4-a3-blocks.lang. They must give the frozen a3.json again, byte for byte.
+import "issue-laws.lang" (IssueText, sanitize)
+import "s2-select.lang" (command, save, makeDir, ended, failed, onInt)
+import "s3-fetch.lang" (withLong)
+import "s4-a3.lang" (CandidatesA3, candidatesFrom, promptA3, schemaA3)
+import "s4-a3-lists.lang" (jsonA3, told, issueFile, folder)
+import "s4-a3-blocks.lang" (FormTable, reading, withIssue, withTable, allSaved, lookUp)
+import "s4-a3-rules.lang" (IssueName, FilePath, promptPart, schemaPart, sumsPart, requestDir, requestFile, WriteAct, notSaved, actFor)
+
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def acted : FilePath -> Text -> Script ExitCode -> WriteAct -> Script ExitCode := fun (p t : Text) (next : Script ExitCode) (act : WriteAct) => either (fun (_ : Unit) => save p t (told "written: {p}" next)) (fun (r : Sum Unit Unit) => either (fun (_ : Unit) => told "the same text is there, not written: {p}" next) (fun (_ : Unit) => failed "STOP: {p} exists and has a different text") r) act
+def writeOnce : FilePath -> Text -> Script ExitCode -> Script ExitCode := fun (p t : Text) (next : Script ExitCode) => withLong (command ["/bin/test", "-e", p]) (fun (code : Nat) (_ _ : Text) => boolIf (isZero code) (reading p (fun (old : Text) => acted p t next (actFor t (some old)))) (acted p t next (actFor t notSaved)))
+def summed : IssueName -> Script ExitCode := fun (n : IssueName) => withLong (command ["/usr/bin/shasum", "-a", "256", requestFile n promptPart, requestFile n schemaPart]) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (writeOnce (requestFile n sumsPart) out (ended (exitCodeOf 0))) (failed "STOP: {err}"))
+def requested : IssueName -> IssueText -> CandidatesA3 -> Script ExitCode := fun (n : IssueName) (s : IssueText) (c : CandidatesA3) => option (failed "STOP: no kind has candidates, so there is no request") (fun (schema : Text) => makeDir (requestDir n) (writeOnce (requestFile n promptPart) (promptA3 c (sanitize s)) (writeOnce (requestFile n schemaPart) schema (summed n)))) (schemaA3 c)
+def sameLists : IssueName -> IssueText -> CandidatesA3 -> Script ExitCode := fun (n : IssueName) (s : IssueText) (c : CandidatesA3) => reading "{folder n}/blocks/a3.json" (fun (j : Text) => boolIf (textEq j "{jsonA3 c}\n") (told "{n}: the candidates are equal to the frozen a3.json" (requested n s c)) (failed "STOP: {n}: the candidates are not equal to the frozen a3.json"))
+def fromForms : IssueName -> IssueText -> FormTable -> Script ExitCode := fun (n : IssueName) (s : IssueText) (t : FormTable) => boolIf (allSaved t s) (sameLists n s (candidatesFrom (lookUp t) s)) (failed "STOP: a block text is not in the saved forms")
+def one : Entry := entryOf 64000000 0 (withIssue (fun (n : IssueName) (_ : Text) => reading (issueFile n) (fun (s : IssueText) => withTable n s (fromForms n s)))) onInt

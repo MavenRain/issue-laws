@@ -1,0 +1,42 @@
+-- A manifest is publishable only after every child, the listing and the hash command succeeded.
+import "s2-select.lang" (command, save, failed, statusOk)
+import "s3-fetch.lang" (withChecked, Dir, temporary)
+import "issue-laws.lang" (moveFile, thenDo)
+import "s4-laws.lang" (mustPass)
+
+def FilePath : Type 0 := Text
+def Files : Type 0 := List FilePath
+def Manifest : Type 0 := Text
+def cleanExit : Nat -> Text -> Bool := fun (code : Nat) (err : Text) => boolAnd (statusOk code) (textEq err "")
+def nonemptyFiles : Files -> Option Files := fun (fs : Files) => boolIf (intLt 0 (natToInt (listLen fs))) (some fs) none
+def manifestFiles : FilePath -> Files -> Option Files := fun (manifest : FilePath) (fs : Files) =>
+  boolIf (statusOk (listLen (filter (fun (p : FilePath) => boolNot (textStartsWith "/" p)) fs)))
+    (nonemptyFiles (filter (fun (p : FilePath) => boolNot (textEq p manifest)) fs)) none
+def listed : FilePath -> Bool -> Nat -> Text -> Text -> Option Files := fun (manifest : FilePath) (ok : Bool) (code : Nat) (out err : Text) =>
+  boolIf (boolAnd ok (cleanExit code err)) (manifestFiles manifest (textLines out)) none
+def hashed : Files -> Nat -> Manifest -> Text -> Bool := fun (fs : Files) (code : Nat) (out err : Text) =>
+  boolAnd (cleanExit code err) (boolAnd (boolNot (statusOk (listLen fs))) (intEq (natToInt (listLen fs)) (natToInt (listLen (textLines out)))))
+def PublishSums : Type 0 := FilePath -> Manifest -> Script ExitCode -> Script ExitCode
+def verifySums : FilePath -> Script ExitCode -> Script ExitCode := fun (path : FilePath) =>
+  mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", path])
+def checkedSums : FilePath -> PublishSums := fun (candidate manifest : FilePath) (hashes : Manifest) (next : Script ExitCode) =>
+  save candidate hashes (verifySums candidate (thenDo (moveFile candidate manifest) next))
+def publishSums : PublishSums := fun (manifest : FilePath) (hashes : Manifest) (next : Script ExitCode) =>
+  temporary (fun (dir : Dir) => checkedSums "{dir}/sums" manifest hashes next)
+def lawPublishSums : Path PublishSums publishSums (fun (manifest : FilePath) (hashes : Manifest) (next : Script ExitCode) =>
+  temporary (fun (dir : Dir) => save "{dir}/sums" hashes (verifySums "{dir}/sums" (thenDo (moveFile "{dir}/sums" manifest) next)))) := refl
+def saveSums : FilePath -> FilePath -> Bool -> Script ExitCode -> Script ExitCode := fun (root manifest : FilePath) (ok : Bool) (next : Script ExitCode) =>
+  boolIf ok
+    (withChecked (command ["fd", "--type", "f", "--hidden", "--no-ignore", "--show-errors", "-j", "1", ".", root])
+      (fun (code : Nat) (out err : Text) =>
+        option (failed "incomplete file listing for {root}: {err}") (fun (fs : Files) =>
+          withChecked (listAppend (command ["/usr/bin/shasum", "-a", "256"]) fs)
+            (fun (s : Nat) (hashes problem : Text) =>
+              boolIf (hashed fs s hashes problem)
+                (publishSums manifest hashes next)
+                (failed "incomplete hashes for {root}: {problem}"))) (listed manifest ok code out err)))
+    (failed "not publishing {manifest} after a failed step")
+def fileSample : Files := ["/a", "/b"]
+def forSums : Bool -> Nat -> Text -> Text -> Option Files := listed "/SHA256.txt"
+def lawListing : Path (List (Option Files)) [forSums true 0 "/a\n/SHA256.txt\n/b\n" "", forSums false 0 "/a\n" "", forSums true 1 "/a\n" "", forSums true 0 "/b\n" "partial", forSums true 0 "" "", forSums true 0 "/SHA256.txt\n" "", forSums true 0 "/a\nbad\n" "", forSums true 0 "/a\n" ""] [some fileSample, none, none, none, none, none, none, some ["/a"]] := refl
+def lawHashes : Path (List Bool) [hashed fileSample 0 "hash a\nhash b\n" "", hashed fileSample 0 "hash a\n" "", hashed fileSample 1 "hash a\nhash b\n" "", hashed fileSample 0 "hash a\nhash b\n" "error", hashed nil 0 "" "", hashed fileSample 0 "hash a\nhash b\nextra\n" ""] [true, false, false, false, false, false] := refl

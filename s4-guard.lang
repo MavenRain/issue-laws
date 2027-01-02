@@ -1,0 +1,33 @@
+-- issue-laws S2 step 4: the guard. A model run needs a DevIssue, and only the development role gives one.
+def texts : List Text -> List Text := fun (xs : List Text) => xs
+def IssueName : Type 0 := Text
+def SourceUrl : Type 0 := Text
+def IssueRef : Type 0 := Prod IssueName SourceUrl
+def Role : Type 0 := Sum Unit Unit
+def development : Role := inl unit
+def heldOut : Role := inr unit
+def Selected : Type 0 := Prod Role IssueRef
+def DevIssue : Type 0 := IssueRef
+def noDev : Option DevIssue := none
+def noIssues : List DevIssue := nil
+def roles : List Role -> List Role := fun (xs : List Role) => xs
+def issues : List DevIssue -> List DevIssue := fun (xs : List DevIssue) => xs
+
+-- A row of selection.json: role, name and URL with tabs between them.
+def SelectionRow : Type 0 := Text
+def cellOf : SelectionRow -> Nat -> Text := fun (row : SelectionRow) (i : Nat) => option "" (fun (t : Text) => t) (listGet (textSplit "\t" row) i)
+
+def isBlank : Text -> Bool := fun (t : Text) => textEq (textTrim t) ""
+def roleOf : Text -> Role := fun (t : Text) => boolIf (textEq t "development") development heldOut
+def admitted : Selected -> Option DevIssue := fun (s : Selected) => either (fun (_ : Unit) => some (second s)) (fun (_ : Unit) => noDev) (first s)
+def selectedOf : SelectionRow -> Selected := fun (row : SelectionRow) => pair (roleOf (cellOf row 0)) (pair (cellOf row 1) (cellOf row 2))
+def isComplete : SelectionRow -> Bool := fun (row : SelectionRow) => boolIf (isBlank (cellOf row 1)) false (boolIf (isBlank (cellOf row 2)) false true)
+def admittedRow : SelectionRow -> Option DevIssue := fun (row : SelectionRow) => boolIf (isComplete row) (admitted (selectedOf row)) noDev
+def planOf : List SelectionRow -> List DevIssue := fun (rows : List SelectionRow) => bind rows (fun (row : SelectionRow) => option noIssues (fun (i : DevIssue) => cons i noIssues) (admittedRow row))
+
+-- LAWS
+def lawRole : Path (List Role) (map roleOf (texts ["development", "test", "reserve", "", "Development", "development "])) (roles [development, heldOut, heldOut, heldOut, heldOut, heldOut]) := refl
+-- For each issue: the development role admits it, and the other role never does.
+def lawGuard : (i : IssueRef) -> Path (Prod (Option DevIssue) (Option DevIssue)) (pair (admitted (pair development i)) (admitted (pair heldOut i))) (pair (some i) noDev) := fun (i : IssueRef) => refl
+-- A row without a name or a URL is refused also.
+def lawPlan : Path (List DevIssue) (planOf (texts ["development\ta\tu", "test\tb\tv", "reserve\tc\tw", "development", "development\td", "", "development\te\tx"])) (issues [pair "a" "u", pair "e" "x"]) := refl

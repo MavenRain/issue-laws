@@ -1,0 +1,14 @@
+-- issue-laws S2 step 4, part 0 and the RED check of the guard. No model run. Entry: start.
+import "s2-select.lang" (Command, command, save, say, ended, failed, onInt)
+import "s3-fetch.lang" (work, langc, withLong)
+import "s2-dev.lang" (modelBlob)
+import "law-check.lang" (passing, recordCheck, recordFirstRed)
+
+def told : Text -> Script ExitCode -> Script ExitCode := fun (t : Text) (next : Script ExitCode) => scriptBind Unit ExitCode (say t) (fun (_ : Unit) => next)
+-- Stop at the first command that does not exit 0.
+def mustPass : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => withLong c (fun (code : Nat) (out err : Text) => told "$ {textJoin " " c}\n{out}{err}[exit {intToText (natToInt code)}]" (boolIf (intEq (natToInt code) 0) next (failed "STOP")))
+def guardChecked : Text -> Script ExitCode := fun (phase : Text) =>
+  boolIf (textEq phase "green")
+    (recordCheck langc "{work}/s4-guard.lang" "{work}/evidence/s2/green-guard.json" passing (ended (exitCodeOf 0)))
+    (boolIf (textEq phase "red") (recordFirstRed langc "{work}/s4-guard.lang" "{work}/evidence/s2/red-guard.json" "lawRole") (failed "unknown guard phase"))
+def start : Entry := entryOf 16000000 0 (mustPass (command ["/usr/bin/shasum", "-a", "256", "-c", "{work}/evidence/s2/issues/SHA256.txt"]) (mustPass (command ["/usr/bin/shasum", "-a", "256", "-c", "{work}/evidence/s2/control/SHA256.txt"]) (mustPass (command ["/usr/bin/shasum", "-a", "256", modelBlob, "{work}/issue-laws.lang", "{work}/prelude.lang"]) (mustPass (command ["/bin/ls", "{work}/evidence/s2/issues", "{work}/out"]) (guardChecked "red"))))) onInt

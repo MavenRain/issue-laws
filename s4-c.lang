@@ -1,0 +1,299 @@
+-- issue-laws S2 step 4, arm C: arm A with one change, the text about the named functions in the PARENT revision. Pure. Its laws are in s4-c-laws.lang.
+-- `issue-laws.lang` stays the program of the reported arm A. The rule in words: evidence/s2/arm-c/RULE.md. It was fixed before the first selection.
+import "issue-laws.lang" (IssueText, SourceText, FnPath, CallSite, LineNo, PromptText, Candidates, texts, noTexts, anyTrue, dedup, isName, sanitize, candCalls, candFns, has, chars, single, differs, madeOf, dropFirst, dropLast, intSuffixes, floatSuffixes, Closers, closer, isOpen, popCloser)
+import "s4-guard.lang" (DevIssue)
+
+-- 0. Text helpers.
+-- A guard for `option`: the work in its second argument is done only for a true test.
+def Guard : Type 0 := Option Unit
+def guardOff : Guard := none
+def guardOn : Bool -> Guard := fun (b : Bool) => boolIf b (some unit) guardOff
+def isOneOf : List Text -> Text -> Bool := fun (xs : List Text) (t : Text) => anyTrue (map (textEq t) xs)
+def Separator : Type 0 := Text
+def firstPart : Separator -> SourceText -> SourceText := fun (sep : Separator) (t : SourceText) => option "" (fun (x : SourceText) => x) (listGet (textSplit sep t) 0)
+-- The last item and the item before it.
+def LastTwo : Type 0 := Prod (Option SourceText) (Option SourceText)
+def noPart : Option SourceText := none
+def lastTwoStep : SourceText -> LastTwo -> LastTwo := fun (x : SourceText) (acc : LastTwo) => option (pair (some x) noPart) (fun (_ : SourceText) => option (pair (first acc) (some x)) (fun (_ : SourceText) => acc) (second acc)) (first acc)
+def lastTwoOf : List SourceText -> LastTwo := fun (xs : List SourceText) => fold lastTwoStep (pair noPart noPart) xs
+def finalItem : LastTwo -> SourceText := fun (s : LastTwo) => option "" (fun (x : SourceText) => x) (first s)
+def itemBefore : LastTwo -> SourceText := fun (s : LastTwo) => option "" (fun (x : SourceText) => x) (second s)
+def lastPart : Separator -> SourceText -> SourceText := fun (sep : Separator) (t : SourceText) => finalItem (lastTwoOf (textSplit sep t))
+def spacesOnly : SourceText -> SourceText := fun (t : SourceText) => textReplace "\t" " " t
+def wordsIn : SourceText -> List SourceText := fun (t : SourceText) => filter (differs "") (textSplit " " (spacesOnly t))
+def takeFirst : Int -> List SourceText -> List SourceText := fun (n : Int) (xs : List SourceText) => fold (fun (x : SourceText) (k : Int -> List SourceText) (i : Int) => option noTexts (fun (_ : Unit) => cons x (k (intSub i 1))) (guardOn (intLt 0 i))) (fun (_ : Int) => noTexts) xs n
+-- Text without its bracket groups: the mark that opens a group, the mark that opens one more level in it, the mark that closes, and what stays in its place.
+def Mark : Type 0 := Text
+def BracketSort : Type 0 := Prod Mark (Prod Mark (Prod Mark SourceText))
+def parenGroups : BracketSort := pair "(" (pair "(" (pair ")" ""))
+def genericGroups : BracketSort := pair "<" (pair "<" (pair ">" " "))
+-- A tab stands for the `::<` of a turbofish.
+def turbofishGroups : BracketSort := pair "\t" (pair "<" (pair ">" ""))
+def GroupScan : Type 0 := Prod Int SourceText
+def levelIn : BracketSort -> Text -> Int -> Int := fun (b : BracketSort) (c : Text) (d : Int) => boolIf (boolOr (textEq c (first b)) (textEq c (first (second b)))) (intAdd d 1) (boolIf (textEq c (first (second (second b)))) (intSub d 1) d)
+def groupStep : BracketSort -> GroupScan -> Text -> GroupScan := fun (b : BracketSort) (s : GroupScan) (c : Text) => boolIf (intLt 0 (first s)) (pair (levelIn b c (first s)) (second s)) (boolIf (textEq c (first b)) (pair 1 (textConcat (second s) (second (second (second b))))) (pair 0 (textConcat (second s) c)))
+def withoutGroups : BracketSort -> SourceText -> SourceText := fun (b : BracketSort) (t : SourceText) => second (fold (fun (c : Text) (k : GroupScan -> GroupScan) (st : GroupScan) => k (groupStep b st c)) (fun (st : GroupScan) => st) (chars t) (pair 0 ""))
+-- Text without its string literals: escapes are dropped, then the pieces outside the quotes stay.
+def QuoteScan : Type 0 := Prod Bool SourceText
+def quoteStep : QuoteScan -> SourceText -> QuoteScan := fun (s : QuoteScan) (p : SourceText) => pair (boolNot (first s)) (boolIf (first s) (textConcat (second s) p) (second s))
+def withoutStrings : SourceText -> SourceText := fun (t : SourceText) => second (fold (fun (p : SourceText) (k : QuoteScan -> QuoteScan) (st : QuoteScan) => k (quoteStep st p)) (fun (st : QuoteScan) => st) (textSplit "\"" (textReplace "\\\"" "" (textReplace "\\\\" "" t))) (pair true ""))
+
+-- 1. The source directory. Only the parent revision has one.
+def CratesRoot : Type 0 := Text
+def SourceDir : Type 0 := Text
+def FilePath : Type 0 := Text
+def Revision : Type 0 := Sum Unit Unit
+def parentRevision : Revision := inl unit
+def fixRevision : Revision := inr unit
+def noDir : Option SourceDir := none
+def sourceDir : CratesRoot -> Revision -> DevIssue -> Option SourceDir := fun (r : CratesRoot) (v : Revision) (i : DevIssue) => either (fun (_ : Unit) => some "{r}/{first i}/parent") (fun (_ : Unit) => noDir) v
+-- A library source file of that directory: under a `src` directory, not under tests, benches, examples or target, and no `..`.
+def PathSegment : Type 0 := Text
+def notLibrary : List PathSegment := texts ["tests", "benches", "examples", "target"]
+-- The directories between the source directory and the file.
+def innerDirs : SourceDir -> FilePath -> List PathSegment := fun (d : SourceDir) (f : FilePath) => dropLast (textSplit "/" (textJoin "{d}/" (dropFirst (textSplit "{d}/" f))))
+def areLibraryDirs : List PathSegment -> Bool := fun (xs : List PathSegment) => boolAnd (isOneOf xs "src") (boolNot (anyTrue (map (isOneOf notLibrary) xs)))
+def isLibraryFile : SourceDir -> FilePath -> Bool := fun (d : SourceDir) (f : FilePath) => boolAnd (boolAnd (textStartsWith "{d}/" f) (textEndsWith ".rs" f)) (boolAnd (boolNot (isOneOf (textSplit "/" f) "..")) (areLibraryDirs (innerDirs d f)))
+
+-- 2. The functions that the issue names.
+def FnName : Type 0 := Text
+def TypeName : Type 0 := Text
+def ModuleName : Type 0 := Text
+def Place : Type 0 := Sum TypeName (Sum ModuleName Unit)
+def onType : TypeName -> Place := fun (t : TypeName) => inl t
+def inModule : ModuleName -> Place := fun (m : ModuleName) => inr (inl m)
+def anyPlace : Place := inr (inr unit)
+def Named : Type 0 := Prod Place FnName
+def named : List Named -> List Named := fun (xs : List Named) => xs
+def noNamed : List Named := nil
+def capitals : Text := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+def primitiveTypes : List TypeName := listAppend (texts ["str", "bool", "char"]) (listAppend intSuffixes floatSuffixes)
+def isIdent : Text -> Bool := fun (t : Text) => boolAnd (isName t) (boolNot (has t ":"))
+def isTypeWord : Text -> Bool := fun (q : Text) => boolOr (option false (has capitals) (listGet (chars q) 0)) (isOneOf primitiveTypes q)
+-- No qualifier is the empty text.
+def Qualifier : Type 0 := Text
+def placeFor : Qualifier -> Place := fun (q : Qualifier) => boolIf (textEq q "") anyPlace (boolIf (isTypeWord q) (onType q) (inModule q))
+def namedAt : LastTwo -> List Named := fun (s : LastTwo) => boolIf (boolAnd (isIdent (finalItem s)) (boolOr (textEq (itemBefore s) "") (isIdent (itemBefore s)))) (cons (pair (placeFor (itemBefore s)) (finalItem s)) noNamed) noNamed
+-- A callee without strings, groups in parentheses and turbofish.
+def bareCallee : FnPath -> SourceText := fun (f : FnPath) => withoutGroups turbofishGroups (textReplace "::<" "\t" (textReplace "->" "" (withoutGroups parenGroups (spacesOnly (withoutStrings f)))))
+def namedOf : FnPath -> List Named := fun (f : FnPath) => bind (textSplit "." (bareCallee f)) (fun (part : SourceText) => namedAt (lastTwoOf (textSplit "::" part)))
+-- A name and its place as one text. An identifier has no space, so two names never give the same text.
+def placeKey : Place -> Text := fun (p : Place) => either (fun (t : TypeName) => "type {t}") (fun (q : Sum ModuleName Unit) => either (fun (m : ModuleName) => "module {m}") (fun (_ : Unit) => "any") q) p
+def namedKey : Named -> Text := fun (n : Named) => "{placeKey (first n)} {second n}"
+def otherNamed : Named -> Named -> Bool := fun (a b : Named) => differs (namedKey a) (namedKey b)
+def uniqueNamed : List Named -> List Named := fun (xs : List Named) => fold (fun (x : Named) (acc : List Named) => cons x (filter (otherNamed x) acc)) noNamed xs
+def namesOf : Candidates -> List Named := fun (c : Candidates) => uniqueNamed (bind (dedup (listAppend (map (fun (s : CallSite) => first s) (candCalls c)) (candFns c))) namedOf)
+
+-- 3. The definitions. The locator only proposes rows: path, line and text with tabs between them.
+def LocatorRow : Type 0 := Text
+def SourceLine : Type 0 := Prod LineNo SourceText
+def sourceLines : List SourceLine -> List SourceLine := fun (xs : List SourceLine) => xs
+def FileRows : Type 0 := Prod FilePath (List SourceLine)
+def fileRows : List FileRows -> List FileRows := fun (xs : List FileRows) => xs
+def noFiles : List FileRows := nil
+def LocatedLine : Type 0 := Prod FilePath SourceLine
+def noLocated : Option LocatedLine := none
+def noLocatedLines : List LocatedLine := nil
+def noLineNo : Option LineNo := none
+def lineNoOf : Text -> Option LineNo := fun (t : Text) => boolIf (boolAnd (differs t "") (madeOf "0123456789" t)) (textToInt t) noLineNo
+-- The parts of a row between its tabs. A source line can have tabs of its own.
+def locatedIn : SourceDir -> List SourceText -> Option LocatedLine := fun (d : SourceDir) (parts : List SourceText) => bind (listGet parts 0) (fun (p : FilePath) => bind (listGet parts 1) (fun (n : Text) => bind (listGet parts 2) (fun (_ : SourceText) => bind (lineNoOf n) (fun (i : LineNo) => boolIf (isLibraryFile d p) (some (pair p (pair i (textJoin "\t" (dropFirst (dropFirst parts)))))) noLocated))))
+def locatedRows : SourceDir -> List LocatorRow -> List LocatedLine := fun (d : SourceDir) (rows : List LocatorRow) => bind rows (fun (r : LocatorRow) => option noLocatedLines (fun (x : LocatedLine) => cons x noLocatedLines) (locatedIn d (textSplit "\t" r)))
+def isAtFile : FilePath -> FileRows -> Bool := fun (p : FilePath) (f : FileRows) => textEq p (first f)
+def isAtOtherFile : FilePath -> FileRows -> Bool := fun (p : FilePath) (f : FileRows) => differs p (first f)
+-- One item for each file, at the place of its first row.
+def withRow : LocatedLine -> List FileRows -> List FileRows := fun (x : LocatedLine) (acc : List FileRows) => cons (pair (first x) (cons (second x) (bind (filter (isAtFile (first x)) acc) (fun (f : FileRows) => second f)))) (filter (isAtOtherFile (first x)) acc)
+def filesOf : SourceDir -> List LocatorRow -> List FileRows := fun (d : SourceDir) (rows : List LocatorRow) => fold withRow noFiles (locatedRows d rows)
+-- An owner: an inherent impl of a type, a trait impl for a type, or the definition of a trait.
+def Owner : Type 0 := Sum TypeName (Sum TypeName TypeName)
+def inherentImpl : TypeName -> Owner := fun (t : TypeName) => inl t
+def traitImpl : TypeName -> Owner := fun (t : TypeName) => inr (inl t)
+def traitDef : TypeName -> Owner := fun (t : TypeName) => inr (inr t)
+def noOwner : Option Owner := none
+-- The words of a header up to its body, without groups in parentheses and generics.
+def headerWords : SourceText -> List SourceText := fun (t : SourceText) => wordsIn (firstPart "//" (firstPart "\{" (withoutGroups genericGroups (withoutGroups parenGroups (textReplace "->" "" t)))))
+def isModifier : Text -> Bool := isOneOf (texts ["pub", "unsafe", "default", "auto", "const"])
+def WordTail : Type 0 := Prod (List SourceText) (List SourceText)
+def afterModifiers : List SourceText -> List SourceText := fun (ws : List SourceText) => second (fold (fun (w : SourceText) (acc : WordTail) => pair (cons w (first acc)) (boolIf (isModifier w) (second acc) (cons w (first acc)))) (pair noTexts noTexts) ws)
+-- The last path segment of the last word, without references. `dyn A + B` is A.
+def typeNameIn : SourceText -> TypeName := fun (t : SourceText) => textReplace "&" "" (lastPart "::" (finalItem (lastTwoOf (wordsIn (firstPart " + " t)))))
+def implOwnerIn : SourceText -> Owner := fun (t : SourceText) => boolIf (has t " for ") (traitImpl (typeNameIn (lastPart " for " t))) (inherentImpl (typeNameIn t))
+def ownerIn : List SourceText -> Option Owner := fun (ws : List SourceText) => option noOwner (fun (w : SourceText) => boolIf (textEq w "impl") (some (implOwnerIn (firstPart " where " " {textJoin " " (dropFirst ws)} "))) (boolIf (textEq w "trait") (some (traitDef (firstPart ":" (option "" (fun (x : SourceText) => x) (listGet ws 1))))) noOwner)) (listGet ws 0)
+def canOwn : SourceText -> Bool := fun (t : SourceText) => boolOr (has t "impl") (has t "trait")
+def ownerOf : SourceText -> Option Owner := fun (t : SourceText) => option noOwner (fun (_ : Unit) => ownerIn (afterModifiers (headerWords t))) (guardOn (canOwn t))
+def Header : Type 0 := Prod Owner SourceLine
+def noHeader : Option Header := none
+def Site : Type 0 := Prod FilePath (Prod SourceLine (Option Header))
+def Chosen : Type 0 := Prod Named Site
+def noChosen : List Chosen := nil
+-- The headers above a line that can still enclose it, the nearest one first.
+def Indent : Type 0 := Int
+def indentOf : SourceText -> Indent := fun (t : SourceText) => option 0 (fun (n : Nat) => natToInt n) (textFind (textTrim t) t)
+def OpenHeader : Type 0 := Prod Indent Header
+def noOpenHeaders : List OpenHeader := nil
+def isLeftOf : Indent -> OpenHeader -> Bool := fun (i : Indent) (h : OpenHeader) => intLt (first h) i
+def enclosing : SourceLine -> List OpenHeader -> List OpenHeader := fun (l : SourceLine) (hs : List OpenHeader) => filter (isLeftOf (indentOf (second l))) hs
+def headersAfter : SourceLine -> List OpenHeader -> List OpenHeader := fun (l : SourceLine) (hs : List OpenHeader) => option hs (fun (o : Owner) => cons (pair (indentOf (second l)) (pair o l)) (enclosing l hs)) (ownerOf (second l))
+def headerFor : SourceLine -> List OpenHeader -> Option Header := fun (l : SourceLine) (hs : List OpenHeader) => bind (listGet (enclosing l hs) 0) (fun (h : OpenHeader) => some (second h))
+def noFnSites : List Site := nil
+def siteAt : FilePath -> SourceLine -> List OpenHeader -> List Site := fun (p : FilePath) (l : SourceLine) (hs : List OpenHeader) => option noFnSites (fun (_ : Nat) => cons (pair p (pair l (headerFor l hs))) noFnSites) (textFind "fn " (second l))
+def sitesIn : FileRows -> List Site := fun (f : FileRows) => fold (fun (l : SourceLine) (k : List OpenHeader -> List Site) (hs : List OpenHeader) => listAppend (siteAt (first f) l hs) (k (headersAfter l hs))) (fun (_ : List OpenHeader) => noFnSites) (second f) noOpenHeaders
+def siteText : Site -> SourceText := fun (s : Site) => second (first (second s))
+def siteHeader : Site -> Option Header := fun (s : Site) => second (second s)
+-- The code of a line, with a space before it. A line in a comment has no code.
+def codePart : SourceText -> SourceText := fun (t : SourceText) => boolIf (boolOr (textStartsWith "*" (textTrim t)) (textStartsWith "/*" (textTrim t))) "" (textReplace "pub (" "pub(" (firstPart "//" (spacesOnly " {t}")))
+def isFnLine : FnName -> Site -> Bool := fun (n : FnName) (s : Site) => boolOr (has (codePart (siteText s)) " fn {n}(") (has (codePart (siteText s)) " fn {n}<")
+-- `pub` stands before this `fn`, not before an item around it.
+def isPublic : FnName -> SourceText -> Bool := fun (n : FnName) (t : SourceText) => isOneOf (wordsIn (lastPart "\{" (firstPart " fn {n}" (codePart t)))) "pub"
+def isOfTrait : Owner -> Bool := fun (o : Owner) => either (fun (_ : TypeName) => false) (fun (_ : Sum TypeName TypeName) => true) o
+def ownerName : Owner -> TypeName := fun (o : Owner) => either (fun (t : TypeName) => t) (fun (q : Sum TypeName TypeName) => either (fun (t : TypeName) => t) (fun (t : TypeName) => t) q) o
+def countsAt : FnName -> Site -> Bool := fun (n : FnName) (s : Site) => boolOr (isPublic n (siteText s)) (option false (fun (h : Header) => isOfTrait (first h)) (siteHeader s))
+def fitsPlace : Place -> Option Header -> Bool := fun (p : Place) (h : Option Header) => either (fun (t : TypeName) => option false (fun (x : Header) => textEq t (ownerName (first x))) h) (fun (q : Sum ModuleName Unit) => either (fun (_ : ModuleName) => option true (fun (_ : Header) => false) h) (fun (_ : Unit) => true) q) p
+def isChosenBy : Named -> Site -> Bool := fun (n : Named) (s : Site) => boolAnd (countsAt (second n) s) (fitsPlace (first n) (siteHeader s))
+def chosenBy : List Site -> Named -> List Chosen := fun (ss : List Site) (n : Named) => map (fun (s : Site) => pair n s) (filter (isChosenBy n) (filter (isFnLine (second n)) ss))
+def isElsewhere : Chosen -> Chosen -> Bool := fun (a b : Chosen) => boolOr (differs (first (second a)) (first (second b))) (boolNot (intEq (first (first (second (second a)))) (first (first (second (second b))))))
+-- The first name keeps a definition that two names select.
+def uniqueChosen : List Chosen -> List Chosen := fun (xs : List Chosen) => fold (fun (x : Chosen) (acc : List Chosen) => cons x (filter (isElsewhere x) acc)) noChosen xs
+def chosenAmong : List Named -> List Site -> List Chosen := fun (ns : List Named) (ss : List Site) => uniqueChosen (bind ns (chosenBy ss))
+-- The order of the names, then the order of the rows.
+def chosenOf : List Named -> List FileRows -> List Chosen := fun (ns : List Named) (fs : List FileRows) => chosenAmong ns (bind fs sitesIn)
+
+-- 4. The text of one definition: doc comment, enclosing header, signature.
+def DefText : Type 0 := Text
+def docCap : Int := 20
+def signatureCap : Int := 8
+-- `////` is a usual comment in Rust.
+def isDocLine : SourceText -> Bool := fun (t : SourceText) => boolAnd (textStartsWith "///" (textTrim t)) (boolNot (textStartsWith "////" (textTrim t)))
+def isAttribute : SourceText -> Bool := fun (t : SourceText) => boolAnd (textStartsWith "#[" (textTrim t)) (textEndsWith "]" (textTrim t))
+-- From the last line up: still directly above the definition, and the doc lines.
+def DocScan : Type 0 := Prod Bool (List SourceText)
+def docStep : SourceText -> DocScan -> DocScan := fun (t : SourceText) (acc : DocScan) => boolIf (first acc) (boolIf (isDocLine t) (pair true (cons (textTrim t) (second acc))) (pair (isAttribute t) (second acc))) acc
+def docOf : List SourceText -> List SourceText := fun (ls : List SourceText) => takeFirst docCap (second (fold docStep (pair true noTexts) ls))
+-- Rust strings use escapes or a raw closing delimiter consisting of a quote and matching hashes.
+def RawEnd : Type 0 := Text
+def SigString : Type 0 := Sum Bool RawEnd
+def SigMode : Type 0 := Sum Unit (Sum Unit (Sum Int SigString))
+def codeMode : SigMode := inl unit
+def lineMode : SigMode := inr (inl unit)
+def blockMode : Int -> SigMode := fun (n : Int) => inr (inr (inl n))
+def quoteMode : Bool -> SigMode := fun (escape : Bool) => inr (inr (inr (inl escape)))
+def rawMode : RawEnd -> SigMode := fun (token : RawEnd) => inr (inr (inr (inr token)))
+def SigScan : Type 0 := Prod Bool (Prod SigMode (Prod Closers (Prod Text SourceText)))
+def sigScanOf : Bool -> SigMode -> Closers -> Text -> SourceText -> SigScan := fun (ended : Bool) (mode : SigMode) (groups : Closers) (before : Text) (out : SourceText) => pair ended (pair mode (pair groups (pair before out)))
+def sigEnded : SigScan -> Bool := fun (s : SigScan) => first s
+def sigMode : SigScan -> SigMode := fun (s : SigScan) => first (second s)
+def sigGroups : SigScan -> Closers := fun (s : SigScan) => first (second (second s))
+def sigBefore : SigScan -> Text := fun (s : SigScan) => first (second (second (second s)))
+def sigText : SigScan -> SourceText := fun (s : SigScan) => second (second (second (second s)))
+def sigKeep : SigScan -> Text -> SigMode -> Text -> SigScan := fun (s : SigScan) (c : Text) (mode : SigMode) (prev : Text) => sigScanOf false mode (sigGroups s) prev (textConcat (sigText s) c)
+def sigPair : SigScan -> Text -> Text -> Bool := fun (s : SigScan) (c token : Text) => textEq (textConcat (sigBefore s) c) token
+-- Consume both halves of a delimiter, so /*/ does not close its own opening.
+def sigBlock : SigScan -> Text -> Int -> SigScan := fun (s : SigScan) (c : Text) (n : Int) =>
+  boolIf (sigPair s c "/*") (sigKeep s c (blockMode (intAdd n 1)) "")
+    (boolIf (sigPair s c "*/") (sigKeep s c (boolIf (intEq n 1) codeMode (blockMode (intSub n 1))) "") (sigKeep s c (blockMode n) c))
+def sigString : SigScan -> Text -> Bool -> SigScan := fun (s : SigScan) (c : Text) (escaped : Bool) => sigKeep s c (boolIf escaped (quoteMode false) (boolIf (textEq c "\"") codeMode (quoteMode (textEq c "\\")))) ""
+def sigRawPart : Text -> Text -> Text := fun (prev c : Text) =>
+  boolIf (textEq c "\"") c (boolIf (boolAnd (differs prev "") (textEq c "#")) (textConcat prev c) "")
+def sigRaw : SigScan -> Text -> RawEnd -> SigScan := fun (s : SigScan) (c : Text) (token : RawEnd) =>
+  boolIf (textEq (sigRawPart (sigBefore s) c) token) (sigKeep s c codeMode "")
+    (sigKeep s c (rawMode token) (sigRawPart (sigBefore s) c))
+def sigQuote : Text -> SigMode := fun (prev : Text) =>
+  boolIf (textStartsWith "r" prev) (rawMode (textConcat "\"" (textSlice prev 1 (textLen prev)))) (quoteMode false)
+def sigPrefix : Text -> Text -> Text := fun (prev c : Text) =>
+  boolIf (boolAnd (textEq c "#") (textStartsWith "r" prev)) (textConcat prev c) c
+-- Only top-level angle brackets can expose a body. Inside (), [] or {}, shifts and comparisons are ordinary tokens.
+def sigBump : Text -> Text -> Closers -> Closers := fun (before c : Text) (stack : Closers) =>
+  boolIf (isOpen c) (textConcat (closer c) stack)
+    (boolIf (boolAnd (textEq c "<") (boolOr (textEq stack "") (textStartsWith ">" stack))) (textConcat ">" stack)
+      (boolIf (boolAnd (textStartsWith c stack) (differs (textConcat before c) "->")) (popCloser stack) stack))
+def sigCode : SigScan -> Text -> SigScan := fun (s : SigScan) (c : Text) =>
+  boolIf (sigPair s c "//") (sigKeep s c lineMode "")
+    (boolIf (sigPair s c "/*") (sigKeep s c (blockMode 1) "")
+      (boolIf (textEq c "\"") (sigKeep s c (sigQuote (sigBefore s)) "")
+        (boolIf (boolAnd (textEq (sigGroups s) "") (has ";\{" c)) (sigScanOf true codeMode "" c (sigText s))
+          (sigScanOf false codeMode (sigBump (sigBefore s) c (sigGroups s)) (sigPrefix (sigBefore s) c) (textConcat (sigText s) c)))))
+-- A single quoted character can be a bracket. A lifetime has no closing quote.
+def sigToken : SigScan -> Text -> SigScan := fun (s : SigScan) (c : Text) =>
+  boolIf (textEq (sigBefore s) "'") (sigKeep s c codeMode (boolIf (textEq c "\\") "escape" "char"))
+    (boolIf (textEq (sigBefore s) "escape") (sigKeep s c codeMode "char")
+      (boolIf (sigPair s c "char'") (sigKeep s c codeMode "") (sigCode s c)))
+def sigStep : SigScan -> Text -> SigScan := fun (s : SigScan) (c : Text) =>
+  boolIf (sigEnded s) s
+    (either (fun (_ : Unit) => sigToken s c)
+      (fun (m : Sum Unit (Sum Int SigString)) =>
+        either (fun (_ : Unit) => sigKeep s c (boolIf (textEq c "\n") codeMode lineMode) "")
+          (fun (q : Sum Int SigString) => either (sigBlock s c) (fun (lit : SigString) => either (sigString s c) (sigRaw s c) lit) q) m) (sigMode s))
+def beforeBody : SourceText -> SourceText := fun (t : SourceText) => sigText (fold (fun (c : Text) (k : SigScan -> SigScan) (st : SigScan) => k (sigStep st c)) (fun (st : SigScan) => st) (chars t) (sigScanOf false codeMode "" "" ""))
+def fromFn : SourceText -> SourceText := fun (t : SourceText) => boolIf (has t " fn ") "fn {textJoin " fn " (dropFirst (textSplit " fn " t))}" t
+def signatureOf : List SourceText -> List SourceText := fun (ls : List SourceText) => filter (differs "") (map textTrim (textSplit "\n" (beforeBody (fromFn " {spacesOnly (textJoin "\n" (takeFirst signatureCap ls))}"))))
+def headerText : Header -> SourceText := fun (h : Header) => textTrim (beforeBody (textTrim (second (second h))))
+-- The lines above the `fn` line, in file order, and the lines from the `fn` line down.
+def definitionOf : Option Header -> List SourceText -> List SourceText -> DefText := fun (h : Option Header) (above below : List SourceText) => sanitize (textJoin "\n" (listAppend (docOf above) (listAppend (option noTexts (fun (x : Header) => single (headerText x)) h) (signatureOf below))))
+
+-- 5. The size limit: 8 definitions, and 4000 characters for all of the added text.
+def DefPiece : Type 0 := Prod Chosen DefText
+def pieces : List DefPiece -> List DefPiece := fun (xs : List DefPiece) => xs
+def Verdict : Type 0 := Sum Unit (Sum Unit Unit)
+def isShown : Verdict := inl unit
+def overCount : Verdict := inr (inl unit)
+def overSize : Verdict := inr (inr unit)
+def verdicts : List Verdict -> List Verdict := fun (xs : List Verdict) => xs
+def Fitted : Type 0 := Prod Verdict DefPiece
+def noVerdicts : List Verdict := nil
+def noFitted : List Fitted := nil
+def AddedText : Type 0 := Text
+def intro : AddedText := "Signatures and doc comments in the crate before the fix (context only, not numbered issue lines):"
+def addedHead : AddedText := "\n\n{intro}\n"
+def addedGap : AddedText := "\n\n"
+def CharCount : Type 0 := Int
+def shownCap : Int := 8
+def addedCap : CharCount := 4000
+def charsIn : Text -> CharCount := fun (t : Text) => natToInt (textLen t)
+-- The number of definitions that are shown, and the characters of the added text with them.
+def RoomUsed : Type 0 := Prod Int CharCount
+def sizeWith : RoomUsed -> DefText -> CharCount := fun (r : RoomUsed) (t : DefText) => intAdd (second r) (intAdd (charsIn (boolIf (intEq (first r) 0) addedHead addedGap)) (charsIn t))
+def verdictFor : RoomUsed -> DefText -> Verdict := fun (r : RoomUsed) (t : DefText) => boolIf (intLt (first r) shownCap) (boolIf (intLe (sizeWith r t) addedCap) isShown overSize) overCount
+def showsIt : Verdict -> Bool := fun (v : Verdict) => either (fun (_ : Unit) => true) (fun (_ : Sum Unit Unit) => false) v
+def roomAfter : RoomUsed -> DefText -> RoomUsed := fun (r : RoomUsed) (t : DefText) => boolIf (showsIt (verdictFor r t)) (pair (intAdd (first r) 1) (sizeWith r t)) r
+def fitted : List DefPiece -> List Fitted := fun (ps : List DefPiece) => fold (fun (p : DefPiece) (k : RoomUsed -> List Fitted) (r : RoomUsed) => cons (pair (verdictFor r (second p)) p) (k (roomAfter r (second p)))) (fun (_ : RoomUsed) => noFitted) ps (pair 0 0)
+
+-- 6. The prompt.
+def promptEnd : PromptText := "<|im_end|>\n<|im_start|>assistant\n"
+def noPrompt : Option PromptText := none
+def shownTexts : List Fitted -> List DefText := fun (fs : List Fitted) => map (fun (f : Fitted) => second (second f)) (filter (fun (f : Fitted) => showsIt (first f)) fs)
+def addedFrom : List DefText -> AddedText := fun (ts : List DefText) => boolIf (intEq (natToInt (listLen ts)) 0) "" "{addedHead}{textJoin addedGap ts}"
+def addedOf : List Fitted -> AddedText := fun (fs : List Fitted) => addedFrom (shownTexts fs)
+-- The text without a tail that it ends with.
+def noLength : Nat := 0
+def lengthLeft : Nat -> Nat -> Nat := fun (whole part : Nat) => option noLength (fun (n : Nat) => n) (intToNat (intSub (natToInt whole) (natToInt part)))
+def withoutTail : Text -> PromptText -> PromptText := fun (tail : Text) (t : PromptText) => textSlice t 0 (lengthLeft (textLen t) (textLen tail))
+def withAdded : AddedText -> PromptText -> Option PromptText := fun (a : AddedText) (p : PromptText) => boolIf (textEndsWith promptEnd p) (some "{withoutTail promptEnd p}{a}{promptEnd}") noPrompt
+def withoutAdded : AddedText -> PromptText -> PromptText := fun (a : AddedText) (p : PromptText) => boolIf (textEndsWith "{a}{promptEnd}" p) "{withoutTail "{a}{promptEnd}" p}{promptEnd}" p
+-- A typed list of text lists. Only the two files of laws use it, and neither of them imports the other.
+def textLists : List (List Text) -> List (List Text) := fun (xs : List (List Text)) => xs
+def lawSigComments : Path (List (List SourceText)) (map signatureOf (textLists [
+  texts ["fn f(x: usize /* ( */) \{ body() }"],
+  texts ["pub fn g(/* // ) /* [ */", "*/ x: T) -> T \{ x }"],
+  texts ["fn h() /* \{ ; */ -> ty!(\"/*\") \{ work() }"],
+  texts ["fn a<'b>(c: C<'('>, s: &'b str) \{ hidden() }"],
+  texts ["fn t(x: [u8; 2]) // /* )", "-> Cell<\{ N }> \{ body() }"]]))
+  (textLists [texts ["fn f(x: usize /* ( */)"], texts ["fn g(/* // ) /* [ */", "*/ x: T) -> T"], texts ["fn h() /* \{ ; */ -> ty!(\"/*\")"], texts ["fn a<'b>(c: C<'('>, s: &'b str)"], texts ["fn t(x: [u8; 2]) // /* )", "-> Cell<\{ N }>"]]) := refl
+
+def lawSigTokens : Path (List (List SourceText)) (map signatureOf (textLists [
+  texts ["fn f(x: ty!(r#\"a\"b\"#)) \{ private_body() }"],
+  texts ["fn g() -> ty!(br##\"a\"#b\"##) \{ private_body() }"],
+  texts ["fn h() -> ty!(r\"\\\") \{ private_body() }"],
+  texts ["fn j() -> T<\{ 4 >> 1 }> \{ private_body() }"],
+  texts ["fn k() -> T<\{ 2 < 3 }> \{ private_body() }"],
+  texts ["fn l() -> [u8; 1 << 2] \{ private_body() }"],
+  texts ["fn m() -> Outer<Inner<fn() -> bool>> \{ private_body() }"],
+  texts ["fn n() -> ty!(\"\") \{ private_body() }"],
+  texts ["fn p() -> ty!(r, \"yes\") \{ private_body() }"]]))
+  (textLists [texts ["fn f(x: ty!(r#\"a\"b\"#))"], texts ["fn g() -> ty!(br##\"a\"#b\"##)"], texts ["fn h() -> ty!(r\"\\\")"],
+    texts ["fn j() -> T<\{ 4 >> 1 }>"], texts ["fn k() -> T<\{ 2 < 3 }>"], texts ["fn l() -> [u8; 1 << 2]"],
+    texts ["fn m() -> Outer<Inner<fn() -> bool>>"], texts ["fn n() -> ty!(\"\")"], texts ["fn p() -> ty!(r, \"yes\")"]]) := refl
+
+-- A partial raw delimiter ends on the first non-hash. Discard it instead of accumulating the rest of the string.
+def lawRawProgress : Path (List RawEnd)
+  [sigRawPart "" "#", sigRawPart "\"" "#", sigRawPart "\"#" "a", sigRawPart "\"#" "\""]
+  ["", "\"#", "", "\""] := refl

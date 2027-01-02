@@ -1,0 +1,61 @@
+-- issue-laws S4, arm A3: the pure rules of the runner. The laws are in s4-a3-run-laws.lang. No process and no model run in this file.
+import "issue-laws.lang" (SourceText, LineNo, PromptText, texts, has, anyTrue, modelCmd)
+import "s2-select.lang" (Command, utf8)
+import "s3-fetch.lang" (work)
+import "s4-rerun.lang" (CentiLoad, Load)
+
+def IssueName : Type 0 := Text
+def FilePath : Type 0 := Text
+def Folder : Type 0 := Text
+def armA3 : Folder := "{work}/evidence/s2/arm-a3"
+def runRootA3 : Folder := "{work}/out/s4-a3"
+def runDirA3 : IssueName -> Folder := fun (n : IssueName) => "{runRootA3}/{n}"
+def frozenSums : FilePath := "{armA3}/FROZEN.txt"
+
+-- 1. The frozen files: the 4 files of the extractor, then the candidate lists of each issue.
+def frozenFiles : List IssueName -> List FilePath := fun (ns : List IssueName) => listAppend (map (fun (f : Text) => "{work}/{f}.lang") (texts ["s4-a3", "s4-a3-forms", "s4-a3-join", "s4-a3-blocks"])) (map (fun (n : IssueName) => "{armA3}/lists/{n}/blocks/a3.json") ns)
+
+-- 2. The files of one request.
+def RequestPart : Type 0 := Sum Unit (Sum Unit Unit)
+def promptPart : RequestPart := inl unit
+def schemaPart : RequestPart := inr (inl unit)
+def sumsPart : RequestPart := inr (inr unit)
+def requestDir : IssueName -> Folder := fun (n : IssueName) => "{armA3}/requests/{n}"
+def partName : RequestPart -> Text := fun (p : RequestPart) => either (fun (_ : Unit) => "prompt.txt") (fun (r : Sum Unit Unit) => either (fun (_ : Unit) => "schema.json") (fun (_ : Unit) => "SHA256.txt") r) p
+def requestFile : IssueName -> RequestPart -> FilePath := fun (n : IssueName) (p : RequestPart) => "{requestDir n}/{partName p}"
+
+-- 3. A file that exists is never written again. The same text is kept, and a different text is refused.
+def WriteAct : Type 0 := Sum Unit (Sum Unit Unit)
+def writesNew : WriteAct := inl unit
+def keepsSame : WriteAct := inr (inl unit)
+def refuses : WriteAct := inr (inr unit)
+def SavedText : Type 0 := Option Text
+def notSaved : SavedText := none
+def actFor : Text -> SavedText -> WriteAct := fun (new : Text) (old : SavedText) => option writesNew (fun (t : Text) => boolIf (textEq t new) keepsSame refuses) old
+
+-- 4. The comparison of one issue: the prompt, and the schema without its candidate lists. The number is the exit code of diff, and a fault is a difference.
+def Compared : Type 0 := Sum Unit Unit
+def equalPart : Compared := inl unit
+def otherPart : Compared := inr unit
+def ComparedIssue : Type 0 := Prod Compared Compared
+def comparedOf : Nat -> Compared := fun (code : Nat) => boolIf (intEq (natToInt code) 0) equalPart otherPart
+def isEqual : Compared -> Bool := fun (c : Compared) => either (fun (_ : Unit) => true) (fun (_ : Unit) => false) c
+def onlyLists : ComparedIssue -> Bool := fun (c : ComparedIssue) => boolAnd (isEqual (first c)) (isEqual (second c))
+
+-- 5. The command of arm A, on the copies of the request in a run directory.
+def commandFor : Folder -> Command := fun (d : Folder) => map utf8 (modelCmd "{d}/schema.json" "{d}/prompt.txt")
+def commandLine : Command -> Text := fun (c : Command) => textJoin " " c
+
+-- 6. The backslashes of a prompt, and its lines with `\n`, `\"` or `\\` as text.
+def BackslashCount : Type 0 := Int
+def EscapedLine : Type 0 := Prod LineNo SourceText
+def noEscapedLines : List EscapedLine := nil
+def Escapes : Type 0 := Prod BackslashCount (List EscapedLine)
+def escapeMarks : List Text := texts ["\\n", "\\\"", "\\\\"]
+def hasMark : SourceText -> Bool := fun (l : SourceText) => anyTrue (map (has l) escapeMarks)
+def numberedLines : PromptText -> List EscapedLine := fun (t : PromptText) => fold (fun (l : SourceText) (rest : LineNo -> List EscapedLine) (n : LineNo) => cons (pair n l) (rest (intAdd n 1))) (fun (_ : LineNo) => noEscapedLines) (textLines t) 1
+def backslashCount : PromptText -> BackslashCount := fun (t : PromptText) => intSub (natToInt (listLen (textSplit "\\" t))) 1
+def escapesOf : PromptText -> Escapes := fun (t : PromptText) => pair (backslashCount t) (filter (fun (l : EscapedLine) => hasMark (second l)) (numberedLines t))
+
+-- 7. The load limit of a run: the 1-minute load is below the limit. A load that cannot be read is not below it.
+def isBelow : CentiLoad -> Option Load -> Bool := fun (limit : CentiLoad) (l : Option Load) => option false (fun (x : Load) => intLt (first x) limit) l

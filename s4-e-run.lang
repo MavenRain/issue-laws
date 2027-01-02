@@ -1,0 +1,94 @@
+-- issue-laws S2 step 4, part 3: arm E, one run of the model on each of the 8 development issues.
+-- Entries: prepare (prompts and hashes, no model), dry (the same code with harmless commands), runs (the model).
+-- A run directory that exists is used, also after a time-out. Never remove one to run again.
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, thenOk)
+import "s3-fetch.lang" (work, withLong, withChecked, unusedPath, requiredText)
+import "s4-guard.lang" (DevIssue, issues)
+import "s4-laws.lang" (told, mustPass)
+import "s4-arm-a.lang" (RunRecord, selectionRows)
+import "s4-rerun.lang" (UptimeText)
+import "s4-run2.lang" (hashesOk, withUptime, whenQuiet, shownNat, isZero)
+import "issue-laws.lang" (ModelText, RepairText, modelBlob, texts)
+import "s4-e.lang" (ePrompt, ePlan)
+import "s4-e-measure.lang" (PromptPath, RunEnd, eModel, issueFile, endOf)
+import "s4-e-recon.lang" (shown, sums)
+
+def arm : Text := "{work}/evidence/s2/arm-e"
+def RunRoot : Type 0 := Text
+def RunDir : Type 0 := Text
+def runRoot : RunRoot := "{work}/out/s4-e"
+def promptFile : DevIssue -> PromptPath := fun (i : DevIssue) => "{arm}/prompts/{first i}.txt"
+def planned : (List DevIssue -> Script ExitCode) -> Script ExitCode := fun (k : List DevIssue -> Script ExitCode) => withChecked selectionRows (fun (_ : Nat) (out _ : Text) => boolIf (intEq (natToInt (listLen (ePlan (textLines out)))) 8) (k (ePlan (textLines out))) (failed "STOP: the plan must have 8 issues"))
+
+-- Preserve the valid prefix only when the last character was cut short.
+-- A malformed byte anywhere is an error. The raw bytes are saved as hex.
+def invalidText : ModelText := "(not UTF-8)"
+def decodedPrefix : Bytes -> Utf8Err -> ModelText := fun (b : Bytes) (err : Utf8Err) => fold (fun (_ : Nat) => invalidText) (fun (n : Nat) => option invalidText (fun (t : ModelText) => t) (bytesToText (bytesSlice b 0 n))) err
+def textOf : Bytes -> ModelText := fun (b : Bytes) => resultCase Utf8Err Text ModelText (decodedPrefix b) (fun (t : ModelText) => t) (bytesDecodeUtf8 b)
+
+-- What a process gave: the state line, stdout, stderr.
+def Heard : Type 0 := Prod RunRecord (Prod Bytes Bytes)
+def heardAs : RunRecord -> Bytes -> Bytes -> Heard := fun (r : RunRecord) (out err : Bytes) => pair r (pair out err)
+def heard : ProcResult -> Heard := fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => heardAs "exit {shownNat code}\n" out err) (fun (n : Nat) (out err : Bytes) => heardAs "killed by signal {shownNat n}\n" out err) (fun (_ : FsErr) => heardAs "cannot start\n" b"" b"") (fun (out err : Bytes) => heardAs "timed out\n" out err) (heardAs "over the output cap\n" b"" b"") r
+
+-- A gate starts the first script on a quiet machine and the second script when the machine does not become quiet.
+def Gate : Type 0 := (UptimeText -> Script ExitCode) -> Script ExitCode -> Script ExitCode
+def alwaysGo : Gate := fun (go : UptimeText -> Script ExitCode) (_ : Script ExitCode) => withUptime go
+def neverQuiet : Gate := fun (_ : UptimeText -> Script ExitCode) (busy : Script ExitCode) => busy
+def seconds : (Text -> Script ExitCode) -> Script ExitCode := fun (k : Text -> Script ExitCode) => withChecked (command ["/bin/date", "+%s"]) (fun (_ : Nat) (out _ : Text) => k (textTrim out))
+
+-- A time-out is a result, and the next issue runs. A fault stops the entry.
+def afterEnd : RunEnd -> Script ExitCode -> Script ExitCode := fun (e : RunEnd) (next : Script ExitCode) => either (fun (_ : Unit) => next) (fun (r : Sum Unit Unit) => either (fun (_ : Unit) => next) (fun (_ : Unit) => failed "STOP: the process did not end with exit 0") r) e
+-- The output is saved before any other process starts.
+def finished : RunDir -> UptimeText -> Text -> Heard -> Script ExitCode -> Script ExitCode := fun (dir : RunDir) (before : UptimeText) (start : Text) (h : Heard) (next : Script ExitCode) => save "{dir}/run.txt" (first h) (save "{dir}/model.hex.txt" (hexEncode (first (second h))) (save "{dir}/model.txt" (textOf (first (second h))) (save "{dir}/model.stderr.txt" (textOf (second (second h))) (seconds (fun (end : Text) => withUptime (fun (after : UptimeText) => save "{dir}/load.txt" "before: {before}after:  {after}start {start}\nend   {end}\n" (told "== {dir}\n{first h}start {start}, end {end}, stdout {shownNat (bytesLen (first (second h)))} bytes\nbefore: {before}after:  {after}" (afterEnd (endOf (first h)) next))))))))
+def started : (PromptPath -> Command) -> Duration -> RunDir -> UptimeText -> Script ExitCode -> Script ExitCode := fun (commandOf : PromptPath -> Command) (limit : Duration) (dir : RunDir) (before : UptimeText) (next : Script ExitCode) => option (failed "bad command") (fun (sp : CmdSpec) => seconds (fun (start : Text) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => finished dir before start (heard r) next))) (cmdSpec (map textToBytes (commandOf "{dir}/prompt.txt")) limit 200000 800000)
+def oneRun : Gate -> (PromptPath -> Command) -> Duration -> RunRoot -> DevIssue -> Script ExitCode -> Script ExitCode := fun (gate : Gate) (commandOf : PromptPath -> Command) (limit : Duration) (root : RunRoot) (i : DevIssue) (next : Script ExitCode) => gate (fun (before : UptimeText) => withLong (command ["/bin/mkdir", "{root}/{first i}"]) (fun (code : Nat) (_ err : Text) => boolIf (isZero code) (mustPass (command ["/bin/cp", promptFile i, "{root}/{first i}/prompt.txt"]) (started commandOf limit "{root}/{first i}" before next)) (told "== {first i}: NOT RUN, no new run directory: {err}" next))) (told "== {first i}: NOT RUN, the machine did not become quiet" next)
+def allRuns : Gate -> (PromptPath -> Command) -> Duration -> RunRoot -> List DevIssue -> Script ExitCode := fun (gate : Gate) (commandOf : PromptPath -> Command) (limit : Duration) (root : RunRoot) (xs : List DevIssue) => fold (oneRun gate commandOf limit root) (ended (exitCodeOf 0)) xs
+
+-- prepare: refused after the first run directory, because the prompt is frozen then.
+def onePrompt : RepairText -> DevIssue -> Script ExitCode -> Script ExitCode := fun (vocab : RepairText) (i : DevIssue) (next : Script ExitCode) => withChecked (command ["/bin/cat", issueFile (first i)]) (fun (code : Nat) (issue err : Text) => boolIf (isZero code) (save (promptFile i) (ePrompt vocab issue) (told "{first i}: issue {shownNat (textLen issue)} characters, prompt {shownNat (textLen (ePrompt vocab issue))} characters" next)) (failed "STOP: {err}"))
+def hashed : List Text -> Text -> Script ExitCode -> Script ExitCode := fun (files : List Text) (name : Text) (next : Script ExitCode) => withLong (listAppend (command ["/usr/bin/shasum", "-a", "256"]) files) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (save "{arm}/{name}" out (told "{name}:\n{out}" next)) (failed "STOP: {err}"))
+def unused : Script ExitCode -> Script ExitCode := unusedPath runRoot
+def prepared : List DevIssue -> Script ExitCode := fun (xs : List DevIssue) => withChecked (command ["/bin/cat", "{work}/prelude.lang"]) (fun (_ : Nat) (vocab _ : Text) => fold (onePrompt vocab) (hashed (map promptFile xs) "PROMPT-SHA256.txt" (hashed (command ["{work}/s4-e.lang", "{work}/s4-e-measure.lang", "{work}/prelude.lang"]) "SOURCE-SHA256.txt" (shown (command ["/bin/ls", "-lL", "/opt/homebrew/bin/llama-completion", modelBlob]) (ended (exitCodeOf 0))))) xs)
+def prepare : Entry := entryOf 1000000000 0 (unused (hashesOk (makeDir "{arm}/prompts" (planned prepared)))) onInt
+
+-- dry: a new root for each start, so that a dry run never meets an old directory.
+def two : List DevIssue := issues [pair "synthetic" "dry", pair "bytesize-212" "dry"]
+def dryStatus : ExitCode -> ExitCode -> ExitCode := fun (wanted actual : ExitCode) => boolIf (intEq (natToInt (exitCodeNat actual)) (natToInt (exitCodeNat wanted))) (exitCodeOf 0) (exitCodeOf 1)
+def copies : PromptPath -> Command := fun (p : PromptPath) => command ["/bin/cat", p]
+def waits : PromptPath -> Command := fun (p : PromptPath) => command ["/usr/bin/tail", "-n", "+1", "-f", p]
+def fails : PromptPath -> Command := fun (_ : PromptPath) => command ["/usr/bin/false"]
+def DryStep : Type 0 := Script ExitCode
+def dryOK : DryStep := ended (exitCodeOf 0)
+def dryCase : Text -> ExitCode -> DryStep -> DryStep := fun (name : Text) (wanted : ExitCode) (test : DryStep) =>
+  scriptBind ExitCode ExitCode test (fun (code : ExitCode) =>
+    boolIf (isZero (exitCodeNat (dryStatus wanted code))) (told "passed: {name}" dryOK) (failed "{name}: unexpected exit {shownNat (exitCodeNat code)}"))
+def recorded : RunDir -> RunRecord -> DryStep -> DryStep := fun (dir : RunDir) (want : RunRecord) (next : DryStep) =>
+  requiredText (command ["/bin/cat", "{dir}/run.txt"]) (fun (r : RunRecord) => boolIf (textEq r want) next (failed "unexpected run record in {dir}: {r}"))
+def sameOut : RunRoot -> RunRecord -> DryStep := fun (root : RunRoot) (want : RunRecord) =>
+  fold (fun (i : DevIssue) (rest : DryStep) => recorded "{root}/{first i}" want
+    (mustPass (command ["/usr/bin/cmp", promptFile i, "{root}/{first i}/prompt.txt"])
+      (mustPass (command ["/usr/bin/cmp", "{root}/{first i}/prompt.txt", "{root}/{first i}/model.txt"]) rest))) dryOK two
+def drySteps : List DryStep -> DryStep := fun (xs : List DryStep) => fold thenOk dryOK xs
+def dryIn : RunRoot -> DryStep := fun (root : RunRoot) => drySteps [
+  mustPass (command ["/bin/mkdir", "{root}/cat", "{root}/late", "{root}/busy", "{root}/bad"]) dryOK,
+  dryCase "copies" (exitCodeOf 0) (allRuns alwaysGo copies (durationOf 10000000000) "{root}/cat" two),
+  sameOut "{root}/cat" "exit 0\n",
+  dryCase "skip existing directories" (exitCodeOf 0) (allRuns alwaysGo fails (durationOf 10000000000) "{root}/cat" two),
+  sameOut "{root}/cat" "exit 0\n",
+  dryCase "timeouts" (exitCodeOf 0) (allRuns alwaysGo waits (durationOf 3000000000) "{root}/late" two),
+  sameOut "{root}/late" "timed out\n",
+  dryCase "busy" (exitCodeOf 0) (allRuns neverQuiet copies (durationOf 10000000000) "{root}/busy" two),
+  unusedPath "{root}/busy/synthetic" (unusedPath "{root}/busy/bytesize-212" dryOK),
+  dryCase "stop on fault" (exitCodeOf 1) (allRuns alwaysGo fails (durationOf 10000000000) "{root}/bad" two),
+  recorded "{root}/bad/synthetic" "exit 1\n" (unusedPath "{root}/bad/bytesize-212" dryOK)]
+def dry : Entry := entryOf 1000000000 0 (scriptBind (Result FsErr FsPath) ExitCode fsTempdir (resultCase FsErr FsPath DryStep (fun (_ : FsErr) => failed "cannot create dry run directory") (fun (p : FsPath) => option (failed "invalid temporary path") dryIn (bytesToText (fsPathBytes p))))) onInt
+
+
+def runs : Entry := entryOf 1000000000 0 (hashesOk (mustPass (sums "arm-e/PROMPT-SHA256.txt") (mustPass (sums "arm-e/SOURCE-SHA256.txt") (mustPass (command ["/bin/ls", "/opt/homebrew/bin/llama-completion", modelBlob]) (planned (fun (xs : List DevIssue) => makeDir runRoot (allRuns whenQuiet eModel (durationOf 900000000000) runRoot xs))))))) onInt
+
+-- LAW: a cut character is dropped, and bytes that are not a text are reported.
+def fromHex : Text -> ModelText := fun (h : Text) => textOf (option b"" (fun (b : Bytes) => b) (hexDecode h))
+def lawCutText : Path (List ModelText) (map fromHex (texts ["6162", "61e282", "61f09f98", "", "ff61626364"])) (texts ["ab", "a", "a", "", "(not UTF-8)"]) := refl
+def lawBadTail : Path (List ModelText) (map fromHex (texts ["61ff", "6180", "61c0", "61eda0", "61f490", "61e282acff", "61e0", "61f0", "c3a9e282"])) (texts ["(not UTF-8)", "(not UTF-8)", "(not UTF-8)", "(not UTF-8)", "(not UTF-8)", "(not UTF-8)", "a", "a", "é"]) := refl
+def lawDryStatus : Path (List ExitCode) [dryStatus (exitCodeOf 0) (exitCodeOf 0), dryStatus (exitCodeOf 0) (exitCodeOf 1), dryStatus (exitCodeOf 1) (exitCodeOf 0), dryStatus (exitCodeOf 1) (exitCodeOf 1), dryStatus (exitCodeOf 1) (exitCodeOf 130)] [exitCodeOf 0, exitCodeOf 1, exitCodeOf 1, exitCodeOf 0, exitCodeOf 1] := refl

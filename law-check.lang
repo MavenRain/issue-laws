@@ -1,0 +1,48 @@
+-- A negative control must stop at its designated law. A compiler fault is not evidence.
+import "s2-select.lang" (command, ended, save, failed, statusOk, say)
+import "s3-fetch.lang" (withLong, unusedPath, quiet, Dir, temporary)
+
+def LawName : Type 0 := Text
+def Expected : Type 0 := Option LawName
+def passing : Expected := none
+def CheckReport : Type 0 := Text
+def fieldIs : Json -> Text -> Text -> Bool := fun (j : Json) (k v : Text) => option false (textEq v) (bind (jsonField j k) (fun (x : Json) => jsonAsText x))
+def refusedAt : LawName -> Json -> Bool := fun (name : LawName) (d : Json) => boolAnd (fieldIs d "code" "PATH_END") (fieldIs d "def" name)
+def expectedStatus : Expected -> Nat -> Bool -> List Json -> Bool := fun (want : Expected) (code : Nat) (ok : Bool) (ds : List Json) =>
+  option (boolAnd (statusOk code) (boolAnd ok (intEq (natToInt (listLen ds)) 0)))
+    (fun (name : LawName) => boolAnd (intEq (natToInt code) 1) (boolAnd (boolNot ok) (boolAnd (intEq (natToInt (listLen ds)) 1) (option false (refusedAt name) (listGet ds 0))))) want
+def reportMatches : Expected -> Nat -> Json -> Bool := fun (want : Expected) (code : Nat) (j : Json) => boolAnd (fieldIs j "schema" "errand-check-v1") (option false (fun (ok : Bool) => option false (expectedStatus want code ok) (bind (jsonField j "diagnostics") (fun (x : Json) => jsonAsArray x))) (bind (jsonField j "ok") (fun (x : Json) => jsonAsBool x)))
+def matchesCheck : Expected -> Nat -> CheckReport -> Bool := fun (want : Expected) (code : Nat) (out : CheckReport) => option false (reportMatches want code) (jsonDecode (textTrim out))
+
+def recordCheck : Text -> Text -> Text -> Expected -> Script ExitCode -> Script ExitCode := fun (compiler source record : Text) (want : Expected) (next : Script ExitCode) =>
+  withLong (command [compiler, "check", "--json", source]) (fun (code : Nat) (out err : Text) =>
+    boolIf (matchesCheck want code out)
+      (save record out (scriptBind Unit ExitCode (say "checked {source}: {option "passed" (fun (l : LawName) => "PATH_END at {l}") want}") (fun (_ : Unit) => next)))
+      (failed "unexpected check result for {source}, exit {intToText (natToInt code)}\n{textSlice out 0 700}{textSlice err 0 300}"))
+
+-- Original red records are write-once. Stub checks have their own generated files.
+def RecordPath : Type 0 := Text
+def WriteRecord : Type 0 := RecordPath -> Script ExitCode -> Script ExitCode
+def FirstRecord : Type 0 := RecordPath -> WriteRecord -> Script ExitCode
+-- The precheck skips needless work. link publishes the completed file only if the name is still free.
+def installRecord : RecordPath -> WriteRecord -> RecordPath -> Script ExitCode := fun (record : RecordPath) (write : WriteRecord) (candidate : RecordPath) =>
+  write candidate (quiet (command ["/bin/link", candidate, record]) (ended (exitCodeOf 0)))
+def firstRecord : FirstRecord := fun (record : RecordPath) (write : WriteRecord) =>
+  unusedPath record (temporary (fun (dir : Dir) => installRecord record write "{dir}/check.json"))
+def lawFirstRecord : Path FirstRecord firstRecord (fun (record : RecordPath) (write : WriteRecord) =>
+  unusedPath record (temporary (fun (dir : Dir) =>
+    write "{dir}/check.json" (quiet (command ["/bin/link", "{dir}/check.json", record]) (ended (exitCodeOf 0)))))) := refl
+def recordFirstRed : Text -> Text -> RecordPath -> LawName -> Script ExitCode := fun (compiler source : Text) (record : RecordPath) (name : LawName) =>
+  firstRecord record (fun (p : RecordPath) => recordCheck compiler source p (some name))
+
+def passedReport : CheckReport := "\{\"schema\":\"errand-check-v1\",\"ok\":true,\"diagnostics\":[]}"
+def refusedReport : CheckReport := "\{\"schema\":\"errand-check-v1\",\"ok\":false,\"diagnostics\":[\{\"code\":\"PATH_END\",\"def\":\"lawRole\"}]}"
+-- Some older callers compare a family of stubs and do not supply a law name.
+def diagnosticName : Json -> Option LawName := fun (j : Json) => bind (jsonField j "diagnostics") (fun (ds : Json) => bind (jsonIndex ds 0) (fun (d : Json) => bind (jsonField d "def") (fun (v : Json) => jsonAsText v)))
+def checkedResult : Nat -> CheckReport -> Option Bool := fun (code : Nat) (out : CheckReport) =>
+  bind (jsonDecode (textTrim out)) (fun (j : Json) =>
+    boolIf (reportMatches passing code j) (some true)
+      (bind (diagnosticName j) (fun (n : LawName) => boolIf (boolAnd (boolNot (textEq n "")) (reportMatches (some n) code j)) (some false) none)))
+def lawCheckClass : Path (List (Option Bool)) [checkedResult 0 passedReport, checkedResult 1 refusedReport, checkedResult 1 (textReplace "PATH_END" "PARSE_EXPECT" refusedReport), checkedResult 1 passedReport, checkedResult 0 ""] [some true, some false, none, none, none] := refl
+def lawGreenCheck : Path (List Bool) [matchesCheck passing 0 passedReport, matchesCheck passing 1 passedReport, matchesCheck passing 0 refusedReport, matchesCheck passing 0 "bad"] [true, false, false, false] := refl
+def lawRedCheck : Path (List Bool) [matchesCheck (some "lawRole") 1 refusedReport, matchesCheck (some "lawRole") 0 passedReport, matchesCheck (some "lawRole") 0 refusedReport, matchesCheck (some "lawRole") 2 refusedReport, matchesCheck (some "lawRole") 1 "bad", matchesCheck (some "lawRole") 1 (textReplace "PATH_END" "NAME_UNKNOWN" refusedReport), matchesCheck (some "lawRole") 1 (textReplace "false" "true" refusedReport), matchesCheck (some "lawOther") 1 refusedReport] [true, false, false, false, false, false, false, false] := refl

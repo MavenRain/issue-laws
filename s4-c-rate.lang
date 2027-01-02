@@ -1,0 +1,44 @@
+-- issue-laws S2, arm C: useful rate of the laws that the filter of arm A or the filter A2 kept. Builds only, in the sandbox, offline. No model run.
+-- Entries: rate (state, then one child process for each issue, then the arm A hashes), one NAME (the child: control, then the laws), sums (SHA256.txt).
+-- Output: evidence/s2/arm-c/useful/. Bins: k3_ (control) and c3_ (laws), so that no older bin is replaced.
+-- This file has no new pure function: the claims, the filters, the programs and the tally are imported, with their laws.
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, thenOk)
+import "s3-fetch.lang" (work, cell, withLong, requiredText)
+import "issue-laws.lang" (Claim, argText, IssueText)
+import "s4-c-sums.lang" (saveSums)
+import "s3-adapter.lang" (Outcome, onBoth, meaningOf)
+import "s3-run.lang" (withRows, lawRows, evaluate)
+import "s4-laws.lang" (told, mustPass)
+import "s4-state.lang" (hashesOk)
+import "s4-claims.lang" (CrateName, Meaning)
+import "s4-claims-gate.lang" (oldLangc, compilerOk)
+import "s4-rate.lang" (BinName, LawRow, Measured, noMeasured, shownNat, isZero, lineOf, lawLabel, programFor, added, tallyText, controlClaim, withIssueRow)
+import "s4-a2-rate.lang" (keptByA, keptByA2, sixIssues)
+import "s4-a2-fresh.lang" (freshIn)
+
+def useful : Text := "{work}/evidence/s2/arm-c/useful"
+-- Stop below 25 GiB of free space (limit of the USER).
+def diskOk : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => withLong (command ["/bin/df", "-g", work]) (fun (_ : Nat) (out _ : Text) => told out (mustPass (command ["/usr/bin/jq", "-n", "-e", "--arg", "d", out, "$d | split(\"\\n\")[1] | [splits(\" +\")][3] | tonumber >= 25"]) next))
+
+def measuredIn : LawRow -> BinName -> Option Claim -> (Text -> Meaning -> Script ExitCode) -> Script ExitCode := fun (row : LawRow) (bin : BinName) (c : Option Claim) (k : Text -> Meaning -> Script ExitCode) => evaluate (cell row 0) "parent" bin (programFor row c) (fun (p : Outcome) (pt : Text) => evaluate (cell row 0) "fix" bin (programFor row c) (fun (f : Outcome) (ft : Text) => save "{useful}/{cell row 0}.{bin}.txt" "{lineOf row bin c p f}\n\nPARENT {pt}\n\nFIX {ft}\n" (told (lineOf row bin c p f) (k (lineOf row bin c p f) (meaningOf (onBoth p f))))))
+
+-- The positive control: the first expected law of the issue, on the same path. It must be useful, or the entry stops.
+def controlled : LawRow -> CrateName -> Script ExitCode -> Script ExitCode := fun (row : LawRow) (n : CrateName) (next : Script ExitCode) => measuredIn row "k3_{cell row 1}" (controlClaim row) (fun (line : Text) (x : Meaning) => save "{useful}/TABLE-control-{n}.tsv" "{line}\n" (boolIf (textEq x "useful") next (failed "STOP: the control of {n} is not useful: {x}")))
+
+def labels : List Claim -> Text := fun (cs : List Claim) => textJoin "; " (map (fun (c : Claim) => lawLabel (some c)) cs)
+def issueEnd : CrateName -> Measured -> Script ExitCode := fun (n : CrateName) (m : Measured) => save "{useful}/TABLE-{n}.tsv" (first m) (told "{n}: {tallyText m}" (ended (exitCodeOf 0)))
+def lawsOf : LawRow -> CrateName -> List Claim -> Script ExitCode := fun (row : LawRow) (n : CrateName) (cs : List Claim) => fold (fun (c : Claim) (rest : Measured -> Script ExitCode) (m : Measured) => measuredIn row "c3_{shownNat (listLen (second m))}" (some c) (fun (line : Text) (x : Meaning) => rest (added m line x))) (issueEnd n) cs noMeasured
+def compared : LawRow -> CrateName -> List Claim -> List Claim -> Script ExitCode := fun (row : LawRow) (n : CrateName) (a a2 : List Claim) => told "{n}: kept by A {shownNat (listLen a)}, by A2 {shownNat (listLen a2)}. Only A2: [{labels (freshIn a a2)}]. Only A: [{labels (freshIn a2 a)}]" (lawsOf row n (listAppend a (freshIn a a2)))
+def oneIssue : List LawRow -> CrateName -> Script ExitCode := fun (rows : List LawRow) (n : CrateName) =>
+  withIssueRow rows n (fun (row : LawRow) (issue : IssueText) =>
+    requiredText (command ["/bin/cat", "{work}/out/s4-c/{n}/model.json"]) (fun (model : Text) =>
+      controlled row n (compared row n (keptByA issue model) (keptByA2 issue model))))
+def withLaws : (List LawRow -> Script ExitCode) -> Script ExitCode := fun (k : List LawRow -> Script ExitCode) => makeDir useful (withRows (lawRows "{work}/headers/s2-dev.json" "{work}/expected/s2-expected.json") k)
+def one : Entry := entryOf 64000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed "usage: one NAME") (fun (n : Text) => withLaws (fun (rows : List LawRow) => oneIssue rows n)) (argText args 0))) onInt
+
+def child : CrateName -> Script ExitCode -> Script ExitCode := fun (n : CrateName) (next : Script ExitCode) => diskOk (withLong (command [oldLangc, "run", "{work}/s4-c-rate.lang", "one", n]) (fun (code : Nat) (out err : Text) => told "== child {n} exit {shownNat code}\n{out}{textSlice err 0 400}" (boolIf (isZero code) next (failed "STOP: child {n}"))))
+-- At the end: the arm A records must still have their saved hashes.
+def armAHash : Text -> Script ExitCode -> Script ExitCode := fun (f : Text) (next : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{work}/evidence/s2/arm-a/{f}"]) next
+def armASame : Script ExitCode := fold armAHash (diskOk (ended (exitCodeOf 0))) (command ["SHA256.txt", "SHA256-run2.txt", "SHA256-run2-geo.txt"])
+def rate : Entry := entryOf 64000000 0 (hashesOk (compilerOk (makeDir useful (fold child armASame sixIssues)))) onInt
+def sums : Entry := entryOf 64000000 0 (thenOk armASame (saveSums useful "{useful}/SHA256.txt" true (ended (exitCodeOf 0)))) onInt

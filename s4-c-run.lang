@@ -1,0 +1,196 @@
+-- issue-laws S2 step 4, arm C: the prompts of arm C and one run of the model on each of the 6 development issues.
+-- Entries: prepare (6 prompts and hashes, no model), one NAME URL (its child), locator (test of the two jq filters on a small source directory),
+-- dry (the run code with harmless commands), runs (the model). The pure rule is in s4-c.lang. The laws are in s4-c-laws.lang and s4-c-run-laws.lang.
+-- A run directory that exists is used, also after a time-out. Never remove one to run again.
+import "s2-select.lang" (Command, command, save, makeDir, ended, failed, onInt, utf8)
+import "s3-fetch.lang" (work, crates, withLong, withChecked, unusedPath)
+import "s4-guard.lang" (DevIssue, issues, planOf)
+import "s4-laws.lang" (told, mustPass)
+import "s4-c-sums.lang" (cleanExit)
+import "s4-arm-a.lang" (selectionRows)
+import "s4-rerun.lang" (UptimeText)
+import "s4-run2.lang" (whenQuietC)
+import "s4-state.lang" (hashesOk)
+import "s4-claims-gate.lang" (oldLangc, compilerOk, checked, isZero, shownNat)
+import "s4-e-run.lang" (Gate, alwaysGo, neverQuiet, seconds, started)
+import "s4-e-recon.lang" (shown, sums)
+import "s4-a2-run.lang" (withRun)
+import "issue-laws.lang" (IssueText, SourceText, FnPath, CallSite, LineNo, PromptText, Candidates, OutDir, texts, noTexts, anyTrue, dedup, differs, candCalls, candFns, sanitize, candidatesOfClean, promptOf, schemaText, modelCmd, modelBlob, readText, argText)
+import "s4-c.lang" (SourceDir, FilePath, FnName, Named, Place, LocatorRow, SourceLine, sourceLines, LocatedLine, noLocatedLines, Header, Site, siteHeader, Chosen, DefPiece, pieces, Verdict, Fitted, AddedText, TypeName, ModuleName, parentRevision, sourceDir, namedOf, uniqueNamed, namesOf, filesOf, chosenOf, definitionOf, fitted, addedOf, withAdded, withoutAdded)
+
+def arm : Text := "{work}/evidence/s2/arm-c"
+def RunRoot : Type 0 := Text
+def RunDir : Type 0 := Text
+def runRoot : RunRoot := "{work}/out/s4-c"
+def probeRoot : RunRoot := "{work}/out/s4-c-probe"
+def PromptPath : Type 0 := Text
+def SchemaPath : Type 0 := Text
+def promptFile : DevIssue -> PromptPath := fun (i : DevIssue) => "{arm}/prompts/{first i}.txt"
+def schemaFile : DevIssue -> SchemaPath := fun (i : DevIssue) => "{arm}/schemas/{first i}.json"
+def selectedFile : DevIssue -> Text := fun (i : DevIssue) => "{arm}/selected/{first i}.tsv"
+
+-- 1. The plan. A pair of name and URL that is not in it is refused.
+def inPlan : List DevIssue -> DevIssue -> Bool := fun (xs : List DevIssue) (i : DevIssue) => anyTrue (map (fun (x : DevIssue) => boolAnd (textEq (first x) (first i)) (textEq (second x) (second i))) xs)
+def withPlan : (List DevIssue -> Script ExitCode) -> Script ExitCode := fun (k : List DevIssue -> Script ExitCode) => withChecked selectionRows (fun (_ : Nat) (out _ : Text) => boolIf (intEq (natToInt (listLen (planOf (textLines out)))) 6) (k (planOf (textLines out))) (failed "STOP: the plan must have 6 development issues"))
+def forIssue : Text -> (DevIssue -> Script ExitCode) -> Script ExitCode := fun (usage : Text) (k : DevIssue -> Script ExitCode) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed usage) (fun (n : Text) => option (failed usage) (fun (u : Text) => withPlan (fun (xs : List DevIssue) => boolIf (inPlan xs (pair n u)) (k (pair n u)) (failed "STOP: this name and URL are not a development issue of the plan"))) (argText args 1)) (argText args 0))
+
+-- 2. The locator: one process. It gives the `fn` lines with a name, and the lines that can start an impl or a trait, only of files with such an `fn` line.
+def JqFilter : Type 0 := Text
+def jqEscaped : FnName -> Text := fun (n : FnName) => textReplace "\"" "\\\"" (textReplace "\\" "\\\\" n)
+def jqName : FnName -> JqFilter := fun (n : FnName) => "\"{jqEscaped n}\""
+-- The rows of a file end at its last named `fn` line, because a header below it encloses no named function.
+def locatorFilter : List FnName -> JqFilter := fun (ns : List FnName) => "[{textJoin "," (map jqName ns)}] as $names | def proposed: contains(\"fn \") and (. as $l | any($names[]; . as $n | $l | (contains(\"fn \" + $n + \"(\") or contains(\"fn \" + $n + \"<\")))); def header: (contains(\"impl\") or contains(\"trait\")) and test(\"^[ \\t]*([a-z]+([(][^)]*[)])? +)*(impl|trait)([^A-Za-z0-9_]|$)\"); [inputs | proposed as $p | select($p or header) | [input_filename, input_line_number, gsub(\"\\t\"; \"    \"), $p]] | group_by(.[0])[] | select(any(.[]; .[3])) | (map(select(.[3]) | .[1]) | max) as $last | sort_by(.[1])[] | select(.[1] <= $last) | .[0:3] | map(tostring) | join(\"\\t\")"
+def locatorCmd : SourceDir -> List FnName -> Command := fun (dir : SourceDir) (ns : List FnName) =>
+  command ["fd", "--type", "f", "--hidden", "--no-ignore", "--show-errors", "--case-sensitive", "--full-path", "-j", "1", "/src/.*[.]rs$", dir, "--exec-batch", "/usr/bin/jq", "-nrR", locatorFilter ns]
+def checkedRows : Nat -> Text -> Text -> Option (List LocatorRow) := fun (code : Nat) (out err : Text) => boolIf (cleanExit code err) (some (textLines out)) none
+def lawLocated : Path (List (Option (List LocatorRow))) [checkedRows 0 "a\nb\n" "", checkedRows 0 "" "", checkedRows 0 "a\n" "partial", checkedRows 1 "a\n" ""] [some ["a", "b"], some nil, none, none] := refl
+def located : SourceDir -> List Named -> (List LocatorRow -> Script ExitCode) -> Script ExitCode := fun (dir : SourceDir) (ns : List Named) (k : List LocatorRow -> Script ExitCode) =>
+  withChecked (locatorCmd dir (map (fun (n : Named) => second n) ns)) (fun (code : Nat) (out err : Text) =>
+    option (failed "STOP: the locator: {err}") k (checkedRows code out err))
+
+-- 2b. The rows that the chosen sites of one source file need: the header row of each site, if it has one, and its `fn` row, sorted by line, each row one time.
+-- The header of a line is the last header row above it with a smaller indent. Thus a row that is left out cannot change the header of a row that stays.
+def linesOfSite : Site -> List LocatedLine := fun (s : Site) => map (fun (l : SourceLine) => pair (first s) l) (option (sourceLines [first (second s)]) (fun (h : Header) => sourceLines [second h, first (second s)]) (siteHeader s))
+def isAbove : LocatedLine -> LocatedLine -> Bool := fun (x y : LocatedLine) => intLt (first (second y)) (first (second x))
+def isUnder : LocatedLine -> LocatedLine -> Bool := fun (x y : LocatedLine) => intLt (first (second x)) (first (second y))
+def withLine : LocatedLine -> List LocatedLine -> List LocatedLine := fun (x : LocatedLine) (acc : List LocatedLine) => listAppend (filter (isAbove x) acc) (cons x (filter (isUnder x) acc))
+def rowOf : LocatedLine -> LocatorRow := fun (x : LocatedLine) => "{first x}\t{intToText (first (second x))}\t{second (second x)}"
+def neededRows : List Chosen -> List LocatorRow := fun (cs : List Chosen) => map rowOf (fold withLine noLocatedLines (bind cs (fun (c : Chosen) => linesOfSite (second c))))
+def reducedRows : SourceDir -> List Named -> List LocatorRow -> List LocatorRow := fun (dir : SourceDir) (ns : List Named) (rows : List LocatorRow) => neededRows (chosenOf ns (filesOf dir rows))
+-- The names pass between the processes as the callee paths, one on each line. A path holds the place of its name.
+def CalleeFile : Type 0 := Text
+def calleesIn : Candidates -> List FnPath := fun (c : Candidates) => dedup (listAppend (map (fun (s : CallSite) => first s) (candCalls c)) (candFns c))
+def namesIn : List FnPath -> List Named := fun (fs : List FnPath) => uniqueNamed (bind fs namedOf)
+def calleesText : List FnPath -> CalleeFile := fun (fs : List FnPath) => textJoin "" (map (fun (f : FnPath) => "{f}\n") fs)
+def calleesFrom : CalleeFile -> List FnPath := fun (f : CalleeFile) => textLines f
+
+-- 3. The lines from line - 400 to line + 12. A mark in the first column tells the lines above from the `fn` line and the lines below.
+def FirstIndex : Type 0 := Int
+def EndIndex : Type 0 := Int
+def AboveCount : Type 0 := Int
+def LineWindow : Type 0 := Prod FirstIndex (Prod AboveCount EndIndex)
+def windows : List LineWindow -> List LineWindow := fun (xs : List LineWindow) => xs
+def firstIndexOf : LineNo -> FirstIndex := fun (n : LineNo) => boolIf (intLt 401 n) (intSub n 401) 0
+def windowOf : LineNo -> LineWindow := fun (n : LineNo) => pair (firstIndexOf n) (pair (intSub (intSub n 1) (firstIndexOf n)) (intAdd n 12))
+def windowFilter : LineWindow -> JqFilter := fun (w : LineWindow) => "[inputs][{intToText (first w)}:{intToText (second (second w))}] | map(gsub(\"\\t\"; \"    \")) | (.[0:{intToText (first (second w))}][] | \"-\" + .), (.[{intToText (first (second w))}:][] | \"+\" + .)"
+def windowCmd : FilePath -> LineNo -> Command := fun (p : FilePath) (n : LineNo) => command ["/usr/bin/jq", "-nrR", windowFilter (windowOf n), p]
+def WindowRow : Type 0 := Text
+def Above : Type 0 := List SourceText
+def Below : Type 0 := List SourceText
+def Parts : Type 0 := Prod Above Below
+def marked : Text -> List WindowRow -> List SourceText := fun (m : Text) (rows : List WindowRow) => map (fun (r : WindowRow) => textSlice r 1 (textLen r)) (filter (textStartsWith m) rows)
+def partsOf : List WindowRow -> Parts := fun (rows : List WindowRow) => pair (marked "-" rows) (marked "+" rows)
+def startsWithLine : SourceText -> Below -> Bool := fun (t : SourceText) (below : Below) => option false (textEq t) (listGet below 0)
+def pieceFrom : Chosen -> Parts -> (DefPiece -> Script ExitCode) -> Script ExitCode := fun (c : Chosen) (ps : Parts) (k : DefPiece -> Script ExitCode) => boolIf (startsWithLine (second (first (second (second c)))) (second ps)) (k (pair c (definitionOf (second (second (second c))) (first ps) (second ps)))) (failed "STOP: line {intToText (first (first (second (second c))))} of {first (second c)} is not the located text")
+def withPiece : Chosen -> (DefPiece -> Script ExitCode) -> Script ExitCode := fun (c : Chosen) (k : DefPiece -> Script ExitCode) => withLong (windowCmd (first (second c)) (first (first (second (second c))))) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (pieceFrom c (partsOf (textLines out)) k) (failed "STOP: {first (second c)}: {err}"))
+def Collected : Type 0 := (List DefPiece -> Script ExitCode) -> Script ExitCode
+def collected : List Chosen -> Collected := fun (xs : List Chosen) => fold (fun (c : Chosen) (rest : Collected) => fun (k : List DefPiece -> Script ExitCode) => withPiece c (fun (p : DefPiece) => rest (fun (ps : List DefPiece) => k (cons p ps)))) (fun (k : List DefPiece -> Script ExitCode) => k (pieces [])) xs
+
+-- 4. The record of the selection: name, path in the parent directory, line, characters, verdict.
+def SelectedRow : Type 0 := Text
+def placePrefix : Place -> Text := fun (p : Place) => either (fun (t : TypeName) => "{t}::") (fun (q : Sum ModuleName Unit) => either (fun (m : ModuleName) => "{m}::") (fun (_ : Unit) => "") q) p
+def shownNamed : Named -> Text := fun (n : Named) => "{placePrefix (first n)}{second n}"
+def shownVerdict : Verdict -> Text := fun (v : Verdict) => either (fun (_ : Unit) => "shown") (fun (q : Sum Unit Unit) => either (fun (_ : Unit) => "over count") (fun (_ : Unit) => "over size") q) v
+def selectedRow : SourceDir -> Fitted -> SelectedRow := fun (dir : SourceDir) (f : Fitted) => textJoin "\t" (texts [shownNamed (first (first (second f))), textReplace "{dir}/" "" (first (second (first (second f)))), intToText (first (first (second (second (first (second f)))))), shownNat (textLen (second (second f))), shownVerdict (first f)])
+def selectedText : SourceDir -> List Fitted -> Text := fun (dir : SourceDir) (fs : List Fitted) => textJoin "" (map (fun (f : Fitted) => "{selectedRow dir f}\n") fs)
+
+-- 5. one: the prompt of one issue. Without the added text it must be the saved prompt of arm A, byte for byte.
+def promptLimit : Nat := 21600
+def isTooLong : PromptText -> Bool := fun (p : PromptText) => intLt (natToInt promptLimit) (natToInt (textLen p))
+def NewPrompt : Type 0 := Prod AddedText PromptText
+def written : DevIssue -> SourceDir -> OutDir -> List Named -> PromptText -> List Fitted -> NewPrompt -> Script ExitCode := fun (i : DevIssue) (dir : SourceDir) (run : OutDir) (ns : List Named) (old : PromptText) (fs : List Fitted) (new : NewPrompt) => save (promptFile i) (second new) (mustPass (command ["/bin/cp", "{run}/schema.json", schemaFile i]) (save (selectedFile i) (selectedText dir fs) (told "== {first i}\nnames: {textJoin ", " (map shownNamed ns)}\n{selectedText dir fs}definitions {shownNat (listLen fs)}, added {shownNat (textLen (first new))} characters, prompt {shownNat (textLen (second new))} characters, equal to arm A: {boolIf (textEq old (second new)) "yes" "no"}" (ended (exitCodeOf 0)))))
+def againstArmA : DevIssue -> Candidates -> PromptText -> (OutDir -> Script ExitCode) -> Script ExitCode := fun (i : DevIssue) (c : Candidates) (old : PromptText) (k : OutDir -> Script ExitCode) => withRun i (fun (run : OutDir) => makeDir "{probeRoot}/one/{first i}" (save "{probeRoot}/one/{first i}/prompt.txt" old (save "{probeRoot}/one/{first i}/schema.json" (schemaText c) (mustPass (command ["/usr/bin/cmp", "{probeRoot}/one/{first i}/prompt.txt", "{run}/prompt.txt"]) (mustPass (command ["/usr/bin/cmp", "{probeRoot}/one/{first i}/schema.json", "{run}/schema.json"]) (k run))))))
+def withNew : DevIssue -> SourceDir -> Candidates -> PromptText -> List Fitted -> NewPrompt -> Script ExitCode := fun (i : DevIssue) (dir : SourceDir) (c : Candidates) (old : PromptText) (fs : List Fitted) (new : NewPrompt) => boolIf (isTooLong (second new)) (failed "STOP: {first i}: the prompt has {shownNat (textLen (second new))} characters, the limit is {shownNat promptLimit}") (boolIf (textEq (withoutAdded (first new) (second new)) old) (againstArmA i c old (fun (run : OutDir) => written i dir run (namesOf c) old fs new)) (failed "STOP: {first i}: the prompt without the added text is not the prompt of arm A"))
+def withText : DevIssue -> SourceDir -> Candidates -> PromptText -> List Fitted -> AddedText -> Script ExitCode := fun (i : DevIssue) (dir : SourceDir) (c : Candidates) (old : PromptText) (fs : List Fitted) (added : AddedText) => option (failed "STOP: {first i}: the prompt does not have its fixed end") (fun (new : PromptText) => withNew i dir c old fs (pair added new)) (withAdded added old)
+def withFitted : DevIssue -> SourceDir -> Candidates -> PromptText -> List Fitted -> Script ExitCode := fun (i : DevIssue) (dir : SourceDir) (c : Candidates) (old : PromptText) (fs : List Fitted) => withText i dir c old fs (addedOf fs)
+-- The rows come from one child process for each source file, because `chosenOf` on all files in one process stops with RUN_OOM.
+-- Stage directory: callees.txt, rows.tsv (all rows of the locator) and reduced.tsv (the rows that the parent uses).
+def Stamp : Type 0 := Text
+def StageDir : Type 0 := Text
+def stageDir : Stamp -> DevIssue -> StageDir := fun (t : Stamp) (i : DevIssue) => "{probeRoot}/stage-{t}/{first i}"
+def linesFrom : Command -> (List Text -> Script ExitCode) -> Script ExitCode := fun (c : Command) (k : List Text -> Script ExitCode) => withLong c (fun (code : Nat) (out err : Text) => boolIf (isZero code) (k (textLines out)) (failed "STOP: exit {shownNat code}: {out}{err}"))
+def rowsSaved : StageDir -> SourceDir -> List Named -> Script ExitCode -> Script ExitCode := fun (d : StageDir) (dir : SourceDir) (ns : List Named) (next : Script ExitCode) => withLong (locatorCmd dir (map (fun (n : Named) => second n) ns)) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (save "{d}/rows.tsv" out next) (failed "STOP: the locator: {err}"))
+-- The source files in the order of their first row.
+def pathsCmd : StageDir -> Command := fun (d : StageDir) => command ["/usr/bin/jq", "-nRr", "[inputs | split(\"\\t\")[0]] | to_entries | unique_by(.value) | sort_by(.key)[].value", "{d}/rows.tsv"]
+def rowsCmd : StageDir -> FilePath -> Command := fun (d : StageDir) (p : FilePath) => command ["/usr/bin/jq", "-nRr", "--arg", "p", p, "inputs | select(split(\"\\t\")[0] == $p)", "{d}/rows.tsv"]
+def withSource : DevIssue -> (SourceDir -> Script ExitCode) -> Script ExitCode := fun (i : DevIssue) (k : SourceDir -> Script ExitCode) => option (failed "STOP: {first i} has no source directory") k (sourceDir crates parentRevision i)
+-- reduce: the child. It prints the needed rows of one source file.
+def reduceIn : StageDir -> SourceDir -> FilePath -> Script ExitCode := fun (d : StageDir) (dir : SourceDir) (p : FilePath) => readText "{d}/callees.txt" 200000 (fun (f : CalleeFile) => linesFrom (rowsCmd d p) (fun (rows : List LocatorRow) => told (textJoin "\n" (reducedRows dir (namesIn (calleesFrom f)) rows)) (ended (exitCodeOf 0))))
+def withArg : Text -> Nat -> (Text -> Script ExitCode) -> Script ExitCode := fun (usage : Text) (n : Nat) (k : Text -> Script ExitCode) => scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (failed usage) k (argText args n))
+def reduceUsage : Text := "usage: reduce NAME URL STAMP PATH"
+def reduce : Entry := entryOf 1000000000 0 (forIssue reduceUsage (fun (i : DevIssue) => withArg reduceUsage 2 (fun (t : Stamp) => withArg reduceUsage 3 (fun (p : FilePath) => withSource i (fun (dir : SourceDir) => reduceIn (stageDir t i) dir p))))) onInt
+def reduceCmd : DevIssue -> Stamp -> FilePath -> Command := fun (i : DevIssue) (t : Stamp) (p : FilePath) => command [oldLangc, "run", "{work}/s4-c-run.lang", "reduce", first i, second i, t, p]
+def Reduced : Type 0 := (List LocatorRow -> Script ExitCode) -> Script ExitCode
+-- A file with no chosen site gives an empty line.
+def reducedOf : DevIssue -> Stamp -> List FilePath -> Reduced := fun (i : DevIssue) (t : Stamp) (ps : List FilePath) => fold (fun (p : FilePath) (rest : Reduced) => fun (k : List LocatorRow -> Script ExitCode) => linesFrom (reduceCmd i t p) (fun (xs : List LocatorRow) => rest (fun (ys : List LocatorRow) => k (listAppend (filter (differs "") xs) ys)))) (fun (k : List LocatorRow -> Script ExitCode) => k noTexts) ps
+def withReduced : DevIssue -> Stamp -> SourceDir -> List FnPath -> List Named -> Reduced := fun (i : DevIssue) (t : Stamp) (dir : SourceDir) (fs : List FnPath) (ns : List Named) (k : List LocatorRow -> Script ExitCode) => makeDir (stageDir t i) (save "{stageDir t i}/callees.txt" (calleesText fs) (rowsSaved (stageDir t i) dir ns (linesFrom (pathsCmd (stageDir t i)) (fun (ps : List FilePath) => reducedOf i t ps (fun (rows : List LocatorRow) => save "{stageDir t i}/reduced.tsv" (textJoin "" (map (fun (r : LocatorRow) => "{r}\n") rows)) (told "stage {t}: {shownNat (listLen ps)} files, {shownNat (listLen rows)} rows needed" (k rows)))))))
+def withNames : DevIssue -> SourceDir -> IssueText -> Candidates -> List Named -> Script ExitCode := fun (i : DevIssue) (dir : SourceDir) (s : IssueText) (c : Candidates) (ns : List Named) => seconds (fun (t : Stamp) => withReduced i t dir (calleesIn c) ns (fun (rows : List LocatorRow) => collected (chosenOf ns (filesOf dir rows)) (fun (ps : List DefPiece) => withFitted i dir c (promptOf c s) (fitted ps))))
+def withCands : DevIssue -> SourceDir -> IssueText -> Candidates -> Script ExitCode := fun (i : DevIssue) (dir : SourceDir) (s : IssueText) (c : Candidates) => withNames i dir s c (namesOf c)
+def withIssue : DevIssue -> SourceDir -> IssueText -> Script ExitCode := fun (i : DevIssue) (dir : SourceDir) (s : IssueText) => withCands i dir s (candidatesOfClean s)
+def withRaw : DevIssue -> (IssueText -> Script ExitCode) -> Script ExitCode := fun (i : DevIssue) (k : IssueText -> Script ExitCode) => readText "{work}/evidence/s2/issues/{first i}.txt" 200000 (fun (raw : IssueText) => k (sanitize raw))
+def writePrompt : DevIssue -> Script ExitCode := fun (i : DevIssue) => withSource i (fun (dir : SourceDir) => makeDir "{arm}/prompts" (makeDir "{arm}/schemas" (makeDir "{arm}/selected" (withRaw i (withIssue i dir)))))
+def PromptWriter : Type 0 := DevIssue -> Script ExitCode
+def unused : Script ExitCode -> Script ExitCode := unusedPath runRoot
+def whileUnfrozen : PromptWriter -> PromptWriter := fun (write : PromptWriter) (i : DevIssue) => unused (write i)
+def lawPromptFrozen : Path (PromptWriter -> PromptWriter) whileUnfrozen (fun (write : PromptWriter) (i : DevIssue) => unusedPath runRoot (write i)) := refl
+def onePrompt : PromptWriter := whileUnfrozen writePrompt
+def one : Entry := entryOf 1000000000 0 (forIssue "usage: one NAME URL" onePrompt) onInt
+-- same: a check of the stage. The list of chosen sites is the same as from all rows in one process. Only for an issue where that process does not stop.
+def placeText : Option Header -> Text := fun (h : Option Header) => option "no header" (fun (x : Header) => "{either (fun (t : TypeName) => "impl {t}") (fun (q : Sum TypeName TypeName) => either (fun (t : TypeName) => "trait impl {t}") (fun (t : TypeName) => "trait {t}") q) (first x)}\t{intToText (first (second x))}\t{second (second x)}") h
+def chosenText : List Chosen -> Text := fun (cs : List Chosen) => textJoin "" (map (fun (c : Chosen) => "{shownNamed (first c)}\t{rowOf (pair (first (second c)) (first (second (second c))))}\t{placeText (siteHeader (second c))}\n") cs)
+def sameChosen : StageDir -> List Chosen -> List Chosen -> Script ExitCode := fun (d : StageDir) (direct short : List Chosen) => save "{d}/chosen-direct.tsv" (chosenText direct) (save "{d}/chosen-reduced.tsv" (chosenText short) (mustPass (command ["/usr/bin/cmp", "{d}/chosen-direct.tsv", "{d}/chosen-reduced.tsv"]) (told "same: {shownNat (listLen direct)} chosen from all rows, {shownNat (listLen short)} from the needed rows, the two lists are equal" (ended (exitCodeOf 0)))))
+def sameIn : DevIssue -> SourceDir -> List FnPath -> List Named -> Script ExitCode := fun (i : DevIssue) (dir : SourceDir) (fs : List FnPath) (ns : List Named) => seconds (fun (t : Stamp) => withReduced i t dir fs ns (fun (rows : List LocatorRow) => located dir ns (fun (all : List LocatorRow) => told "{shownNat (listLen all)} rows in all, {shownNat (listLen ns)} names" (sameChosen (stageDir t i) (chosenOf ns (filesOf dir all)) (chosenOf ns (filesOf dir rows))))))
+def same : Entry := entryOf 1000000000 0 (forIssue "usage: same NAME URL" (fun (i : DevIssue) => withSource i (fun (dir : SourceDir) => withRaw i (fun (s : IssueText) => sameIn i dir (calleesIn (candidatesOfClean s)) (namesOf (candidatesOfClean s)))))) onInt
+
+-- 6. prepare: refused after the first run directory, because the prompts are frozen then.
+def child : DevIssue -> Script ExitCode -> Script ExitCode := fun (i : DevIssue) (next : Script ExitCode) => withLong (command [oldLangc, "run", "{work}/s4-c-run.lang", "one", first i, second i]) (fun (code : Nat) (out err : Text) => told "{out}{err}[{first i}: exit {shownNat code}]" (boolIf (isZero code) next (failed "STOP: the prompt of {first i} is not made")))
+def hashed : List Text -> Text -> Script ExitCode -> Script ExitCode := fun (files : List Text) (name : Text) (next : Script ExitCode) => withLong (listAppend (command ["/usr/bin/shasum", "-a", "256"]) files) (fun (code : Nat) (out err : Text) => boolIf (isZero code) (save "{arm}/{name}" out (told "{name}:\n{out}" next)) (failed "STOP: {err}"))
+-- The laws are in files that no process of arm C imports. Thus prepare and runs check these files with the pinned compiler, and stop if one does not pass.
+def SourceName : Type 0 := Text
+def CheckStage : Type 0 := Text
+def proofFiles : List SourceName := texts ["s4-c-laws", "s4-c-run-laws"]
+def sourceFiles : List SourceName := listAppend (texts ["s4-c", "s4-c-run", "issue-laws"]) proofFiles
+def sourcePath : SourceName -> FilePath := fun (n : SourceName) => "{work}/{n}.lang"
+def proofsPass : CheckStage -> Script ExitCode -> Script ExitCode := fun (stage : CheckStage) (next : Script ExitCode) => fold (fun (n : SourceName) (rest : Script ExitCode) => checked (sourcePath n) "{arm}/{stage}-{n}.json" (fun (passed : Bool) => boolIf passed (told "the laws of {n}.lang pass" rest) (failed "STOP: the laws of {n}.lang do not pass"))) next proofFiles
+def allHashed : List DevIssue -> Script ExitCode := fun (xs : List DevIssue) => hashed (listAppend (map promptFile xs) (map schemaFile xs)) "PROMPT-SHA256.txt" (hashed (map sourcePath sourceFiles) "SOURCE-SHA256.txt" (ended (exitCodeOf 0)))
+def prepare : Entry := entryOf 1000000000 0 (unused (hashesOk (compilerOk (proofsPass "prepare" (withPlan (fun (xs : List DevIssue) => fold child (allHashed xs) xs)))))) onInt
+
+-- 7. One run. The input is copied into a new directory, and the raw bytes of stdout are saved as model.json, also after a time-out or a fault.
+def RunInput : Type 0 := Prod PromptPath SchemaPath
+def InputOf : Type 0 := DevIssue -> (RunInput -> Script ExitCode) -> Script ExitCode
+def RunCommand : Type 0 := SchemaPath -> PromptPath -> Command
+def prepared : InputOf := fun (i : DevIssue) (k : RunInput -> Script ExitCode) => k (pair (promptFile i) (schemaFile i))
+def saveBytes : Text -> Bytes -> Script ExitCode -> Script ExitCode := fun (p : Text) (b : Bytes) (next : Script ExitCode) => option (failed "bad path") (fun (fp : FsPath) => scriptBind (Result FsErr Unit) ExitCode (fsWrite fp b) (fun (r : Result FsErr Unit) => resultCase FsErr Unit (Script ExitCode) (fun (_ : FsErr) => failed "cannot write {p}") (fun (_ : Unit) => next) r)) (fsPath (textToBytes p))
+def rawSaved : RunDir -> Script ExitCode -> Script ExitCode := fun (dir : RunDir) (next : Script ExitCode) => readText "{dir}/model.hex.txt" 800000 (fun (h : Text) => option (failed "STOP: {dir}/model.hex.txt is not hex") (fun (b : Bytes) => saveBytes "{dir}/model.json" b next) (hexDecode h))
+def afterRun : RunDir -> Script ExitCode -> ExitCode -> Script ExitCode := fun (dir : RunDir) (next : Script ExitCode) (code : ExitCode) => rawSaved dir (boolIf (isZero (exitCodeNat code)) next (ended code))
+def intoDir : RunCommand -> Duration -> RunDir -> UptimeText -> Script ExitCode -> RunInput -> Script ExitCode := fun (commandOf : RunCommand) (limit : Duration) (dir : RunDir) (before : UptimeText) (next : Script ExitCode) (input : RunInput) => mustPass (command ["/bin/cp", first input, "{dir}/prompt.txt"]) (mustPass (command ["/bin/cp", second input, "{dir}/schema.json"]) (scriptBind ExitCode ExitCode (started (commandOf "{dir}/schema.json") limit dir before (ended (exitCodeOf 0))) (afterRun dir next)))
+def oneRun : Gate -> InputOf -> RunCommand -> Duration -> RunRoot -> DevIssue -> Script ExitCode -> Script ExitCode := fun (gate : Gate) (inputOf : InputOf) (commandOf : RunCommand) (limit : Duration) (root : RunRoot) (i : DevIssue) (next : Script ExitCode) => gate (fun (before : UptimeText) => withLong (command ["/bin/mkdir", "{root}/{first i}"]) (fun (code : Nat) (_ err : Text) => boolIf (isZero code) (inputOf i (intoDir commandOf limit "{root}/{first i}" before next)) (told "== {first i}: NOT RUN, no new run directory: {err}" next))) (told "== {first i}: NOT RUN, the machine did not become quiet" next)
+def allRuns : Gate -> InputOf -> RunCommand -> Duration -> RunRoot -> List DevIssue -> Script ExitCode := fun (gate : Gate) (inputOf : InputOf) (commandOf : RunCommand) (limit : Duration) (root : RunRoot) (xs : List DevIssue) => fold (oneRun gate inputOf commandOf limit root) (ended (exitCodeOf 0)) xs
+
+-- 8. dry: a new root for each start. Without the prompts of prepare, the input is the saved prompt and schema of arm A.
+def dryInput : InputOf := fun (i : DevIssue) (k : RunInput -> Script ExitCode) => withLong (command ["/bin/test", "-e", promptFile i]) (fun (code : Nat) (_ _ : Text) => boolIf (isZero code) (prepared i k) (withRun i (fun (run : OutDir) => k (pair "{run}/prompt.txt" "{run}/schema.json"))))
+def copies : RunCommand := fun (_ : SchemaPath) (p : PromptPath) => command ["/bin/cat", p]
+def waits : RunCommand := fun (_ : SchemaPath) (p : PromptPath) => command ["/usr/bin/tail", "-n", "+1", "-f", p]
+def fails : RunCommand := fun (_ : SchemaPath) (_ : PromptPath) => command ["/usr/bin/false"]
+def two : List DevIssue := issues [pair "ron-rs-ron-599" "dry", pair "paupino-rust-decimal-829" "dry"]
+def Expected : Type 0 := Sum Unit Unit
+def goesOn : Expected := inl unit
+def stops : Expected := inr unit
+def isExpected : Expected -> ExitCode -> Bool := fun (want : Expected) (c : ExitCode) => either (fun (_ : Unit) => isZero (exitCodeNat c)) (fun (_ : Unit) => boolNot (isZero (exitCodeNat c))) want
+def dryCase : Text -> Expected -> Script ExitCode -> Script ExitCode -> Script ExitCode := fun (name : Text) (want : Expected) (s next : Script ExitCode) => told "-- {name}" (scriptBind ExitCode ExitCode s (fun (code : ExitCode) => boolIf (isExpected want code) (told "-- ok: {name}: exit {shownNat (exitCodeNat code)}" next) (failed "STOP: {name}: exit {shownNat (exitCodeNat code)}")))
+def sameOut : RunRoot -> DevIssue -> Script ExitCode -> Script ExitCode := fun (root : RunRoot) (i : DevIssue) (next : Script ExitCode) => mustPass (command ["/usr/bin/cmp", "{root}/{first i}/prompt.txt", "{root}/{first i}/model.json"]) next
+def absent : Text -> Script ExitCode -> Script ExitCode := fun (p : Text) (next : Script ExitCode) => mustPass (command ["/bin/test", "!", "-e", p]) next
+def tenSeconds : Duration := durationOf 10000000000
+def threeSeconds : Duration := durationOf 3000000000
+def dryChecks : RunRoot -> Script ExitCode := fun (root : RunRoot) => fold (sameOut "{root}/cat") (fold (sameOut "{root}/late") (absent "{root}/busy/ron-rs-ron-599" (absent "{root}/busy/paupino-rust-decimal-829" (absent "{root}/bad/paupino-rust-decimal-829" (shown (command ["/bin/ls", "{root}/cat/ron-rs-ron-599", "{root}/late/ron-rs-ron-599", "{root}/bad/ron-rs-ron-599"]) (told "dry: 5 of 5 cases" (ended (exitCodeOf 0))))))) two) two
+def dryIn : RunRoot -> Script ExitCode := fun (root : RunRoot) => makeDir "{root}/cat" (makeDir "{root}/late" (makeDir "{root}/busy" (makeDir "{root}/bad" (dryCase "two runs with exit 0" goesOn (allRuns alwaysGo dryInput copies tenSeconds "{root}/cat" two) (dryCase "the same directories: NOT RUN two times" goesOn (allRuns alwaysGo dryInput copies tenSeconds "{root}/cat" two) (dryCase "two time-outs with output" goesOn (allRuns alwaysGo dryInput waits threeSeconds "{root}/late" two) (dryCase "never quiet: NOT RUN two times" goesOn (allRuns neverQuiet dryInput copies tenSeconds "{root}/busy" two) (dryCase "a fault: STOP after the first" stops (allRuns alwaysGo dryInput fails tenSeconds "{root}/bad" two) (dryChecks root)))))))))
+def dry : Entry := entryOf 1000000000 0 (seconds (fun (stamp : Text) => dryIn "{probeRoot}/dry-{stamp}")) onInt
+
+-- 9. locator: the two filters on a small source directory. A file without a named function and a file outside `src` give no row.
+def giving : Text -> Command -> Text -> Script ExitCode -> Script ExitCode := fun (name : Text) (c : Command) (want : Text) (next : Script ExitCode) => withChecked c (fun (code : Nat) (out err : Text) => boolIf (boolAnd (cleanExit code err) (textEq out want)) (told "ok: {name}" next) (failed "STOP: {name}: exit {shownNat code}\n{out}{err}"))
+def locatorIn : SourceDir -> Script ExitCode := fun (d : SourceDir) => makeDir "{d}/src/deep" (makeDir "{d}/tests" (save "{d}/src/deep/b.rs" "// impl Old \{\nunsafe impl Reader \{\n\tpub fn target(&self) \{\n\t}\n}\n" (save "{d}/src/a.rs" "pub trait Source \{\n    fn target<T>(&self) -> T;\n    fn target_all(&self);\n}\nimpl After \{\n}\n" (save "{d}/src/none.rs" "impl None \{\n}\n" (save "{d}/tests/t.rs" "fn target() \{}\n" (giving "the locator" (locatorCmd d (texts ["target", "a\"b\\c"])) "{d}/src/a.rs\t1\tpub trait Source \{\n{d}/src/a.rs\t2\t    fn target<T>(&self) -> T;\n{d}/src/deep/b.rs\t2\tunsafe impl Reader \{\n{d}/src/deep/b.rs\t3\t    pub fn target(&self) \{\n" (giving "the locator with no name" (locatorCmd d noTexts) "" (giving "the window" (windowCmd "{d}/src/deep/b.rs" 3) "-// impl Old \{\n-unsafe impl Reader \{\n+    pub fn target(&self) \{\n+    }\n+}\n" (ended (exitCodeOf 0))))))))))
+def locator : Entry := entryOf 64000000 0 (seconds (fun (stamp : Text) => locatorIn "{probeRoot}/locator-{stamp}/ron/parent")) onInt
+
+-- 10. runs: the model, one issue at a time, with the flags of arm A and a limit of 900 s for each.
+def theModel : RunCommand := fun (s : SchemaPath) (p : PromptPath) => map utf8 (modelCmd s p)
+def runs : Entry := entryOf 1000000000 0 (hashesOk (compilerOk (mustPass (sums "arm-c/PROMPT-SHA256.txt") (mustPass (sums "arm-c/SOURCE-SHA256.txt") (proofsPass "runs" (mustPass (command ["/bin/ls", "/opt/homebrew/bin/llama-completion", modelBlob]) (withPlan (fun (xs : List DevIssue) => makeDir runRoot (allRuns whenQuietC prepared theModel (durationOf 900000000000) runRoot xs))))))))) onInt

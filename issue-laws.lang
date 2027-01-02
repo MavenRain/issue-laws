@@ -1,0 +1,465 @@
+-- issue-laws: GitHub issue for a Rust repo -> open laws in legal repair-lang.
+-- The frozen model only selects from per-issue enums. The renderer writes all repair-lang text.
+-- Guest `family` is refused (REFUSE_DATA), so the domain types are named aliases.
+def IssueText : Type 0 := Text
+def SourceText : Type 0 := Text
+def CallText : Type 0 := Text
+def FnPath : Type 0 := Text
+def ValueText : Type 0 := Text
+def LineNo : Type 0 := Int
+def RepairText : Type 0 := Text
+
+-- A call is its callee and the source text between the last depth-0 parentheses.
+def CallSite : Type 0 := Prod FnPath SourceText
+
+-- Claim kinds: returns (call, value), fails (call), never_panics (function),
+-- same_as (function, other), round_trip (first, then).
+def Returns : Type 0 := Prod CallSite ValueText
+def Pairing : Type 0 := Prod FnPath FnPath
+def Body : Type 0 := Sum Returns (Sum CallSite (Sum FnPath (Sum Pairing Pairing)))
+def Claim : Type 0 := Prod LineNo Body
+def claimReturns : LineNo -> CallSite -> ValueText -> Claim := fun (n : LineNo) (c : CallSite) (v : ValueText) => pair n (inl (pair c v))
+def claimFails : LineNo -> CallSite -> Claim := fun (n : LineNo) (c : CallSite) => pair n (inr (inl c))
+def claimNeverPanics : LineNo -> FnPath -> Claim := fun (n : LineNo) (f : FnPath) => pair n (inr (inr (inl f)))
+def claimSameAs : LineNo -> FnPath -> FnPath -> Claim := fun (n : LineNo) (f g : FnPath) => pair n (inr (inr (inr (inl (pair f g)))))
+def claimRoundTrip : LineNo -> FnPath -> FnPath -> Claim := fun (n : LineNo) (f g : FnPath) => pair n (inr (inr (inr (inr (pair f g)))))
+
+-- Candidates: calls, values, functions, nonblank line numbers.
+def Candidates : Type 0 := Prod (List CallSite) (Prod (List ValueText) (Prod (List FnPath) (List LineNo)))
+-- Filter result: kept claims, then the contradicting claims that are reported and not emitted.
+def Filtered : Type 0 := Prod (List Claim) (List Claim)
+
+def texts : List Text -> List Text := fun (xs : List Text) => xs
+def sites : List CallSite -> List CallSite := fun (xs : List CallSite) => xs
+def claims : List Claim -> List Claim := fun (xs : List Claim) => xs
+def noSites : List CallSite := nil
+def noTexts : List Text := nil
+def noClaims : List Claim := nil
+def noLines : List LineNo := nil
+
+-- STUBS (laws first). Each body is replaced by the implementation.
+-- Step 1. The issue is untrusted input: break every control token before anything else reads it.
+def sanitize : IssueText -> IssueText := fun (s : IssueText) => textReplace "</tool_response" "< /tool_response" (textReplace "<tool_response" "< tool_response" (textReplace "</tool_call" "< /tool_call" (textReplace "<tool_call" "< tool_call" (textReplace "</think" "< /think" (textReplace "<think" "< think" (textReplace "|>" "| >" (textReplace "<|" "< |" s)))))))
+
+def anyTrue : List Bool -> Bool := fun (xs : List Bool) => fold (fun (b a : Bool) => boolOr b a) false xs
+def allTrue : List Bool -> Bool := fun (xs : List Bool) => fold (fun (b a : Bool) => boolAnd b a) true xs
+def differs : Text -> Text -> Bool := fun (a b : Text) => boolNot (textEq a b)
+-- The first occurrence stays, in source order.
+def dedup : List Text -> List Text := fun (xs : List Text) => fold (fun (x : Text) (acc : List Text) => cons x (filter (differs x) acc)) noTexts xs
+
+-- Numbers of the nonblank lines, from 1.
+def LineScan : Type 0 := Prod LineNo (List LineNo)
+def lineStep : LineScan -> Text -> LineScan := fun (s : LineScan) (l : Text) => pair (intAdd (first s) 1) (boolIf (textEq (textTrim l) "") (second s) (listAppend (second s) (cons (first s) noLines)))
+def linesOf : IssueText -> List LineNo := fun (s : IssueText) => second (fold (fun (l : Text) (k : LineScan -> LineScan) (st : LineScan) => k (lineStep st l)) (fun (st : LineScan) => st) (textLines s) (pair 1 noLines))
+
+
+-- Step 7. Filter.
+def quoted : Text -> Text := fun (s : Text) => jsonPrint (jsonText s)
+def callText : CallSite -> CallText := fun (c : CallSite) => "{first c}({second c})"
+def siteKey : CallSite -> Text := fun (c : CallSite) => "{quoted (first c)},{quoted (second c)}"
+def pairKey : Pairing -> Text := fun (p : Pairing) => "{quoted (first p)},{quoted (second p)}"
+-- A claim without its line, as one canonical text.
+def bodyKey : Body -> Text := fun (b : Body) => either (fun (r : Returns) => "returns:{siteKey (first r)},{quoted (second r)}") (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (c : CallSite) => "fails:{siteKey c}") (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (f : FnPath) => "never_panics:{quoted f}") (fun (b3 : Sum Pairing Pairing) => either (fun (p : Pairing) => "same_as:{pairKey p}") (fun (p : Pairing) => "round_trip:{pairKey p}") b3) b2) b1) b
+def missingText : Option Text := none
+-- The call that a returns or a fails claim is about.
+def onCall : Body -> Option Text := fun (b : Body) => either (fun (r : Returns) => some (siteKey (first r))) (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (c : CallSite) => some (siteKey c)) (fun (_ : Sum FnPath (Sum Pairing Pairing)) => missingText) b1) b
+-- same_as f f, and a returns claim whose value is the call text, say nothing.
+def trivial : Body -> Bool := fun (b : Body) => either (fun (r : Returns) => textEq (second r) (callText (first r))) (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (_ : CallSite) => false) (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (_ : FnPath) => false) (fun (b3 : Sum Pairing Pairing) => either (fun (p : Pairing) => textEq (first p) (second p)) (fun (_ : Pairing) => false) b3) b2) b1) b
+def keyOf : Claim -> Text := fun (c : Claim) => bodyKey (second c)
+def informative : Claim -> Bool := fun (c : Claim) => boolNot (trivial (second c))
+def otherKey : Claim -> Claim -> Bool := fun (c d : Claim) => differs (keyOf c) (keyOf d)
+def uniqueClaims : List Claim -> List Claim := fun (xs : List Claim) => fold (fun (x : Claim) (acc : List Claim) => cons x (filter (otherKey x) acc)) noClaims xs
+def sameCall : Claim -> Claim -> Bool := fun (c d : Claim) => option false (fun (k : Text) => option false (fun (j : Text) => textEq k j) (onCall (second d))) (onCall (second c))
+-- Two different claims on one call disagree.
+def disputed : List Claim -> Claim -> Bool := fun (xs : List Claim) (c : Claim) => anyTrue (map (fun (d : Claim) => boolAnd (sameCall c d) (otherKey c d)) xs)
+def undisputed : List Claim -> Claim -> Bool := fun (xs : List Claim) (c : Claim) => boolNot (disputed xs c)
+def splitClaims : List Claim -> Filtered := fun (xs : List Claim) => pair (filter (undisputed xs) xs) (filter (disputed xs) xs)
+def filterClaims : List Claim -> Filtered := fun (xs : List Claim) => splitClaims (uniqueClaims (filter informative xs))
+
+-- Step 8. Rust source text as a repair-lang byte literal. There is no b"..." literal there.
+def noInts : List Int := nil
+def hexDigit : Text -> Int := fun (c : Text) => option 0 (fun (n : Nat) => natToInt n) (textFind c "0123456789abcdef")
+def HexScan : Type 0 := Prod (Option Int) (List Int)
+def noInt : Option Int := none
+def hexStep : HexScan -> Text -> HexScan := fun (s : HexScan) (c : Text) => option (pair (some (hexDigit c)) (second s)) (fun (hi : Int) => pair noInt (listAppend (second s) (cons (intAdd (intMul hi 16) (hexDigit c)) noInts))) (first s)
+def byteValues : SourceText -> List Int := fun (s : SourceText) => second (fold (fun (c : Text) (k : HexScan -> HexScan) (st : HexScan) => k (hexStep st c)) (fun (st : HexScan) => st) (textSplit "" (hexEncode (textToBytes s))) (pair noInt noInts))
+def bytesLit : SourceText -> RepairText := fun (s : SourceText) => "bytes {fold (fun (n : Int) (rest : Text) => "(cons {intToText n} {rest})") "nil" (byteValues s)}"
+
+-- Step 2. Scanner. A piece is a stretch of one line: code (backtick span or fenced line) or prose.
+def InCode : Type 0 := Bool
+def Stretch : Type 0 := Prod InCode SourceText
+def noStretchs : List Stretch := nil
+def has : Text -> Text -> Bool := fun (hay needle : Text) => option false (fun (_ : Nat) => true) (textFind needle hay)
+def chars : Text -> List Text := fun (s : Text) => textSplit "" s
+def StretchScan : Type 0 := Prod InCode (List Stretch)
+def spanStep : StretchScan -> Text -> StretchScan := fun (s : StretchScan) (part : Text) => pair (boolNot (first s)) (listAppend (second s) (cons (pair (first s) part) noStretchs))
+def lineStretchs : Text -> List Stretch := fun (l : Text) => second (fold (fun (p : Text) (k : StretchScan -> StretchScan) (st : StretchScan) => k (spanStep st p)) (fun (st : StretchScan) => st) (textSplit "`" l) (pair false noStretchs))
+def fenceStep : StretchScan -> Text -> StretchScan := fun (s : StretchScan) (l : Text) => boolIf (textStartsWith "```" (textTrim l)) (pair (boolNot (first s)) (second s)) (pair (first s) (listAppend (second s) (boolIf (first s) (cons (pair true l) noStretchs) (lineStretchs l))))
+def piecesOf : IssueText -> List Stretch := fun (s : IssueText) => second (fold (fun (l : Text) (k : StretchScan -> StretchScan) (st : StretchScan) => k (fenceStep st l)) (fun (st : StretchScan) => st) (textLines s) (pair false noStretchs))
+
+-- Expression scanner state: current text, group depth, turbofish depth, in string, escape, emitted.
+def Scan : Type 0 := Prod SourceText (Prod Int (Prod Int (Prod Bool (Prod Bool (List SourceText)))))
+def scanOf : SourceText -> Int -> Int -> Bool -> Bool -> List SourceText -> Scan := fun (cur : SourceText) (depth angle : Int) (str esc : Bool) (out : List SourceText) => pair cur (pair depth (pair angle (pair str (pair esc out))))
+def sCur : Scan -> SourceText := fun (s : Scan) => first s
+def sDepth : Scan -> Int := fun (s : Scan) => first (second s)
+def sAngle : Scan -> Int := fun (s : Scan) => first (second (second s))
+def sStr : Scan -> Bool := fun (s : Scan) => first (second (second (second s)))
+def sEsc : Scan -> Bool := fun (s : Scan) => first (second (second (second (second s))))
+def sOut : Scan -> List SourceText := fun (s : Scan) => second (second (second (second (second s))))
+def wordChars : Text := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:!."
+def segmentChars : Text := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+def nameChars : Text := textConcat segmentChars ":"
+def digitChars : Text := "0123456789"
+def isOpen : Text -> Bool := fun (c : Text) => has "([\{" c
+def isClose : Text -> Bool := fun (c : Text) => has ")]}" c
+def bump : Text -> Int -> Int := fun (c : Text) (d : Int) => boolIf (isOpen c) (intAdd d 1) (boolIf (isClose c) (intSub d 1) d)
+-- Remove a final run of `.` and `:`.
+def stripTail : SourceText -> SourceText := fun (t : SourceText) => fold (fun (c : Text) (acc : Text) => boolIf (boolAnd (textEq acc "") (has ".:" c)) "" (textConcat c acc)) "" (chars t)
+def keepable : SourceText -> Bool := fun (t : SourceText) => boolNot (anyTrue (map (textEq t) (texts ["", "&", "-"])))
+def emitExpr : SourceText -> List SourceText -> List SourceText := fun (t : SourceText) (out : List SourceText) => boolIf (keepable t) (listAppend out (cons t noTexts)) out
+def flushExpr : Scan -> Scan := fun (s : Scan) => scanOf "" 0 0 false false (emitExpr (stripTail (sCur s)) (sOut s))
+def more : Scan -> Text -> Scan := fun (s : Scan) (c : Text) => scanOf (textConcat (sCur s) c) (sDepth s) (sAngle s) (sStr s) (sEsc s) (sOut s)
+def inString : Scan -> Text -> Scan := fun (s : Scan) (c : Text) => scanOf (textConcat (sCur s) c) (sDepth s) (sAngle s) (boolOr (sEsc s) (differs c "\"")) (boolAnd (boolNot (sEsc s)) (textEq c "\\")) (sOut s)
+def inGroup : Scan -> Text -> Scan := fun (s : Scan) (c : Text) => scanOf (textConcat (sCur s) c) (bump c (sDepth s)) (sAngle s) false false (sOut s)
+def inAngle : Scan -> Text -> Scan := fun (s : Scan) (c : Text) => scanOf (textConcat (sCur s) c) 0 (boolIf (textEq c "<") (intAdd (sAngle s) 1) (boolIf (textEq c ">") (intSub (sAngle s) 1) (sAngle s))) false false (sOut s)
+def openGroup : Scan -> Text -> Scan := fun (s : Scan) (c : Text) => boolIf (boolOr (differs (sCur s) "") (textEq c "[")) (scanOf (textConcat (sCur s) c) 1 0 false false (sOut s)) s
+def startsWithDigit : Text -> Bool := fun (t : Text) => option false (has digitChars) (listGet (chars t) 0)
+def reserved : List Text := texts ["true", "false", "None", "Some", "Ok", "Err"]
+-- A function path: letters, digits, `_` and `::` only.
+def pathSegment : Text -> Bool := fun (t : Text) => boolAnd (differs t "") (boolAnd (boolNot (startsWithDigit t)) (allTrue (map (has segmentChars) (chars t))))
+def unrooted : FnPath -> FnPath := fun (t : FnPath) => boolIf (textStartsWith "::" t) (textSlice t 2 (textLen t)) t
+def isName : FnPath -> Bool := fun (t : FnPath) => boolAnd (boolNot (anyTrue (map (textEq t) reserved))) (allTrue (map pathSegment (textSplit "::" (unrooted t))))
+-- Rust number literals. `1.` is not covered: the scanner removes a final point before this test.
+def Halves : Type 0 := Prod SourceText SourceText
+def noHalves : Option Halves := none
+-- The two sides of a separator that occurs exactly one time.
+def halves : Text -> SourceText -> Option Halves := fun (sep : Text) (t : SourceText) => boolIf (intEq (natToInt (listLen (textSplit sep t))) 2) (bind (listGet (textSplit sep t) 0) (fun (a : SourceText) => bind (listGet (textSplit sep t) 1) (fun (b : SourceText) => some (pair a b)))) noHalves
+def onHalves : Text -> (SourceText -> SourceText -> Bool) -> SourceText -> Bool := fun (sep : Text) (ok : SourceText -> SourceText -> Bool) (t : SourceText) => option false (fun (h : Halves) => ok (first h) (second h)) (halves sep t)
+def madeOf : Text -> SourceText -> Bool := fun (allowed : Text) (t : SourceText) => allTrue (map (has allowed) (chars t))
+def isDecimal : SourceText -> Bool := fun (t : SourceText) => boolAnd (startsWithDigit t) (madeOf "0123456789_" t)
+def isRadix : SourceText -> Text -> Text -> Bool := fun (t : SourceText) (prefix digits : Text) => onHalves prefix (fun (a b : SourceText) => boolAnd (textEq a "") (boolAnd (madeOf digits b) (differs (textReplace "_" "" b) ""))) t
+def isInteger : SourceText -> Bool := fun (t : SourceText) => boolOr (isDecimal t) (boolOr (isRadix t "0x" "0123456789abcdefABCDEF_") (boolOr (isRadix t "0o" "01234567_") (isRadix t "0b" "01_")))
+def afterSign : Text -> SourceText -> Bool := fun (sign : Text) (t : SourceText) => onHalves sign (fun (a b : SourceText) => boolAnd (textEq a "") (isDecimal b)) t
+def isExponent : SourceText -> Bool := fun (t : SourceText) => boolOr (isDecimal t) (boolOr (afterSign "-" t) (afterSign "+" t))
+def isMantissa : SourceText -> Bool := fun (t : SourceText) => boolOr (isDecimal t) (onHalves "." (fun (a b : SourceText) => boolAnd (isDecimal a) (isDecimal b)) t)
+def isFloat : SourceText -> Bool := fun (t : SourceText) => boolOr (isMantissa t) (onHalves "e" (fun (a b : SourceText) => boolAnd (isMantissa a) (isExponent b)) (textReplace "E" "e" t))
+def suffixed : List Text -> (SourceText -> Bool) -> SourceText -> Bool := fun (suffixes : List Text) (ok : SourceText -> Bool) (t : SourceText) => boolOr (ok t) (anyTrue (map (fun (x : Text) => onHalves x (fun (a b : SourceText) => boolAnd (textEq b "") (ok a)) t) suffixes))
+def intSuffixes : List Text := texts ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize"]
+def floatSuffixes : List Text := texts ["f32", "f64"]
+def TailScan : Type 0 := Prod (List SourceText) (List SourceText)
+def dropFirst : List SourceText -> List SourceText := fun (xs : List SourceText) => second (fold (fun (x : SourceText) (acc : TailScan) => pair (cons x (first acc)) (first acc)) (pair noTexts noTexts) xs)
+def unsignedOf : SourceText -> SourceText := fun (t : SourceText) => boolIf (textStartsWith "-" t) (textJoin "-" (dropFirst (textSplit "-" t))) t
+def isUnsigned : SourceText -> Bool := fun (t : SourceText) => boolIf (startsWithDigit t) (boolOr (suffixed intSuffixes isInteger t) (suffixed floatSuffixes isFloat t)) false
+def isNumber : Text -> Bool := fun (t : Text) => isUnsigned (unsignedOf t)
+-- Keep an exponent sign with a decimal mantissa, without joining a subtraction or a hex digit E.
+def exponentSign : SourceText -> Text -> Bool := fun (t : SourceText) (c : Text) => boolIf (has "+-" c) (onHalves "e" (fun (a b : SourceText) => boolAnd (textEq b "") (isMantissa (unsignedOf a))) (textReplace "E" "e" t)) false
+def atTop : Scan -> Text -> Scan := fun (s : Scan) (c : Text) => boolIf (boolOr (has wordChars c) (exponentSign (sCur s) c)) (more s c) (boolIf (isOpen c) (openGroup s c) (boolIf (boolAnd (textEq c "<") (textEndsWith "::" (sCur s))) (scanOf (textConcat (sCur s) c) 0 1 false false (sOut s)) (boolIf (boolAnd (textEq (sCur s) "") (has "&-" c)) (more s c) (flushExpr s))))
+def scanStep : Scan -> Text -> Scan := fun (s : Scan) (c : Text) => boolIf (sStr s) (inString s c) (boolIf (textEq c "\"") (scanOf (textConcat (sCur s) c) (sDepth s) (sAngle s) true false (sOut s)) (boolIf (intLt 0 (sDepth s)) (inGroup s c) (boolIf (intLt 0 (sAngle s)) (inAngle s c) (atTop s c))))
+def balanced : Scan -> Bool := fun (s : Scan) => boolAnd (intEq (sDepth s) 0) (boolAnd (intEq (sAngle s) 0) (boolNot (sStr s)))
+def finish : Scan -> List SourceText := fun (s : Scan) => boolIf (balanced s) (sOut (flushExpr s)) (sOut s)
+-- The maximal expressions of one piece, in source order. An unbalanced tail is dropped.
+def scanExprs : SourceText -> List SourceText := fun (t : SourceText) => finish (fold (fun (c : Text) (k : Scan -> Scan) (st : Scan) => k (scanStep st c)) (fun (st : Scan) => st) (chars t) (scanOf "" 0 0 false false noTexts))
+
+-- Split one expression at its last depth-0 parenthesis group.
+-- Each opener pushes its expected closer. A mismatch stops the scan.
+def Closers : Type 0 := Text
+def closer : Text -> Text := fun (c : Text) => boolIf (textEq c "(") ")" (boolIf (textEq c "[") "]" "}")
+def CallScan : Type 0 := Prod SourceText (Prod FnPath (Prod SourceText (Prod Closers (Prod Bool (Prod Bool Bool)))))
+def callScanOf : SourceText -> FnPath -> SourceText -> Closers -> Bool -> Bool -> Bool -> CallScan := fun (seen : SourceText) (callee : FnPath) (args : SourceText) (stack : Closers) (str esc closed : Bool) => pair seen (pair callee (pair args (pair stack (pair str (pair esc closed)))))
+def cSeen : CallScan -> SourceText := fun (s : CallScan) => first s
+def cCallee : CallScan -> FnPath := fun (s : CallScan) => first (second s)
+def cArgs : CallScan -> SourceText := fun (s : CallScan) => first (second (second s))
+def cStack : CallScan -> Closers := fun (s : CallScan) => first (second (second (second s)))
+def cStr : CallScan -> Bool := fun (s : CallScan) => first (second (second (second (second s))))
+def cEsc : CallScan -> Bool := fun (s : CallScan) => first (second (second (second (second (second s)))))
+def cClosed : CallScan -> Bool := fun (s : CallScan) => second (second (second (second (second (second s)))))
+def grow : CallScan -> Text -> SourceText := fun (s : CallScan) (c : Text) => boolIf (differs (cStack s) "") (textConcat (cArgs s) c) (cArgs s)
+def callString : CallScan -> Text -> CallScan := fun (s : CallScan) (c : Text) => callScanOf (textConcat (cSeen s) c) (cCallee s) (grow s c) (cStack s) (boolOr (boolNot (cStr s)) (boolOr (cEsc s) (differs c "\""))) (boolAnd (boolNot (cEsc s)) (textEq c "\\")) false
+def popCloser : Closers -> Closers := fun (stack : Closers) => textSlice stack 1 (textLen stack)
+def callClose : CallScan -> Text -> Option CallScan := fun (s : CallScan) (c : Text) => boolIf (textStartsWith c (cStack s)) (some (callScanOf (textConcat (cSeen s) c) (cCallee s) (boolIf (textEq (cStack s) c) (cArgs s) (grow s c)) (popCloser (cStack s)) false false (textEq (cStack s) ")"))) none
+def callInner : CallScan -> Text -> CallScan := fun (s : CallScan) (c : Text) => boolIf (boolAnd (textEq c "(") (textEq (cStack s) "")) (callScanOf (textConcat (cSeen s) c) (cSeen s) "" ")" false false false) (callScanOf (textConcat (cSeen s) c) (cCallee s) (grow s c) (boolIf (isOpen c) (textConcat (closer c) (cStack s)) (cStack s)) false false false)
+def callStep : CallScan -> Text -> Option CallScan := fun (s : CallScan) (c : Text) => boolIf (boolOr (cStr s) (textEq c "\"")) (some (callString s c)) (boolIf (isClose c) (callClose s c) (some (callInner s c)))
+def noSite : Option CallSite := none
+def callEnd : CallScan -> Option CallSite := fun (s : CallScan) => boolIf (boolAnd (cClosed s) (differs (cCallee s) "")) (some (pair (cCallee s) (cArgs s))) noSite
+def exprCall : SourceText -> Option CallSite := fun (e : SourceText) => fold (fun (c : Text) (k : CallScan -> Option CallSite) (st : CallScan) => bind (callStep st c) k) callEnd (chars e) (callScanOf "" "" "" "" false false false)
+
+-- A wrapper macro is not a call. The scan continues inside it.
+def wrappers : List FnPath := texts ["assert!", "assert_eq!", "assert_ne!", "debug_assert!", "debug_assert_eq!", "println!", "dbg!"]
+def isWrapper : FnPath -> Bool := fun (f : FnPath) => anyTrue (map (textEq f) wrappers)
+def single : SourceText -> List SourceText := fun (e : SourceText) => cons e noTexts
+def unwrap : SourceText -> List SourceText := fun (e : SourceText) => option (single e) (fun (c : CallSite) => boolIf (isWrapper (first c)) (scanExprs (second c)) (single e)) (exprCall e)
+def unwrapAll : List SourceText -> List SourceText := fun (xs : List SourceText) => bind xs unwrap
+def exprsOf : SourceText -> List SourceText := fun (t : SourceText) => unwrapAll (unwrapAll (unwrapAll (scanExprs t)))
+
+-- Step 3. Candidates.
+def namedLike : Text -> Bool := fun (t : Text) => boolOr (has t "_") (has t "::")
+def isString : Text -> Bool := fun (t : Text) => allTrue (cons (textStartsWith "\"" t) (cons (textEndsWith "\"" t) (cons (differs t "\"") nil)))
+def isLiteral : Text -> Bool := fun (t : Text) => anyTrue (cons (isString t) (cons (isNumber t) (cons (textStartsWith "[" t) (cons (textStartsWith "vec![" t) (map (textEq t) (texts ["true", "false", "None"]))))))
+def accepted : InCode -> CallSite -> Bool := fun (code : InCode) (c : CallSite) => boolAnd (boolNot (isWrapper (first c))) (boolOr code (namedLike (first c)))
+def acceptedCall : InCode -> SourceText -> Option CallSite := fun (code : InCode) (e : SourceText) => bind (exprCall e) (fun (c : CallSite) => boolIf (accepted code c) (some c) noSite)
+def pieceCalls : Stretch -> List CallSite := fun (p : Stretch) => bind (exprsOf (second p)) (fun (e : SourceText) => option noSites (fun (c : CallSite) => cons c noSites) (acceptedCall (first p) e))
+def otherSite : CallSite -> CallSite -> Bool := fun (a b : CallSite) => differs (siteKey a) (siteKey b)
+def dedupSites : List CallSite -> List CallSite := fun (xs : List CallSite) => fold (fun (x : CallSite) (acc : List CallSite) => cons x (filter (otherSite x) acc)) noSites xs
+-- The results are the accumulator of a fold: the runner reclaims its arena only at a fold step. `bind` here gave RUN_OOM.
+def piecesCalls : List Stretch -> List CallSite := fun (ps : List Stretch) => fold (fun (p : Stretch) (acc : List CallSite) => listAppend (pieceCalls p) acc) noSites ps
+def callsOf : IssueText -> List CallSite := fun (s : IssueText) => dedupSites (piecesCalls (piecesOf s))
+
+def literalsIn : SourceText -> List ValueText := fun (t : SourceText) => filter isLiteral (scanExprs t)
+def exprValues : InCode -> SourceText -> List ValueText := fun (code : InCode) (e : SourceText) => option (boolIf (boolAnd code (isLiteral e)) (single e) noTexts) (fun (c : CallSite) => listAppend (boolIf code (literalsIn (second c)) noTexts) (single e)) (acceptedCall code e)
+def pieceValues : Stretch -> List ValueText := fun (p : Stretch) => bind (exprsOf (second p)) (exprValues (first p))
+def piecesValues : List Stretch -> List ValueText := fun (ps : List Stretch) => fold (fun (p : Stretch) (acc : List ValueText) => listAppend (pieceValues p) acc) noTexts ps
+def valuesOf : IssueText -> List ValueText := fun (s : IssueText) => dedup (piecesValues (piecesOf s))
+
+def calleeName : InCode -> SourceText -> List FnPath := fun (code : InCode) (e : SourceText) => option (boolIf (boolAnd (boolNot code) (boolAnd (isName e) (namedLike e))) (single e) noTexts) (fun (c : CallSite) => boolIf (isName (first c)) (single (first c)) noTexts) (acceptedCall code e)
+def pieceFunctions : Stretch -> List FnPath := fun (p : Stretch) => boolIf (boolAnd (first p) (isName (textTrim (second p)))) (single (textTrim (second p))) (bind (exprsOf (second p)) (calleeName (first p)))
+def piecesFunctions : List Stretch -> List FnPath := fun (ps : List Stretch) => fold (fun (p : Stretch) (acc : List FnPath) => listAppend (pieceFunctions p) acc) noTexts ps
+def functionsOf : IssueText -> List FnPath := fun (s : IssueText) => dedup (piecesFunctions (piecesOf s))
+
+-- At most 40 candidates of each sort.
+def enumCap : Int := 40
+def TextTake : Type 0 := Prod Int (List Text)
+def SiteTake : Type 0 := Prod Int (List CallSite)
+def LineTake : Type 0 := Prod Int (List LineNo)
+def takeTexts : List Text -> List Text := fun (xs : List Text) => second (fold (fun (x : Text) (k : TextTake -> TextTake) (st : TextTake) => k (boolIf (intLt (first st) enumCap) (pair (intAdd (first st) 1) (listAppend (second st) (cons x noTexts))) st)) (fun (st : TextTake) => st) xs (pair 0 noTexts))
+def takeSites : List CallSite -> List CallSite := fun (xs : List CallSite) => second (fold (fun (x : CallSite) (k : SiteTake -> SiteTake) (st : SiteTake) => k (boolIf (intLt (first st) enumCap) (pair (intAdd (first st) 1) (listAppend (second st) (cons x noSites))) st)) (fun (st : SiteTake) => st) xs (pair 0 noSites))
+def takeLines : List LineNo -> List LineNo := fun (xs : List LineNo) => second (fold (fun (x : LineNo) (k : LineTake -> LineTake) (st : LineTake) => k (boolIf (intLt (first st) enumCap) (pair (intAdd (first st) 1) (listAppend (second st) (cons x noLines))) st)) (fun (st : LineTake) => st) xs (pair 0 noLines))
+def candCalls : Candidates -> List CallSite := fun (c : Candidates) => first c
+def candValues : Candidates -> List ValueText := fun (c : Candidates) => first (second c)
+def candFns : Candidates -> List FnPath := fun (c : Candidates) => first (second (second c))
+def candLines : Candidates -> List LineNo := fun (c : Candidates) => second (second (second c))
+-- The argument is sanitized text.
+def candidatesOfClean : IssueText -> Candidates := fun (s : IssueText) => pair (takeSites (callsOf s)) (pair (takeTexts (valuesOf s)) (pair (takeTexts (functionsOf s)) (takeLines (linesOf s))))
+def candidatesOf : IssueText -> Candidates := fun (s : IssueText) => candidatesOfClean (sanitize s)
+def overCap : Text -> Int -> List Text := fun (sort : Text) (n : Int) => boolIf (intLt enumCap n) (cons "{sort} truncated to 40 of {intToText n}" noTexts) noTexts
+def truncations : IssueText -> List Text := fun (s : IssueText) => listAppend (overCap "calls" (natToInt (listLen (callsOf s)))) (listAppend (overCap "values" (natToInt (listLen (valuesOf s)))) (listAppend (overCap "functions" (natToInt (listLen (functionsOf s)))) (overCap "lines" (natToInt (listLen (linesOf s))))))
+
+-- Step 4. Per-issue schema. A kind without candidates is omitted.
+def someTexts : List Text -> Bool := fun (xs : List Text) => intLt 0 (natToInt (listLen xs))
+def someSites : List CallSite -> Bool := fun (xs : List CallSite) => intLt 0 (natToInt (listLen xs))
+def kindIf : Bool -> Text -> List Text -> List Text := fun (b : Bool) (k : Text) (rest : List Text) => boolIf b (cons k rest) rest
+def kindsOf : Candidates -> List Text := fun (c : Candidates) => boolIf (intLt 0 (natToInt (listLen (candLines c)))) (kindIf (boolAnd (someSites (candCalls c)) (someTexts (candValues c))) "returns" (kindIf (someSites (candCalls c)) "fails" (kindIf (someTexts (candFns c)) "never_panics" (kindIf (intLt 1 (natToInt (listLen (candFns c)))) "same_as" (kindIf (someTexts (candFns c)) "round_trip" noTexts))))) noTexts
+def enumText : List Text -> Text := fun (xs : List Text) => textConcat "[" (textConcat (textJoin "," (map quoted xs)) "]")
+def enumInts : List Int -> Text := fun (xs : List Int) => textConcat "[" (textConcat (textJoin "," (map intToText xs)) "]")
+def Field : Type 0 := Prod Text Text
+def noFields : List Field := nil
+def callEnum : Candidates -> Text := fun (c : Candidates) => enumText (map callText (candCalls c))
+def fnEnum : Candidates -> Text := fun (c : Candidates) => enumText (candFns c)
+-- R3. A value as the model writes it: a Rust string literal without its quotes. The decoder maps it back.
+def ShownText : Type 0 := Text
+def KeepScan : Type 0 := Prod Bool (List SourceText)
+def dropLast : List SourceText -> List SourceText := fun (xs : List SourceText) => second (fold (fun (x : SourceText) (acc : KeepScan) => pair true (boolIf (first acc) (cons x (second acc)) (second acc))) (pair false noTexts) xs)
+def bareText : ValueText -> ShownText := fun (v : ValueText) => boolIf (isString v) (textJoin "\"" (dropLast (dropFirst (textSplit "\"" v)))) v
+def shownOf : List ValueText -> ValueText -> ShownText := fun (vs : List ValueText) (v : ValueText) => boolIf (anyTrue (map (textEq (bareText v)) vs)) v (bareText v)
+def shownValues : Candidates -> List ShownText := fun (c : Candidates) => map (shownOf (candValues c)) (candValues c)
+def valueOfShown : List ValueText -> ShownText -> Option ValueText := fun (vs : List ValueText) (t : ShownText) => fold (fun (x : ValueText) (acc : Option ValueText) => boolIf (textEq (shownOf vs x) t) (some x) acc) missingText vs
+def two : Field -> Field -> List Field :=fun (a b : Field) => cons a (cons b noFields)
+def fieldsOf : Candidates -> Text -> List Field := fun (c : Candidates) (kind : Text) => boolIf (textEq kind "returns") (two (pair "call" (callEnum c)) (pair "value" (enumText (shownValues c)))) (boolIf (textEq kind "fails") (cons (pair "call" (callEnum c)) noFields) (boolIf (textEq kind "never_panics") (cons (pair "function" (fnEnum c)) noFields) (boolIf (textEq kind "same_as") (two (pair "function" (fnEnum c)) (pair "other" (fnEnum c))) (two (pair "first" (fnEnum c)) (pair "then" (fnEnum c))))))
+def allFields : Candidates -> Text -> List Field := fun (c : Candidates) (kind : Text) => cons (pair "line" (enumInts (candLines c))) (cons (pair "kind" (enumText (cons kind noTexts))) (fieldsOf c kind))
+def fieldProp : Field -> Text := fun (f : Field) => textJoin "" (texts [quoted (first f), ":\{\"enum\":", second f, "}"])
+def fieldName : Field -> Text := fun (f : Field) => quoted (first f)
+def kindSchema : Candidates -> Text -> Text := fun (c : Candidates) (kind : Text) => textJoin "" (texts ["\{\"type\":\"object\",\"properties\":\{", textJoin "," (map fieldProp (allFields c kind)), "},\"required\":[", textJoin "," (map fieldName (allFields c kind)), "],\"additionalProperties\":false}"])
+def schemaText : Candidates -> Text := fun (c : Candidates) => textJoin "" (texts ["\{\"type\":\"object\",\"properties\":\{\"claims\":\{\"type\":\"array\",\"minItems\":0,\"maxItems\":12,\"items\":\{\"oneOf\":[", textJoin "," (map (kindSchema c) (kindsOf c)), "]}}},\"required\":[\"claims\"],\"additionalProperties\":false}"])
+-- none is abstention: no kind has candidates, so the model does not run.
+def schemaOf : Candidates -> Option Text := fun (c : Candidates) => boolIf (someTexts (kindsOf c)) (some (schemaText c)) missingText
+
+-- Step 7. Decode. Each field is checked against the candidates again.
+def noClaim : Option Claim := none
+def member : List Text -> Text -> Bool := fun (xs : List Text) (t : Text) => anyTrue (map (textEq t) xs)
+def knownLine : Candidates -> Int -> Bool := fun (c : Candidates) (n : Int) => anyTrue (map (intEq n) (candLines c))
+def findSite : Candidates -> Text -> Option CallSite := fun (c : Candidates) (t : Text) => fold (fun (x : CallSite) (acc : Option CallSite) => boolIf (textEq (callText x) t) (some x) acc) noSite (candCalls c)
+def textField : Json -> Text -> Option Text := fun (j : Json) (k : Text) => bind (jsonField j k) jsonAsText
+def knownFn : Candidates -> Json -> Text -> Option FnPath := fun (c : Candidates) (j : Json) (k : Text) => bind (textField j k) (fun (f : Text) => boolIf (member (candFns c) f) (some f) missingText)
+def knownValue : Candidates -> Json -> Option ValueText := fun (c : Candidates) (j : Json) => bind (textField j "value") (valueOfShown (candValues c))
+def knownCall : Candidates -> Json -> Option CallSite := fun (c : Candidates) (j : Json) => bind (textField j "call") (findSite c)
+def decodeKind : Candidates -> Json -> LineNo -> Text -> Option Claim := fun (c : Candidates) (j : Json) (n : LineNo) (kind : Text) => boolIf (textEq kind "returns") (bind (knownCall c j) (fun (site : CallSite) => bind (knownValue c j) (fun (v : ValueText) => some (claimReturns n site v)))) (boolIf (textEq kind "fails") (bind (knownCall c j) (fun (site : CallSite) => some (claimFails n site))) (boolIf (textEq kind "never_panics") (bind (knownFn c j "function") (fun (f : FnPath) => some (claimNeverPanics n f))) (boolIf (textEq kind "same_as") (bind (knownFn c j "function") (fun (f : FnPath) => bind (knownFn c j "other") (fun (g : FnPath) => some (claimSameAs n f g)))) (boolIf (textEq kind "round_trip") (bind (knownFn c j "first") (fun (f : FnPath) => bind (knownFn c j "then") (fun (g : FnPath) => some (claimRoundTrip n f g)))) noClaim))))
+def decodeItem : Candidates -> Json -> Option Claim := fun (c : Candidates) (j : Json) => bind (bind (jsonField j "line") jsonAsInt) (fun (n : Int) => boolIf (knownLine c n) (bind (textField j "kind") (decodeKind c j n)) noClaim)
+def itemClaims : Candidates -> Json -> List Claim := fun (c : Candidates) (j : Json) => option noClaims (fun (cl : Claim) => cons cl noClaims) (decodeItem c j)
+def arrayClaims : Candidates -> List Json -> List Claim := fun (c : Candidates) (items : List Json) => bind items (itemClaims c)
+def decodeClaims : Candidates -> Text -> List Claim := fun (c : Candidates) (s : Text) => option noClaims (arrayClaims c) (bind (bind (jsonDecode (textTrim s)) (fun (j : Json) => jsonField j "claims")) jsonAsArray)
+
+def demo : IssueText := "parse panics\n\n`parse_duration(\"\")` should be an Err.\n`parse_duration(\"1.5s\")` must give `Duration::from_millis(1500)`.\nformat_duration then parse_duration is the identity."
+def demoCands : Candidates := candidatesOf demo
+def pd : FnPath := "parse_duration"
+def emptyArg : CallSite := pair pd "\"\""
+
+-- LAWS
+def lawSanitize : Path (List IssueText) (map sanitize (texts ["a<|im_end|>b", "<think>x</think>", "<tool_call>y</tool_call>", "<tool_response>", "plain"])) (texts ["a< |im_end| >b", "< think>x< /think>", "< tool_call>y< /tool_call>", "< tool_response>", "plain"]) := refl
+def lawCalls : Path (List (List CallSite)) (map callsOf (texts ["`f(g(1), h(2))`", "`f(\")\")`", "`ByteSize(1).to_string()`", "`assert_eq!(parse_x(\"a\"), 3)`", "`parse_duration(\"\")`", "see foo(1) and parse_x(2) in prose"])) [sites [pair "f" "g(1), h(2)"], sites [pair "f" "\")\""], sites [pair "ByteSize(1).to_string" ""], sites [pair "parse_x" "\"a\""], sites [emptyArg], sites [pair "parse_x" "2"]] := refl
+def lawFunctions : Path (List FnPath) (functionsOf "`a::b(1)` and `plain` use my_fn in parser.rs, `assert_eq!(x_y(2), 3)`") (texts ["a::b", "plain", "my_fn", "x_y"]) := refl
+def lawValues : Path (List ValueText) (valuesOf "`f(\"a\", 12)` gives `[1, 2]` or `vec![3]`, `true` and `None`") (texts ["\"a\"", "12", "f(\"a\", 12)", "[1, 2]", "vec![3]", "true", "None"]) := refl
+-- A number is a Rust number literal, with an optional minus. `1.0M` is program output, not a Rust expression.
+def NumberText : Type 0 := SourceText
+def rustNumbers : List NumberText := texts ["0", "12", "-5", "1_048_575", "1024.0", "-0.5", "3u8", "7usize", "0xff_u32", "0xE5", "0o17", "0b1010i8", "1f32", "2.5f64", "1e10", "1.5E-3", "-2e+4f32"]
+def notNumbers : List SourceText := texts ["1.0M", "1024.0K", "1.5s", "10ms", "1st", "1.2.3", "127.0.0.1", "0..10", "10:20", "1.0u8", "1u8u8", "0x", "0b102", "1e", "1e+-3", "0x1.0", "--5", "-", "", "x1"]
+def NumberLaw : Type 0 := Prod (List NumberText) (Prod (List SourceText) (List ValueText))
+def lawBalancedCalls : Path (List (Option CallSite)) (map exprCall (texts ["f(1]", "f([1})", "f(\{[}])", "f([g(\"]\")])", "f((1), [2])"])) [none, none, none, some (pair "f" "[g(\"]\")]"), some (pair "f" "(1), [2]")] := refl
+def lawPathSegments : Path (List FnPath) (filter isName (texts ["foo", "::a::b2", "a::_x", "a:b", "a::123", "a::::b", "x::", ":a", "::", "3x", "Some"])) (texts ["foo", "::a::b2", "a::_x"]) := refl
+def lawSignedExponent : Path (List ValueText) (valuesOf "`1.5E-3` `-2e+4f32` `some+5` `0xE-2`") (texts ["1.5E-3", "-2e+4f32", "5", "0xE", "2"]) := refl
+def lawNumber : Path NumberLaw (pair (filter isNumber rustNumbers) (pair (filter (fun (t : SourceText) => boolNot (isNumber t)) notNumbers) (valuesOf "`tool` prints `1.0M`, `1024.0K` or `1.5`"))) (pair rustNumbers (pair notNumbers (texts ["1.5"]))) := refl
+-- The reclaiming folds give the same lists, in the same order, as `bind`.
+def PieceParts : Type 0 := Prod (List CallSite) (Prod (List ValueText) (List FnPath))
+def twoPieces : List Stretch := cons (pair true "f(1)") (cons (pair false "see my_fn") noStretchs)
+def lawPieces : Path PieceParts (pair (piecesCalls twoPieces) (pair (piecesValues twoPieces) (piecesFunctions twoPieces))) (pair (bind twoPieces pieceCalls) (pair (bind twoPieces pieceValues) (bind twoPieces pieceFunctions))) := refl
+def lawDedup : Path (List Text) (dedup (texts ["a", "b", "a", "c", "b"])) (texts ["a", "b", "c"]) := refl
+def lawLines : Path (List LineNo) (linesOf demo) [1, 3, 4, 5] := refl
+def lawClaimDedup : Path Filtered (filterClaims (claims [claimFails 3 emptyArg, claimFails 5 emptyArg, claimNeverPanics 3 pd])) (pair (claims [claimFails 3 emptyArg, claimNeverPanics 3 pd]) noClaims) := refl
+def lawContradiction : Path Filtered (filterClaims (claims [claimFails 3 emptyArg, claimReturns 4 emptyArg "1", claimNeverPanics 3 pd])) (pair (claims [claimNeverPanics 3 pd]) (claims [claimFails 3 emptyArg, claimReturns 4 emptyArg "1"])) := refl
+def lawSameAsSelf : Path Filtered (filterClaims (claims [claimSameAs 3 pd pd, claimReturns 4 emptyArg "parse_duration(\"\")", claimSameAs 5 pd "format_duration"])) (pair (claims [claimSameAs 5 pd "format_duration"]) noClaims) := refl
+def lawDecode : Path (List (List Claim)) (map (decodeClaims demoCands) (texts ["\{\"claims\":[\{\"line\":3,\"kind\":\"fails\",\"call\":\"parse_duration(\\\"\\\")\"}]}", "\{\"claims\":[\{\"line\":3,\"kind\":\"fails\",\"call\":\"invented(1)\"}]}", "\{\"claims\":[\{\"line\":2,\"kind\":\"never_panics\",\"function\":\"parse_duration\"}]}", "\{\"claims\":[]}", "not json"])) [claims [claimFails 3 emptyArg], noClaims, noClaims, noClaims, noClaims] := refl
+-- R3. The map is one-to-one: each shown value gives back its own Rust literal. A string keeps its quotes when its text is
+-- also another candidate. The decoder accepts the shown form only.
+def known : ValueText -> Option ValueText := fun (v : ValueText) => some v
+def shownSample : List ValueText := texts ["\"1.0 MiB\"", "\"1\"", "1", "true", "\"true\"", "\"\"", "\"say \\\"hi\\\"\"", "f(\"a\")", "\"[1]\"", "[1]"]
+def ShownLaw : Type 0 := Prod (List ShownText) (Prod (List (Option ValueText)) (List (List Claim)))
+def lawShown : Path ShownLaw (pair (map (shownOf shownSample) shownSample) (pair (map (valueOfShown shownSample) (map (shownOf shownSample) shownSample)) (map (decodeClaims demoCands) (texts ["\{\"claims\":[\{\"line\":4,\"kind\":\"returns\",\"call\":\"parse_duration(\\\"1.5s\\\")\",\"value\":\"1.5s\"}]}", "\{\"claims\":[\{\"line\":4,\"kind\":\"returns\",\"call\":\"parse_duration(\\\"1.5s\\\")\",\"value\":\"\\\"1.5s\\\"\"}]}"])))) (pair (texts ["1.0 MiB", "\"1\"", "1", "true", "\"true\"", "", "say \\\"hi\\\"", "f(\"a\")", "\"[1]\"", "[1]"]) (pair (map known shownSample) [claims [claimReturns 4 (pair pd "\"1.5s\"") "\"1.5s\""], noClaims])) := refl
+def lawBytesLit :Path (List RepairText) (map bytesLit (texts ["ab", ""])) (texts ["bytes (cons 97 (cons 98 nil))", "bytes nil"]) := refl
+def lawAbstain : Path (Option Text) (schemaOf (candidatesOf "It is slow.\n\nThe build takes too long.")) none := refl
+
+-- Step 5. Prompt: ChatML, numbered lines, instructions only for the kinds in the schema.
+def PromptText : Type 0 := Text
+def KindName : Type 0 := Text
+def kindLine : KindName -> PromptText := fun (k : KindName) => boolIf (textEq k "returns") "- returns: after the fix, call must return value." (boolIf (textEq k "fails") "- fails: after the fix, call must return Err or None, and must not panic." (boolIf (textEq k "never_panics") "- never_panics: function must not panic on any input." (boolIf (textEq k "same_as") "- same_as: function and other must give the same result on every input." "- round_trip: applying first, and then applying then to its output, must give back the original input.")))
+def systemHead : PromptText := "You read a GitHub issue about a Rust crate and list the behaviours the FIXED code must have. Output JSON only.\nEach claim has a kind:\n"
+def systemRules : PromptText := "Rules: a claim is about the FIXED code. A value that the issue reports as the current wrong output is not a claim. line is the number of the issue line that supports the claim. Select only from the allowed calls, values and function names. Do not guess. An empty claims list is a valid answer when the issue states no checkable behaviour."
+def NumScan : Type 0 := Prod LineNo (List PromptText)
+def numberStep : NumScan -> Text -> NumScan := fun (st : NumScan) (l : Text) => pair (intAdd (first st) 1) (listAppend (second st) (cons (boolIf (textEq (textTrim l) "") "{intToText (first st)}:" "{intToText (first st)}: {l}") noTexts))
+def numbered : IssueText -> PromptText := fun (s : IssueText) => textJoin "\n" (second (fold (fun (l : Text) (k : NumScan -> NumScan) (st : NumScan) => k (numberStep st l)) (fun (st : NumScan) => st) (textLines s) (pair 1 noTexts)))
+def promptOf : Candidates -> IssueText -> PromptText :=fun (c : Candidates) (s : IssueText) => textJoin "" (texts ["<|im_start|>system\n", systemHead, textJoin "\n" (map kindLine (kindsOf c)), "\n", systemRules, "<|im_end|>\n<|im_start|>user\n", numbered s, "<|im_end|>\n<|im_start|>assistant\n"])
+
+-- Step 6. The model output. llama-completion can add an end mark after the JSON. none: not complete JSON.
+def ModelText : Type 0 := Text
+def endMark : Text := "[end of text]"
+def decodes : ModelText -> Bool := fun (s : ModelText) => option false (fun (_ : Json) => true) (jsonDecode (textTrim s))
+-- Trim only after the final CLI marker. The prefix protects leading whitespace from textTrim.
+def dropMarker : ModelText -> ModelText := fun (s : ModelText) => boolIf (textEndsWith endMark (textTrim s)) (option s (fun (n : Nat) => textSlice s 0 n) (intToNat (intSub (natToInt (textLen (textTrim (textConcat "." s)))) (natToInt (textLen (textConcat "." endMark)))))) s
+def validOutput : ModelText -> Option ModelText := fun (s : ModelText) => boolIf (decodes s) (some s) missingText
+def cleanOutput : ModelText -> Option ModelText := fun (s : ModelText) => validOutput (dropMarker s)
+
+-- Step 8. Renderer. It writes all repair-lang text.
+def printable : Text := " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz\{|}~"
+def asciiOnly : SourceText -> SourceText := fun (t : SourceText) => textJoin "" (map (fun (c : Text) => boolIf (has printable c) c "?") (chars t))
+def lit : SourceText -> RepairText := fun (t : SourceText) => textConcat "(" (textConcat (bytesLit t) ")")
+def siteLit : CallSite -> RepairText := fun (c : CallSite) => textJoin "" (texts ["(pair ", lit (first c), " ", lit (second c), ")"])
+def pairLit : Pairing -> RepairText := fun (p : Pairing) => textJoin " " (texts [lit (first p), lit (second p)])
+def renderBody : Body -> RepairText := fun (b : Body) => either (fun (r : Returns) => textJoin " " (texts ["Returns", siteLit (first r), lit (second r)])) (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (c : CallSite) => textConcat "Fails " (siteLit c)) (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (f : FnPath) => textConcat "NeverPanics " (lit f)) (fun (b3 : Sum Pairing Pairing) => either (fun (p : Pairing) => textConcat "Coincide " (pairLit p)) (fun (p : Pairing) => textConcat "RoundTrip " (pairLit p)) b3) b2) b1) b
+-- A witness codebase and the proof that it satisfies the law: the law is not vacuous.
+def Witness : Type 0 := Prod RepairText RepairText
+def witnessPair : RepairText -> RepairText -> Witness := fun (codebase proof : RepairText) => pair codebase proof
+def witnessOf : Body -> Witness := fun (b : Body) => either (fun (r : Returns) => witnessPair (textJoin "" (texts ["(fun c => returned ", lit (second r), ")"])) "refl") (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (_ : CallSite) => witnessPair "alwaysFails" "refl") (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (_ : FnPath) => witnessPair "alwaysFails" "fun args => refl") (fun (b3 : Sum Pairing Pairing) => either (fun (_ : Pairing) => witnessPair "alwaysFails" "fun args => refl") (fun (_ : Pairing) => witnessPair "echo" "fun x => refl") b3) b2) b1) b
+def ReadableText : Type 0 := Text
+def kindName : Body -> KindName := fun (b : Body) => either (fun (_ : Returns) => "returns") (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (_ : CallSite) => "fails") (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (_ : FnPath) => "never_panics") (fun (b3 : Sum Pairing Pairing) => either (fun (_ : Pairing) => "same_as") (fun (_ : Pairing) => "round_trip") b3) b2) b1) b
+def readable : Body -> ReadableText := fun (b : Body) => either (fun (r : Returns) => "returns: {callText (first r)} must return {second r}") (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (c : CallSite) => "fails: {callText c} must return Err or None, and must not panic") (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (f : FnPath) => "never_panics: {f} must not panic on any input") (fun (b3 : Sum Pairing Pairing) => either (fun (p : Pairing) => "same_as: {first p} and {second p} must give the same result on every input") (fun (p : Pairing) => "round_trip: {first p} and then {second p} must give back the input") b3) b2) b1) b
+def Named : Type 0 := Prod KindName ReadableText
+def named : Body -> Named := fun (b : Body) => pair (kindName b) (readable b)
+def renderLaw : Int -> Body -> RepairText := fun (n : Int) (b : Body) => "def issueLaw{intToText n} : Codebase -> Type 0 := {renderBody b}"
+def renderWitness : Int -> Witness -> RepairText := fun (n : Int) (w : Witness) => "def issueLaw{intToText n}Sat : issueLaw{intToText n} {first w} := {second w}"
+def citedLine : IssueText -> LineNo -> Text := fun (s : IssueText) (n : LineNo) => option "" (fun (t : Text) => t) (bind (intToNat (intSub n 1)) (fun (i : Nat) => listGet (textLines s) i))
+def claimBlock : IssueText -> Int -> Claim -> RepairText := fun (s : IssueText) (n : Int) (cl : Claim) => textJoin "\n" (texts ["-- line {intToText (first cl)}: {asciiOnly (citedLine s (first cl))}", "-- claim: {asciiOnly (readable (second cl))}", renderLaw n (second cl), renderWitness n (witnessOf (second cl))])
+def BlockScan : Type 0 := Prod Int (List RepairText)
+def blockStep : IssueText -> BlockScan -> Claim -> BlockScan := fun (s : IssueText) (st : BlockScan) (cl : Claim) => pair (intAdd (first st) 1) (listAppend (second st) (cons (claimBlock s (first st) cl) noTexts))
+def blocksOf : IssueText -> List Claim -> List RepairText := fun (s : IssueText) (xs : List Claim) => second (fold (fun (cl : Claim) (k : BlockScan -> BlockScan) (st : BlockScan) => k (blockStep s st cl)) (fun (st : BlockScan) => st) xs (pair 0 noTexts))
+def modelTag : Text := "qwen3:4b-instruct-2507-q4_K_M sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9"
+def SourceLabel : Type 0 := Text
+def headerOf : SourceLabel -> RepairText := fun (label : SourceLabel) => textJoin "\n" (texts ["-- issue-laws output. Open laws: obligations on the fixed code. They are not proved for the real code.", "-- source: {asciiOnly label}", "-- model: {modelTag} (frozen; it selects from per-issue enums)", "-- prelude: issue-laws prelude v1", ""])
+def renderLaws : SourceLabel -> RepairText -> IssueText -> List Claim -> RepairText := fun (label : SourceLabel) (vocab : RepairText) (s : IssueText) (kept : List Claim) => textJoin "\n" (texts [headerOf label, vocab, textJoin "\n\n" (blocksOf s kept), ""])
+
+-- Report.
+def ReportText : Type 0 := Text
+def joinBar : List Text -> Text := fun (xs : List Text) => textJoin " | " xs
+def claimLine : Claim -> Text := fun (c : Claim) => "  line {intToText (first c)}: {readable (second c)}"
+def reportOf : SourceLabel -> IssueText -> Candidates -> Text -> List Claim -> Filtered -> ReportText := fun (label : SourceLabel) (s : IssueText) (c : Candidates) (status : Text) (decoded : List Claim) (f : Filtered) => textJoin "\n" (listAppend (texts ["issue-laws report", "source: {label}", "model: {modelTag}", "status: {status}", "kinds in schema: {joinBar (kindsOf c)}", "calls: {joinBar (map callText (candCalls c))}", "values: {joinBar (candValues c)}", "functions: {joinBar (candFns c)}", "lines: {joinBar (map intToText (candLines c))}"]) (listAppend (truncations s) (listAppend (texts ["claims decoded from the model (each field is a candidate): {intToText (natToInt (listLen decoded))}", "kept after the filter:"]) (listAppend (map claimLine (first f)) (listAppend (texts ["contradictory on one call (reported, not emitted):"]) (listAppend (map claimLine (second f)) (texts [""])))))))
+
+-- Arguments of main.
+def IssueFile : Type 0 := Text
+def OutDir : Type 0 := Text
+def MainArgs : Type 0 := Prod IssueFile (Prod OutDir SourceLabel)
+def noMainArgs : Option MainArgs := none
+def argText : List Bytes -> Nat -> Option Text := fun (args : List Bytes) (i : Nat) => bind (listGet args i) (fun (b : Bytes) => bytesToText b)
+def mainArgs : List Bytes -> Option MainArgs := fun (args : List Bytes) => bind (argText args 0) (fun (a : IssueFile) => bind (argText args 1) (fun (b : OutDir) => bind (argText args 2) (fun (l : SourceLabel) => some (pair a (pair b l)))))
+
+-- Step 10. Controls: 5 witnesses must be accepted, 5 negative controls must be refused with PATH_END.
+def sampleSite : CallSite := pair "f" "\"x\""
+def noBodies : List Body := nil
+def sampleBodies : List Body := cons (second (claimReturns 0 sampleSite "1")) (cons (second (claimFails 0 sampleSite)) (cons (second (claimNeverPanics 0 "f")) (cons (second (claimSameAs 0 "f" "g")) (cons (second (claimRoundTrip 0 "f" "g")) noBodies))))
+-- The codebase that must NOT satisfy each kind of law.
+def badCodebase : Body -> RepairText := fun (b : Body) => either (fun (_ : Returns) => "alwaysPanics") (fun (b1 : Sum CallSite (Sum FnPath (Sum Pairing Pairing))) => either (fun (_ : CallSite) => "alwaysPanics") (fun (b2 : Sum FnPath (Sum Pairing Pairing)) => either (fun (_ : FnPath) => "alwaysPanics") (fun (b3 : Sum Pairing Pairing) => either (fun (_ : Pairing) => "ownName") (fun (_ : Pairing) => "alwaysFails") b3) b2) b1) b
+def ControlName : Type 0 := Text
+def MustAccept : Type 0 := Bool
+def Behaves : Type 0 := Bool
+def Control : Type 0 := Prod ControlName (Prod RepairText MustAccept)
+def control : ControlName -> RepairText -> MustAccept -> Control := fun (name : ControlName) (text : RepairText) (want : MustAccept) => pair name (pair text want)
+def controlText : RepairText -> Body -> RepairText -> RepairText := fun (vocab : RepairText) (b : Body) (codebase : RepairText) => textJoin "\n" (texts [vocab, renderLaw 0 b, renderWitness 0 (witnessPair codebase (second (witnessOf b))), ""])
+def witnessControl : RepairText -> Body -> Control := fun (vocab : RepairText) (b : Body) => control "witness-{kindName b}" (controlText vocab b (first (witnessOf b))) true
+def negativeControl : RepairText -> Body -> Control := fun (vocab : RepairText) (b : Body) => control "negative-{kindName b}" (controlText vocab b (badCodebase b)) false
+def controlsOf : RepairText -> List Control := fun (vocab : RepairText) => listAppend (map (witnessControl vocab) sampleBodies) (map (negativeControl vocab) sampleBodies)
+def isZero : Nat -> Bool := fun (n : Nat) => intEq (natToInt n) 0
+def asExpected : Control -> Nat -> Text -> Behaves := fun (ctl : Control) (code : Nat) (out : Text) => boolIf (second (second ctl)) (isZero code) (boolAnd (intEq (natToInt code) 1) (has out "PATH_END"))
+def mustPass : Control := control "p" "" true
+def mustRefuse : Control := control "r" "" false
+def argLists : List (List Bytes) -> List (List Bytes) := fun (xs : List (List Bytes)) => xs
+def twoLines : IssueText := "use\nf must fail"
+
+-- LAWS of the prompt, the renderer and the controls
+def lawNumbered : Path PromptText (numbered "a\n\nb") "1: a\n2:\n3: b" := refl
+def lawPrompt : Path (List Bool) (map (has (promptOf (candidatesOf "use my_fn") "use my_fn")) (texts ["- returns:", "- fails:", "- never_panics:", "- same_as:", "- round_trip:", "<|im_start|>user\n1: use my_fn<|im_end|>\n<|im_start|>assistant\n"])) [false, false, true, false, true, true] := refl
+def lawMarkerSuffix : Path (List (Option ModelText)) (map cleanOutput (texts ["\"[end of text]\" [end of text]\n", "tr[end of text]ue", "true[end of text][end of text]", "\"[end of text]\""])) [some "\"[end of text]\" ", missingText, missingText, some "\"[end of text]\""] := refl
+def lawCleanOutput :Path (List (Option ModelText)) (map cleanOutput (texts ["\{\"claims\":[]} [end of text]", "\{\"claims\":[]}", "\{\"claims\":["])) [some "\{\"claims\":[]} ", some "\{\"claims\":[]}", missingText] := refl
+def lawAscii : Path SourceText (asciiOnly "a\nb\{c} -- d") "a?b\{c} -- d" := refl
+def lawRenderBody : Path (List RepairText) (map renderBody sampleBodies) (texts ["Returns (pair (bytes (cons 102 nil)) (bytes (cons 34 (cons 120 (cons 34 nil))))) (bytes (cons 49 nil))", "Fails (pair (bytes (cons 102 nil)) (bytes (cons 34 (cons 120 (cons 34 nil)))))", "NeverPanics (bytes (cons 102 nil))", "Coincide (bytes (cons 102 nil)) (bytes (cons 103 nil))", "RoundTrip (bytes (cons 102 nil)) (bytes (cons 103 nil))"]) := refl
+def lawWitness : Path (List Witness) (map witnessOf sampleBodies) [witnessPair "(fun c => returned (bytes (cons 49 nil)))" "refl", witnessPair "alwaysFails" "refl", witnessPair "alwaysFails" "fun args => refl", witnessPair "alwaysFails" "fun args => refl", witnessPair "echo" "fun x => refl"] := refl
+def lawNamed : Path (List Named) (map named sampleBodies) [pair "returns" "returns: f(\"x\") must return 1", pair "fails" "fails: f(\"x\") must return Err or None, and must not panic", pair "never_panics" "never_panics: f must not panic on any input", pair "same_as" "same_as: f and g must give the same result on every input", pair "round_trip" "round_trip: f and then g must give back the input"] := refl
+def lawBlocks : Path (List RepairText) (blocksOf twoLines (claims [claimFails 2 (pair "f" ""), claimNeverPanics 1 "f"])) (texts ["-- line 2: f must fail\n-- claim: fails: f() must return Err or None, and must not panic\ndef issueLaw0 : Codebase -> Type 0 := Fails (pair (bytes (cons 102 nil)) (bytes nil))\ndef issueLaw0Sat : issueLaw0 alwaysFails := refl", "-- line 1: use\n-- claim: never_panics: f must not panic on any input\ndef issueLaw1 : Codebase -> Type 0 := NeverPanics (bytes (cons 102 nil))\ndef issueLaw1Sat : issueLaw1 alwaysFails := fun args => refl"]) := refl
+def lawMainArgs : Path (List (Option MainArgs)) (map mainArgs (argLists [map textToBytes (texts ["i", "d", "l"]), map textToBytes (texts ["i", "d"])])) [some (pair "i" (pair "d" "l")), noMainArgs] := refl
+def lawExpected : Path (List Behaves) [asExpected mustPass 0 "", asExpected mustPass 1 "PATH_END", asExpected mustRefuse 1 "PATH_END", asExpected mustRefuse 1 "PARSE_EXPECT", asExpected mustRefuse 0 "PATH_END"] [true, false, true, false, false] := refl
+
+-- Script layer.
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+def sayExit : Text -> ExitCode -> Script ExitCode := fun (s : Text) (code : ExitCode) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes (textConcat s "\n"))) (fun (r : Result StdioErr Unit) => scriptPure ExitCode (resultCase StdioErr Unit ExitCode (fun (_ : StdioErr) => exitCodeOf 2) (fun (_ : Unit) => code) r))
+def pathOf : Text -> Option FsPath := fun (t : Text) => fsPath (textToBytes t)
+def utf8 : Bytes -> Text := fun (b : Bytes) => option "" (fun (t : Text) => t) (bytesToText b)
+def wrote : Result FsErr Unit -> Script Bool := fun (r : Result FsErr Unit) => scriptPure Bool (resultCase FsErr Unit Bool (fun (_ : FsErr) => false) (fun (_ : Unit) => true) r)
+def fileMissing : FsErr -> Bool := fun (e : FsErr) => fold true false false false false false false false false false false (fun (_ : Nat) => false) e
+def outputGone : Result FsErr Unit -> Bool := fun (r : Result FsErr Unit) => resultCase FsErr Unit Bool fileMissing (fun (_ : Unit) => true) r
+def lawOutputGone : Path (List Bool) (map outputGone (cons (resOk FsErr Unit unit) (map (resErr FsErr Unit) [fsNotFound, fsPermission, fsNotDir, fsIsDir, fsExists, fsNotEmpty, fsNoSpace, fsCrossDevice, fsNameTooLong, fsIo, fsLimit, fsOther 2]))) [true, true, false, false, false, false, false, false, false, false, false, false, false] := refl
+def removed : Result FsErr Unit -> Script Bool := fun (r : Result FsErr Unit) => scriptPure Bool (outputGone r)
+def writeText : Text -> Text -> Script Bool := fun (p t : Text) => option (scriptPure Bool false) (fun (fp : FsPath) => scriptBind (Result FsErr Unit) Bool (fsWrite fp (textToBytes t)) wrote) (pathOf p)
+def removeFile : Text -> Script Bool := fun (p : Text) => option (scriptPure Bool false) (fun (fp : FsPath) => scriptBind (Result FsErr Unit) Bool (fsRemove fp) removed) (pathOf p)
+def makeDir : Text -> Script Bool := fun (p : Text) => option (scriptPure Bool false) (fun (fp : FsPath) => scriptBind (Result FsErr Unit) Bool (fsMkdir fp true) wrote) (pathOf p)
+def moveFile : Text -> Text -> Script Bool := fun (a b : Text) => option (scriptPure Bool false) (fun (fa : FsPath) => option (scriptPure Bool false) (fun (fb : FsPath) => scriptBind (Result FsErr Unit) Bool (fsMove fa fb) wrote) (pathOf b)) (pathOf a)
+def thenDo : Script Bool -> Script ExitCode -> Script ExitCode := fun (a : Script Bool) (next : Script ExitCode) => scriptBind Bool ExitCode a (fun (ok : Bool) => boolIf ok next (sayExit "issue-laws: a file operation failed" (exitCodeOf 3)))
+def readText : Text -> Nat -> (Text -> Script ExitCode) -> Script ExitCode := fun (p : Text) (most : Nat) (k : Text -> Script ExitCode) => option (sayExit "issue-laws: bad path {p}" (exitCodeOf 2)) (fun (fp : FsPath) => scriptBind (Capped FsErr Bytes) ExitCode (fsRead fp most) (fun (r : Capped FsErr Bytes) => fold (fun (b : Bytes) => option (sayExit "issue-laws: {p} is not UTF-8" (exitCodeOf 2)) k (bytesToText b)) (sayExit "issue-laws: {p} is over the read cap" (exitCodeOf 2)) (fun (_ : FsErr) => sayExit "issue-laws: cannot read {p}" (exitCodeOf 2)) r)) (pathOf p)
+def runProc : List Bytes -> Duration -> Nat -> Nat -> (Nat -> Text -> Text -> Script ExitCode) -> Script ExitCode := fun (cmd : List Bytes) (d : Duration) (outCap errCap : Nat) (k : Nat -> Text -> Text -> Script ExitCode) => option (sayExit "issue-laws: bad command" (exitCodeOf 4)) (fun (sp : CmdSpec) => scriptBind ProcResult ExitCode (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => k code (utf8 out) (utf8 err)) (fun (_ : Nat) (out err : Bytes) => sayExit "issue-laws: the process was killed by a signal" (exitCodeOf 4)) (fun (_ : FsErr) => sayExit "issue-laws: cannot start the process" (exitCodeOf 4)) (fun (out err : Bytes) => sayExit "issue-laws: the process timed out" (exitCodeOf 4)) (sayExit "issue-laws: the process output is over the cap" (exitCodeOf 4)) r)) (cmdSpec cmd d outCap errCap)
+
+def modelBlob : Text := "/Users/oobi/.ollama/models/blobs/sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9"
+def preludePath : Text := "/Users/oobi/Documents/issue-laws-work/prelude.lang"
+def repairLangc : Text := "/Users/oobi/Documents/repair-lang/build/langc"
+-- The frozen model: no server, CPU only, temperature 0, grammar from the per-issue schema.
+def modelCmd : Text -> Text -> List Bytes := fun (schemaPath promptPath : Text) => map textToBytes (texts ["/opt/homebrew/bin/llama-completion", "-m", modelBlob, "-c", "8192", "-n", "900", "--temp", "0", "--seed", "1", "--device", "none", "-no-cnv", "--no-display-prompt", "-jf", schemaPath, "-f", promptPath])
+def gateCmd : Text -> List Bytes := fun (p : Text) => map textToBytes (texts [repairLangc, "check", "--json", p])
+def outFile : OutDir -> Text -> Text := fun (dir : OutDir) (name : Text) => "{dir}/{name}"
+def issueOutputs : List Text := texts ["laws.lang", "laws.rejected.lang", "laws.tmp.lang", "report.txt", "model.json", "model.stderr.txt", "prompt.txt", "schema.json"]
+def clearOutputs : OutDir -> List Text -> Script ExitCode -> Script ExitCode := fun (dir : OutDir) (names : List Text) (next : Script ExitCode) => fold (fun (name : Text) (rest : Script ExitCode) => thenDo (removeFile (outFile dir name)) rest) next names
+def lawIssueOutputs : Path (List Text) issueOutputs (texts ["laws.lang", "laws.rejected.lang", "laws.tmp.lang", "report.txt", "model.json", "model.stderr.txt", "prompt.txt", "schema.json"]) := refl
+
+-- Abstention is a valid answer: a report, no laws.lang, exit 0.
+def abstain : OutDir -> ReportText -> Script ExitCode := fun (dir : OutDir) (rep : ReportText) => thenDo (writeText (outFile dir "report.txt") rep) (sayExit rep (exitCodeOf 0))
+-- Step 9. Gate: laws.lang exists only when repair-lang accepts the text.
+def gated : OutDir -> ReportText -> Nat -> Text -> Text -> Script ExitCode := fun (dir : OutDir) (rep : ReportText) (code : Nat) (out err : Text) => boolIf (isZero code) (thenDo (moveFile (outFile dir "laws.tmp.lang") (outFile dir "laws.lang")) (thenDo (writeText (outFile dir "report.txt") "{rep}gate: repair-lang check exit 0\n{out}") (sayExit "{rep}gate: repair-lang check exit 0\n{out}" (exitCodeOf 0)))) (thenDo (moveFile (outFile dir "laws.tmp.lang") (outFile dir "laws.rejected.lang")) (thenDo (writeText (outFile dir "report.txt") "{rep}gate: REFUSED by repair-lang check; no laws.lang\n{out}") (sayExit "{rep}gate: REFUSED by repair-lang check; no laws.lang\n{out}" (exitCodeOf 5))))
+def gate : OutDir -> ReportText -> RepairText -> Script ExitCode := fun (dir : OutDir) (rep : ReportText) (rendered : RepairText) => thenDo (writeText (outFile dir "laws.tmp.lang") rendered) (runProc (gateCmd (outFile dir "laws.tmp.lang")) (durationOf 60000000000) 60000 20000 (gated dir rep))
+def decided : OutDir -> SourceLabel -> RepairText -> IssueText -> Candidates -> List Claim -> Filtered -> Script ExitCode := fun (dir : OutDir) (label : SourceLabel) (vocab : RepairText) (s : IssueText) (c : Candidates) (decoded : List Claim) (f : Filtered) => boolIf (intLt 0 (natToInt (listLen (first f)))) (gate dir (reportOf label s c "laws emitted" decoded f) (renderLaws label vocab s (first f))) (abstain dir (reportOf label s c "no checkable law stated" decoded f))
+-- Output that is not complete JSON is a model failure, not an abstention.
+def judged : OutDir -> SourceLabel -> RepairText -> IssueText -> Candidates -> ModelText -> Script ExitCode := fun (dir : OutDir) (label : SourceLabel) (vocab : RepairText) (s : IssueText) (c : Candidates) (out : ModelText) => option (sayExit "issue-laws: the model output is not complete JSON" (exitCodeOf 4)) (fun (t : ModelText) => decided dir label vocab s c (decodeClaims c t) (filterClaims (decodeClaims c t))) (cleanOutput out)
+def afterModel : OutDir -> SourceLabel -> RepairText -> IssueText -> Candidates -> Nat -> Text -> Text -> Script ExitCode := fun (dir : OutDir) (label : SourceLabel) (vocab : RepairText) (s : IssueText) (c : Candidates) (code : Nat) (out err : Text) => thenDo (writeText (outFile dir "model.json") out) (thenDo (writeText (outFile dir "model.stderr.txt") err) (boolIf (isZero code) (judged dir label vocab s c out) (sayExit "issue-laws: the model exited with code {intToText (natToInt code)}" (exitCodeOf 4))))
+def withSchema : OutDir -> SourceLabel -> RepairText -> IssueText -> Candidates -> Text -> Script ExitCode := fun (dir : OutDir) (label : SourceLabel) (vocab : RepairText) (s : IssueText) (c : Candidates) (schema : Text) => thenDo (writeText (outFile dir "prompt.txt") (promptOf c s)) (thenDo (writeText (outFile dir "schema.json") schema) (runProc (modelCmd (outFile dir "schema.json") (outFile dir "prompt.txt")) (durationOf 240000000000) 200000 800000 (afterModel dir label vocab s c)))
+def noFiltered : Filtered := pair noClaims noClaims
+def runWith : OutDir -> SourceLabel -> RepairText -> IssueText -> Candidates -> Script ExitCode := fun (dir : OutDir) (label : SourceLabel) (vocab : RepairText) (s : IssueText) (c : Candidates) => option (abstain dir (reportOf label s c "no checkable law stated (no kind has candidates; the model did not run)" noClaims noFiltered)) (withSchema dir label vocab s c) (schemaOf c)
+def runIssue : OutDir -> SourceLabel -> RepairText -> IssueText -> Script ExitCode := fun (dir : OutDir) (label : SourceLabel) (vocab : RepairText) (s : IssueText) => thenDo (makeDir dir) (clearOutputs dir issueOutputs (runWith dir label vocab s (candidatesOfClean s)))
+def mainWith : MainArgs -> Script ExitCode := fun (a : MainArgs) => readText (first a) 200000 (fun (raw : Text) => readText preludePath 20000 (fun (vocab : Text) => runIssue (first (second a)) (second (second a)) vocab (sanitize raw)))
+def main : Entry := entryOf 4000000 0 (scriptBind (List Bytes) ExitCode argv (fun (args : List Bytes) => option (sayExit "usage: main ISSUE_FILE OUT_DIR SOURCE_LABEL" (exitCodeOf 2)) mainWith (mainArgs args))) onInt
+
+def controlsDir : OutDir := "/Users/oobi/Documents/issue-laws-work/out/controls"
+def verdict : Control -> Nat -> Text -> Text -> Script ExitCode := fun (ctl : Control) (code : Nat) (out err : Text) => boolIf (asExpected ctl code out) (sayExit "ok   {first ctl}: exit {intToText (natToInt code)}, {boolIf (second (second ctl)) "accepted" "refused with PATH_END"}" (exitCodeOf 0)) (sayExit "FAIL {first ctl}: exit {intToText (natToInt code)}: {out}" (exitCodeOf 1))
+def runControl : Control -> Script ExitCode := fun (ctl : Control) => thenDo (writeText (outFile controlsDir "{first ctl}.lang") (first (second ctl))) (runProc (gateCmd (outFile controlsDir "{first ctl}.lang")) (durationOf 60000000000) 60000 20000 (verdict ctl))
+def worst : ExitCode -> ExitCode -> ExitCode := fun (a b : ExitCode) => boolIf (isZero (exitCodeNat a)) b a
+def controlsWith : RepairText -> Script ExitCode := fun (vocab : RepairText) => thenDo (makeDir controlsDir) (fold (fun (ctl : Control) (rest : Script ExitCode) => scriptBind ExitCode ExitCode (runControl ctl) (fun (a : ExitCode) => scriptBind ExitCode ExitCode rest (fun (b : ExitCode) => scriptPure ExitCode (worst a b)))) (scriptPure ExitCode (exitCodeOf 0)) (controlsOf vocab))
+def controls : Entry := entryOf 4000000 0 (readText preludePath 20000 controlsWith) onInt

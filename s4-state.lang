@@ -1,0 +1,18 @@
+-- issue-laws S2 step 4, part 1b: part 0 again, the state of the machine, and the RED check of s4-rerun.lang. No model run. Entry: red.
+import "s2-select.lang" (Command, command, save, ended, onInt)
+import "s3-fetch.lang" (work, langc, withLong)
+import "s4-laws.lang" (told, mustPass)
+import "law-check.lang" (recordFirstRed)
+
+def shownNat : Nat -> Text := fun (n : Nat) => intToText (natToInt n)
+def hashesOk : Script ExitCode -> Script ExitCode := fun (next : Script ExitCode) => mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{work}/evidence/s2/issues/SHA256.txt"]) (mustPass (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{work}/evidence/s2/control/SHA256.txt"]) next)
+def look : Command -> Script ExitCode -> Script ExitCode := fun (c : Command) (next : Script ExitCode) => withLong c (fun (code : Nat) (out err : Text) => told "[exit {shownNat code}] {textSlice out 0 9000}{textSlice err 0 400}" next)
+def expectedOf : Command := command ["/usr/bin/jq", "-c", ".[] | select(.id | test(\"geo#|image#|wkt#\")) | \{id, expect, allowed, unclear, wrong}", "{work}/expected/s2-expected.json"]
+def redCheck : Script ExitCode := recordFirstRed langc "{work}/s4-rerun.lang" "{work}/evidence/s2/red-rerun.json" "lawLoad"
+-- Development issues only: the forms that name functions, and the functions of each header.
+def functionForms : Command := command ["/usr/bin/jq", "-c", ".[] | select(.id | test(\"rust-decimal#829|quick-xml#1074\")) | .id as $id | .expect[] | select(.forms[0].kind | test(\"never_panics|same_as\")) | [$id, .e, .forms]", "{work}/expected/s2-expected.json"]
+def headerFunctions : Command := command ["/usr/bin/jq", "-c", ".[] | [.id, [.functions[] | [.name, (.inputs | length)]], (.cases | length)]", "{work}/headers/s2-dev.json"]
+def forms : Entry := entryOf 16000000 0 (look functionForms (look headerFunctions (ended (exitCodeOf 0)))) onInt
+-- Which second runs exist? A run directory is made just before its model run starts.
+def secondRuns : Entry := entryOf 16000000 0 (look (command ["/bin/ls", "-lR", "{work}/out/s4-a-run2"]) (look (command ["/usr/bin/uptime"]) (ended (exitCodeOf 0)))) onInt
+def red : Entry := entryOf 64000000 0 (hashesOk (look (command ["/usr/bin/shasum", "-a", "256", "--quiet", "-c", "{work}/evidence/s2/arm-a/SHA256.txt"]) (look (command ["/usr/sbin/sysctl", "-n", "hw.ncpu"]) (look (command ["/usr/bin/uptime"]) (look (command ["/bin/ls", "{work}/out/s4-a", "{work}/out/s4-a/georust-wkt-169", "{work}/out/s4-a/ron-rs-ron-599"]) (look expectedOf (look (command ["/bin/cat", "{work}/evidence/s2/control/TABLE-dev.tsv"]) redCheck))))))) onInt
